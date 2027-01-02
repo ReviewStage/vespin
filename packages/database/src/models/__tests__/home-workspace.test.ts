@@ -10,9 +10,9 @@ import { SqlClient } from "effect/sql";
 import { expect } from "vitest";
 import { Database } from "../../core/query.js";
 import { agentTable } from "../../schemas/agent.js";
-import { personalWorkspace } from "../../schemas/personal-workspace.js";
 import {
   getTestDB,
+  makePersonal,
   migrationStatements,
   openAccount,
   openAgentOnOwnTask,
@@ -71,11 +71,7 @@ it.layer(getTestDB())("a member's home workspace", (it) => {
     Effect.gen(function* () {
       const userId = yield* openAccount;
       const personal = yield* openWorkspace(userId);
-      yield* Database.use((db) =>
-        db
-          .insert(personalWorkspace)
-          .values({ userId, organizationId: personal, createdAt: new Date(0) }),
-      );
+      yield* makePersonal(personal, userId);
       const shared = yield* openWorkspace(userId);
 
       expect(yield* homeWorkspaceOf(userId)).toBe(shared);

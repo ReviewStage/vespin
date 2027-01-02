@@ -1,6 +1,4 @@
 import type { ProductEvent } from "@repo/features/analytics";
-import { LINK_ORIGIN } from "@repo/features/link-home";
-import { POSTHOG_PROXY } from "@repo/features/posthog-proxy";
 import {
   type AppStateSnapshot,
   sessionReplayBootstrap,
@@ -16,13 +14,16 @@ import { reportReplayFailure } from "./crash-reports.js";
 import { crashReportsModule } from "./crash-reports-module.js";
 import { launchFixtureProfile, launchStubsAuthServer } from "./host/launch-arguments.js";
 import { useAppState } from "./host/use-app-state.js";
+import { OTA_CHANNEL, OTA_UPDATE_ID } from "./installed-build.js";
 import { flagKeptOn, keepFlags } from "./kept-flags.js";
 import { LAUNCH_PHASE, launchPhaseReached } from "./launch-phases.js";
+import type { NetworkContext } from "./network-context.js";
+import type { PowerContext } from "./power-context.js";
 import {
   type FollowedAccount,
   recordsReplay,
+  replayClientOptions,
   replayFollower,
-  SESSION_REPLAY_CONFIG,
   screenNameOf,
 } from "./replay-account.js";
 import { useTasksWorkspace } from "./tasks/tasks-workspace.js";
@@ -60,6 +61,8 @@ function recordedBuild(): PostHogBuild | undefined {
   return records ? build : undefined;
 }
 
+const sharesUsage = () => crashReportsModule.sharesUsageData();
+
 const recorded = recordedBuild();
 
 let opened: PostHog | undefined;
@@ -70,15 +73,12 @@ async function openReplay(build: PostHogBuild): Promise<PostHog> {
     requestIdleCallback(() => resolve(), { timeout: OPEN_IDLE_TIMEOUT_MS });
   });
 
+  const options = replayClientOptions(sharesUsage);
+
   const client = new PostHog(build.projectApiKey, {
-    host: `${LINK_ORIGIN}${POSTHOG_PROXY.PATH}`,
-    defaultOptIn: false,
-    captureAppLifecycleEvents: false,
-    disableSurveys: true,
-    personProfiles: "always",
-    enableSessionReplay: true,
+    ...options,
     sessionReplayConfig: {
-      ...SESSION_REPLAY_CONFIG,
+      ...options.sessionReplayConfig,
       sampleRate: crashReportsModule.installedFromTestFlight()
         ? SESSION_REPLAY_SAMPLE_RATE.TESTFLIGHT
         : SESSION_REPLAY_SAMPLE_RATE.APP_STORE,
@@ -117,10 +117,24 @@ const UNVERSIONED = "0.0.0";
 const follower =
   replay === undefined
     ? undefined
-    : replayFollower(replay, Constants.expoConfig?.version ?? UNVERSIONED, reportReplayFailure);
+    : replayFollower(
+        replay,
+        Constants.expoConfig?.version ?? UNVERSIONED,
+        { ota_update_id: OTA_UPDATE_ID ?? null, ota_channel: OTA_CHANNEL ?? null },
+        reportReplayFailure,
+        sharesUsage,
+      );
 
 export function captureAppEvent(event: ProductEvent): void {
   follower?.capture(event);
+}
+
+export function showNetwork(context: NetworkContext): void {
+  follower?.showNetwork(context);
+}
+
+export function showPower(context: PowerContext): void {
+  follower?.showPower(context);
 }
 
 export function enrollInFeature(flag: string, on: boolean): void {

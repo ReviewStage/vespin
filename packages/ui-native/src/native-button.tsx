@@ -73,6 +73,10 @@ const SIZE_STYLES = {
   [BUTTON_SIZE.REGULAR]: regular,
 } as const satisfies Record<NativeButtonSize, typeof regular | typeof small>;
 
+export function borderedFill(colors: BrandColors, scheme: BarScheme): string {
+  return `${colors.TEXT}${BORDERED_FILL_ALPHA[scheme]}`;
+}
+
 function buttonFace(
   look: NativeButtonLook,
   colors: BrandColors,
@@ -88,7 +92,7 @@ function buttonFace(
     case BUTTON_LOOK.BORDERED:
       return {
         ink: colors.TEXT,
-        box: { backgroundColor: `${colors.TEXT}${BORDERED_FILL_ALPHA[scheme]}` },
+        box: { backgroundColor: borderedFill(colors, scheme) },
       };
     case BUTTON_LOOK.OUTLINED:
       return {
@@ -111,6 +115,7 @@ export function NativeButton({
   size = BUTTON_SIZE.REGULAR,
   accent,
   disabled = false,
+  testId,
   onPress,
 }: {
   readonly label: string;
@@ -119,6 +124,7 @@ export function NativeButton({
   readonly size?: NativeButtonSize | undefined;
   readonly accent?: ButtonAccent | undefined;
   readonly disabled?: boolean | undefined;
+  readonly testId?: string | undefined;
   readonly onPress: () => void;
 }) {
   const colors = useColors();
@@ -132,6 +138,7 @@ export function NativeButton({
     <Press
       onPress={onPress}
       disabled={disabled}
+      testID={testId}
       hitSlop={PRESS_REACH[size]}
       accessibilityRole="button"
       accessibilityLabel={label}

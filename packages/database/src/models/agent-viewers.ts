@@ -1,13 +1,12 @@
-import { AGENT_VIEWING } from "@repo/features/agent-viewers-wire";
-import { and, asc, eq, gt, lt, ne, or, sql } from "drizzle-orm";
-import { DateTime, Effect, Option, Schema } from "effect";
+import { AGENT_VIEWING } from "@repo/wire/agent-viewers";
+import { and, eq } from "drizzle-orm";
+import { Array as Arr, Clock, Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import { MemberDatabaseSchema } from "../core/member-database.js";
 import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
+import { Redis, type RedisFailure } from "../core/redis.js";
 import type { MemberDatabase } from "../core/scoped-db.js";
 import { agentTable } from "../schemas/agent.js";
-import { agentViewer } from "../schemas/agent-viewer.js";
-import { InstantColumnSchema } from "./columns.js";
 import { agentVisibleTo } from "./workspace-store.js";
 
 type AgentViewerEffect<A> = Effect.Effect<A, StoreFailure, DatabaseServices>;
@@ -39,53 +38,31 @@ const findVisible = SqlSchema.findOneOption({
     ),
 });
 
-const upsertViewer = SqlSchema.void({
-  Request: Schema.Struct({ ...KeySchema.fields, now: Schema.Date }),
-  execute: ({ agentId, userId, now }) =>
-    Database.use((db) =>
-      db
-        .insert(agentViewer)
-        .values({ agentId, userId, seenAt: now })
-        .onConflictDoUpdate({
-          target: [agentViewer.agentId, agentViewer.userId],
-          set: { seenAt: sql`greatest(${agentViewer.seenAt}, excluded.seen_at)` },
-        }),
-    ),
-});
+const viewersKeyOf = (agentId: string) => `agent-viewers:${agentId}`;
 
-const deleteGone = SqlSchema.void({
-  Request: Schema.Struct({ ...KeySchema.fields, before: Schema.Date }),
-  execute: ({ agentId, userId, before }) =>
-    Database.use((db) =>
-      db
-        .delete(agentViewer)
-        .where(
-          and(
-            or(eq(agentViewer.agentId, agentId), eq(agentViewer.userId, userId)),
-            lt(agentViewer.seenAt, before),
-          ),
-        ),
-    ),
-});
+const beatAndRead = (
+  agentId: string,
+  userId: string,
+  now: number,
+): Effect.Effect<readonly AgentViewer[], RedisFailure, Redis> =>
+  Effect.gen(function* () {
+    const redis = yield* Redis;
+    const key = viewersKeyOf(agentId);
 
-const findViewers = SqlSchema.findAll({
-  Request: Schema.Struct({ ...KeySchema.fields, since: Schema.Date }),
-  Result: Schema.Struct({ userId: Schema.String, seenAt: InstantColumnSchema }),
-  execute: ({ agentId, userId, since }) =>
-    Database.use((db) =>
-      db
-        .select({ userId: agentViewer.userId, seenAt: agentViewer.seenAt })
-        .from(agentViewer)
-        .where(
-          and(
-            eq(agentViewer.agentId, agentId),
-            ne(agentViewer.userId, userId),
-            gt(agentViewer.seenAt, since),
-          ),
-        )
-        .orderBy(asc(agentViewer.userId)),
-    ),
-});
+    const [, , , kept] = yield* redis.use((client) =>
+      client
+        .multi()
+        .zadd(key, { gt: true }, { score: now, member: userId })
+        .zremrangebyscore(key, "-inf", now - AGENT_VIEWING.WINDOW_MS)
+        .pexpire(key, AGENT_VIEWING.WINDOW_MS)
+        .zrange<(string | number)[]>(key, 0, -1, { withScores: true })
+        .exec(),
+    );
+
+    return Arr.chunksOf(kept, 2)
+      .map(([viewer, seenAt]) => ({ userId: String(viewer), seenAt: Number(seenAt) }))
+      .filter((viewer) => viewer.userId !== userId);
+  });
 
 export function viewAgent(
   db: MemberDatabase,
@@ -95,18 +72,13 @@ export function viewAgent(
 
   return Effect.gen(function* () {
     if (Option.isNone(yield* findReached({ db, agentId }))) return Option.none();
-    const now = yield* DateTime.nowAsDate;
-    const since = new Date(now.getTime() - AGENT_VIEWING.WINDOW_MS);
-    yield* upsertViewer({ agentId, userId, now });
-    yield* deleteGone({ agentId, userId, before: since });
-    const rows = yield* findViewers({ agentId, userId, since });
+    const now = yield* Clock.currentTimeMillis;
+    const viewers = yield* beatAndRead(agentId, userId, now);
 
-    const reached = yield* Effect.filter(rows, (row) =>
-      Effect.map(findVisible({ agentId, userId: row.userId }), Option.isSome),
+    const reached = yield* Effect.filter(viewers, (viewer) =>
+      Effect.map(findVisible({ agentId, userId: viewer.userId }), Option.isSome),
     );
 
-    return Option.some(
-      reached.map((row) => ({ userId: row.userId, seenAt: row.seenAt.getTime() })),
-    );
+    return Option.some(reached);
   });
 }

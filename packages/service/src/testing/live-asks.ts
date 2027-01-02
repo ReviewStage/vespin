@@ -172,7 +172,7 @@ export const askTask = (options: {
     return { status: response.status, body };
   });
 
-export const CHAPTERS_ENVIRONMENT: HostedEnvironmentValues = {
+export const KEYED_ENVIRONMENT: HostedEnvironmentValues = {
   ...noHostedEnvironment,
   providerKeyEncryptionKeys: AGENT_KEY_RING,
 };

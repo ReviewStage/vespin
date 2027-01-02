@@ -1,6 +1,6 @@
-import { AGENT_VIEWING } from "@repo/features/agent-viewers-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import { useKeptShownNow } from "@repo/ui";
+import { AGENT_VIEWING } from "@repo/wire/agent-viewers";
 import { queryOptions, useQuery } from "@tanstack/react-query";
 import { askAct } from "../act.js";
 import { personActor } from "../actor-model.js";

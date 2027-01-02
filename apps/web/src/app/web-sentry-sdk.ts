@@ -8,35 +8,49 @@ import {
   spanWithoutAccessTokens,
   withoutAccessTokens,
 } from "@repo/features/sentry-breadcrumbs";
-import { sentryTracesSampler } from "@repo/features/sentry-tracing";
+import { nameInteractionLongFrames, observeLongFrames } from "@repo/features/sentry-long-frames";
+import {
+  profileWhileInUse,
+  SENTRY_PROFILING,
+  scrubInlineScriptPageUrls,
+} from "@repo/features/sentry-profiling";
+import { apiTracePropagationTargets, sentryTracesSampler } from "@repo/features/sentry-tracing";
 import { SENTRY_TUNNEL } from "@repo/features/sentry-tunnel";
 import { usageDataTransportOptions } from "@repo/features/sentry-usage-data";
 import { sendShownFailure } from "@repo/features/shown-failure";
 import { sharesUsageData } from "@repo/host/app-state";
 import { PANEL_SPAN } from "@repo/panel/panel-spans";
+import { observeScrollJank } from "@repo/panel/scroll-jank";
 import { sentrySendTracer } from "@repo/panel/send-traces";
 import { appStateQuery } from "@repo/panel/use-app-state";
 import {
+  browserProfilingIntegration,
   browserTracingIntegration,
   captureException,
   captureMessage,
   getActiveSpan,
   getClient,
   getCurrentScope,
+  getGlobalScope,
   getTraceData,
   init,
   logger,
   makeBrowserOfflineTransport,
   makeFetchTransport,
+  metrics,
+  spanToJSON,
   startBrowserTracingPageLoadSpan,
   startInactiveSpan,
   startNewTrace,
   startSpan,
+  uiProfiler,
   withStreamedSpan,
 } from "@sentry/browser";
 import type { QueryClient } from "@tanstack/react-query";
 import { bootReadTimes } from "./boot-read-times";
+import { sampleJsHeap } from "./js-heap";
 import { EXTENSION_SCHEMES, type WebSentry, type WebSentryBuild } from "./web-sentry";
+import { reportWebVitals } from "./web-vitals";
 
 type Client = NonNullable<ReturnType<typeof getClient>>;
 
@@ -47,6 +61,7 @@ const SPAN_ORIGIN = "sentry.origin";
 const ROUTE = "route";
 const PAGELOAD_ORIGIN = "auto.pageload.browser";
 const PANEL_SPAN_OP = "ui.panel";
+const HYDRATION_METRIC = "web.hydration_ms";
 
 function routeName(pathname: string): string {
   const link = readLink(`${LINK_ORIGIN}${pathname}`);
@@ -60,6 +75,10 @@ function pathOf(address: string | undefined): string {
   } catch {
     return location.pathname;
   }
+}
+
+function landingRoute(): string {
+  return routeName(pathOf(performance.getEntriesByType("navigation")[0]?.name));
 }
 
 function nameByRoute(client: Client): void {
@@ -96,9 +115,12 @@ export function initWebSentry(build: WebSentryBuild, queryClient: QueryClient): 
     ...(build.release ? { release: build.release } : undefined),
     integrations: [
       browserTracingIntegration({ instrumentPageLoad: false, enableLongAnimationFrame: true }),
+      browserProfilingIntegration(),
     ],
     denyUrls: Array.from(EXTENSION_SCHEMES, (scheme) => `${scheme}:`),
     tracesSampler: sentryTracesSampler,
+    tracePropagationTargets: apiTracePropagationTargets(location.origin),
+    ...SENTRY_PROFILING,
     beforeBreadcrumb: withoutAccessTokens,
     beforeSend: (event) =>
       eventWithoutAccessTokens(eventNamingAccount(event, accountId(queryClient))),
@@ -108,9 +130,23 @@ export function initWebSentry(build: WebSentryBuild, queryClient: QueryClient): 
   });
   const client = getClient();
 
-  if (client !== undefined) nameByRoute(client);
+  const longFrames = observeLongFrames({ platform: "web", distribution: metrics.distribution });
+
+  if (client !== undefined) {
+    nameByRoute(client);
+    client.on("beforeEnvelope", scrubInlineScriptPageUrls);
+    const nameProfiler = profileWhileInUse({ uiProfiler, getGlobalScope });
+    client.on("spanEnd", (span) => {
+      if (nameInteractionLongFrames(longFrames, span, spanToJSON(span))) nameProfiler(span);
+    });
+  }
+
+  observeScrollJank({ platform: "web", distribution: metrics.distribution });
+  sampleJsHeap();
+  reportWebVitals(landingRoute());
 
   return {
+    metrics,
     reportBlankTab: (error) => {
       captureException(error, { mechanism: BLANK_TAB_MECHANISM });
     },
@@ -122,20 +158,33 @@ export function initWebSentry(build: WebSentryBuild, queryClient: QueryClient): 
       sendShownFailure({ captureException, logger, getActiveSpan, getCurrentScope }, report),
     traceSend: sentrySendTracer({ startNewTrace, startSpan, getTraceData }),
     recordSpan: (span) => {
-      startNewTrace(() => {
-        startInactiveSpan({
-          name: span.name,
-          op: PANEL_SPAN_OP,
-          startTime: new Date(span.startedAt),
-          parentSpan: null,
-          attributes:
-            span.name === PANEL_SPAN.WINDOW_FIRST_USABLE
-              ? {
-                  ...span.attributes(),
-                  ...bootReadTimes(span.endedAt - Date.now() + performance.now()),
-                }
-              : span.attributes(),
-        }).end(new Date(span.endedAt));
+      if (span.name === PANEL_SPAN.WINDOW_FIRST_PAINT) {
+        metrics.distribution(HYDRATION_METRIC, span.endedAt - span.startedAt, {
+          unit: "millisecond",
+        });
+      }
+
+      longFrames.afterReported(() => {
+        startNewTrace(() => {
+          const recorded = startInactiveSpan({
+            name: span.name,
+            op: PANEL_SPAN_OP,
+            startTime: new Date(span.startedAt),
+            parentSpan: null,
+          });
+
+          if (recorded.isRecording()) {
+            recorded.setAttributes({
+              ...span.attributes(),
+              ...(span.name === PANEL_SPAN.WINDOW_FIRST_USABLE
+                ? bootReadTimes(span.endedAt - Date.now() + performance.now())
+                : undefined),
+              ...longFrames.of(span.startedAt, span.endedAt),
+            });
+          }
+
+          recorded.end(new Date(span.endedAt));
+        });
       });
     },
   };

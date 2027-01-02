@@ -1,5 +1,5 @@
+import type { SlackMemberTokenAnswer } from "@repo/wire/slack-member-token";
 import { PRODUCT_NAME } from "./product-name.js";
-import type { SlackMemberTokenAnswer } from "./slack-member-token-wire.js";
 
 export const SLACK_MEMBER_TOKEN_WORDS = {
   CONNECTED: `Your replies and reactions from ${PRODUCT_NAME} show in Slack as you.`,

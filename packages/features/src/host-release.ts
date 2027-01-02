@@ -30,12 +30,12 @@ export interface HostRelease {
   };
 }
 
-export const HOST_RELEASE: HostRelease | undefined = {
-  VERSION: "0.37.0",
+export const HOST_RELEASE: HostRelease = {
+  VERSION: "0.38.0",
   SHA256: {
-    [HOST_TARGET.LINUX_X64]: "c095f365d45268837fd438569ca8eaaea6fced5e378ea3b3deabedb5a4a38fdd",
-    [HOST_TARGET.LINUX_ARM64]: "70923a86022351e80a15ea1bf22810010d623beb6a1acecd0260cef4982556dc",
-    [HOST_TARGET.DARWIN_ARM64]: "40fb8265afac7bf4be64696cb880e99a7d6ed6261caf4e90cf06f24f7e7cd129",
+    [HOST_TARGET.LINUX_X64]: "8cc89f74da1d000dcc8a5c5ed9a4e5d56c857d56541e28cd1ef62f9efe36f6e5",
+    [HOST_TARGET.LINUX_ARM64]: "a27cdbf40d0c8688869a232b9be36181532205db589cc568ec2f4efa859a43b2",
+    [HOST_TARGET.DARWIN_ARM64]: "843182c728ac7fe57dad91805eeb5d69c0ba72772e8318d3050d236d7eb6e9db",
   },
 };
 

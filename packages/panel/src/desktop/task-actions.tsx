@@ -550,7 +550,6 @@ export function useTaskMenuItems(
   const moving = useMoveTaskDialog(tasks, task);
   const copy = useCopyToast();
   const subject = doors.row ?? shortcutSubject(SHORTCUT_SUBJECT.TASK, taskId);
-  useShortcutTargetOn(subject);
   const place = useRowPlace();
   const standingDoor = useStandingDoor(tasks);
   const relationId = useId();

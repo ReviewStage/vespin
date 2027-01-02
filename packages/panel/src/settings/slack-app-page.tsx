@@ -42,13 +42,11 @@ import {
 import { GLYPH } from "@repo/ui/icons";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { useMemo } from "react";
 import { actMutation } from "../act-mutations.js";
 import { ANSWER_ACCEPTED, refusedWith, useConfirmAtOnce } from "../confirm-act.js";
 import { refusedShown } from "../failure-report.js";
 import { useIntegrationStatuses } from "../integration-statuses.js";
 import { MANAGER_FACE_SIZE, ManagerFace } from "../manager-face/manager-face.js";
-import { useAgentsPending } from "../task-list-collections.js";
 import { useAgentFace } from "../tasks/use-known-names.js";
 import { IntegrationProviderPage, useConnectSize } from "./integration-provider-page.js";
 import {
@@ -225,8 +223,6 @@ function ManagersGroup({
 }): React.JSX.Element | null {
   const read = useQuery(slackManagerAppsQuery(workspaceId));
   const managers = read.data !== undefined && "managers" in read.data ? read.data.managers : NONE;
-  const agentIds = useMemo(() => managers.map(({ agentId }) => agentId), [managers]);
-  useAgentsPending(agentIds);
 
   const tokens = useQuery({
     ...slackConfigTokenQuery(workspaceId, useSignedInAccountId()),

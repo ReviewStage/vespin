@@ -90,7 +90,7 @@ onFlowComplete:
       - tapOn: "rounding"
 - eraseText
 - inputText: "charles"
-- assertVisible: "People"
+- assertVisible: "People(, [0-9]+)?"
 - assertVisible: "Charles Pan"
 - takeScreenshot: search-people
 - eraseText
@@ -193,7 +193,9 @@ onFlowComplete:
           text: "Fix ledger rounding"
           leftOf: "Created"
       - waitForAnimationToEnd
-      - assertVisible: "Ledger rounding"
+      - extendedWaitUntil:
+          visible: "Rounding is settled.*"
+          timeout: 30000
       - assertNotVisible:
           id: "BackButton"
       - takeScreenshot: search-opened-agent
@@ -208,7 +210,7 @@ onFlowComplete:
       - waitForAnimationToEnd
       - tapOn: "Charles Pan"
       - waitForAnimationToEnd
-      - assertVisible: "People"
+      - assertVisible: "People(, [0-9]+)?"
       - takeScreenshot: search-opened-person
       - tapOn: "charles"
       - eraseText

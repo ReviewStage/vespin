@@ -30,7 +30,6 @@ import {
   type InboxMessage,
 } from "@repo/features/inbox-wire";
 import type { LaterLiveRow } from "@repo/features/later-live";
-import { LATER_SUBJECT } from "@repo/features/later-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
 import { CHAT_THREAD_WORDS } from "@repo/features/manager-chat-view";
@@ -47,6 +46,7 @@ import {
   SURFACE_KIND,
   SURFACE_PLACEHOLDER,
   SURFACE_PLATFORM,
+  SURFACE_SOURCE,
 } from "@repo/features/surface-open";
 import { TASK_SKILL_SOURCE } from "@repo/features/task-wire";
 import {
@@ -63,6 +63,7 @@ import { INBOX_VIEW } from "@repo/settings/inbox-view";
 import { APP_COMMAND } from "@repo/settings/shortcuts";
 import { LANDED, LANDED_ATTRIBUTE } from "@repo/ui/landed";
 import { REPLAY_PRIVATE } from "@repo/ui/session-replay-marks";
+import { LATER_SUBJECT } from "@repo/wire/later";
 import { Effect } from "effect";
 import { act } from "react";
 import { afterEach, beforeAll, beforeEach, expect, onTestFinished, test, vi } from "vitest";
@@ -87,6 +88,7 @@ import { openedSpans } from "../testing/recorded-spans.js";
 import { installScrollIntoView } from "../testing/scroll-into-view.js";
 import { stagedChatReads } from "../testing/staged-chats.js";
 import { newestToastAction, newestToastSays } from "../testing/toast.js";
+import { undeliveredReplies } from "./inbox-undelivered.js";
 
 declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
@@ -3138,4 +3140,51 @@ test("Later and its overdue count hold the shown workspace's items alone, for a 
     count: "Later1",
     listed: ["Personal overdue", "Personal aside", "Personal second aside"],
   });
+});
+
+test("an Inbox item opened beside the feed times its open with how many messages it drew, and none of its words", async () => {
+  handInbox([SUBJECT, BUTTON]);
+  const recorded: PanelSpan[] = [];
+  onTestFinished(installSurfaceOpenRecorder((span) => recorded.push(span), SURFACE_PLATFORM.WEB));
+
+  const itemOpens = () =>
+    openedSpans(recorded).filter(({ kind }) => kind === SURFACE_KIND.INBOX_ITEM);
+
+  const visit = await drawAppWindow();
+  await visit(`/${ACME.slug}/inbox`);
+  await openFeed();
+  expect(itemOpens(), "a card in the feed is not an item opened").toEqual([]);
+
+  onTestFinished(() => undeliveredReplies.set(() => []));
+  act(() =>
+    undeliveredReplies.set(() => [
+      {
+        key: "reply-not-delivered",
+        taskId: TASK_ID,
+        itemId: SUBJECT.id,
+        text: "Ship it",
+        attachments: [],
+        files: 0,
+        at: 1,
+        why: "",
+      },
+    ]),
+  );
+
+  const reply = [...cardTitled(SUBJECT.title).querySelectorAll<HTMLElement>("button")].find(
+    (each) => each.getAttribute("aria-label") === CHAT_THREAD_WORDS.REPLY,
+  );
+
+  act(() => reply?.click());
+  await settleWindow();
+
+  expect(itemOpens()).toEqual([
+    {
+      kind: SURFACE_KIND.INBOX_ITEM,
+      source: SURFACE_SOURCE.LOCAL,
+      switched: true,
+      rows: (SUBJECT.thread?.length ?? 0) + 1,
+    },
+  ]);
+  expect(JSON.stringify(recorded.map((span) => span.attributes()))).not.toContain(SUBJECT.title);
 });

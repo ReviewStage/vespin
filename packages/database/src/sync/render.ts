@@ -5,6 +5,7 @@ import {
   LOG,
   SYNC_OBJECT_PREFIX,
   type SyncColumnTopic,
+  type SyncCondition,
   type SyncTable,
   type SyncTableLog,
   type SyncTableLookup,
@@ -61,17 +62,27 @@ function writtenOrChanged(topic: SyncColumnTopic): string {
   return ["TG_OP <> 'UPDATE'", ...[topic.column, ...topic.changes].map(distinct)].join(" OR ");
 }
 
+function holds(when: SyncCondition, record: Record): string {
+  return `${record}.${quoteIdentifier(when.column)} = ${quoteLiteral(when.equals)}`;
+}
+
 function topicWhen(condition: string, topic: SyncColumnTopic, record: Record): string {
   return `IF ${condition} THEN\n\t\t\t${topicsAdded([topic], record)}\n\t\tEND IF;`;
 }
 
 function ownTopics(table: SyncTable, record: Record): readonly string[] {
-  const written = table.topics.filter((topic) => topic.on === TOPIC_ON.WRITE);
+  const written = table.topics.filter(
+    (topic) => topic.on === TOPIC_ON.WRITE && topic.when === undefined,
+  );
+
   const deleted = table.topics.filter((topic) => topic.on === TOPIC_ON.DELETE);
   const changed = table.topics.filter((topic) => topic.on === TOPIC_ON.CHANGE);
 
   return [
     ...(written.length === 0 ? [] : [topicsAdded(written, record)]),
+    ...table.topics.flatMap((topic) =>
+      topic.when === undefined ? [] : [topicWhen(holds(topic.when, record), topic, record)],
+    ),
     ...(record === RECORD.OLD
       ? deleted.map((topic) => topicWhen(deletedOrChanged(topic), topic, record))
       : []),
@@ -120,12 +131,7 @@ function lookupTopics(lookup: SyncTableLookup, record: Record): readonly string[
 
   if (when === undefined) return statements;
 
-  return statements.map((statement) =>
-    nestedWhen(
-      `${record}.${quoteIdentifier(when.column)} = ${quoteLiteral(when.equals)}`,
-      statement,
-    ),
-  );
+  return statements.map((statement) => nestedWhen(holds(when, record), statement));
 }
 
 function recordBlock(table: SyncTable, record: Record): string {

@@ -295,7 +295,6 @@ it.layer(getTestDB())("a workspace's month of tokens", (it) => {
               failureDetail: null,
               usage: counts(1_000, 100),
               responseIds: [],
-              files: null,
             },
           ),
         );

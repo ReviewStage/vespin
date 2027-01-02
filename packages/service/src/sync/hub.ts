@@ -11,6 +11,8 @@ import {
   type SyncTopic,
   type TopicKind,
 } from "@repo/database/sync/notification";
+import { failureCode } from "@repo/runtime/effect";
+import * as Sentry from "@sentry/effect";
 import {
   Clock,
   Data,
@@ -29,7 +31,7 @@ import {
 } from "effect";
 import { ConnectionError, SqlError } from "effect/sql/SqlError";
 import { databaseUnpooledUrl } from "../db/index.js";
-import { logStoreFailure } from "../http/store-failure.js";
+import { logStoreFailure, storeFailureWords } from "../http/store-failure.js";
 import { clockWatch, Sync, type SyncService, type SyncWatch } from "./watch.js";
 
 const LISTENER = {
@@ -38,6 +40,8 @@ const LISTENER = {
   CONFIRM: Duration.seconds(2),
   REAPED: Duration.seconds(45),
 } as const;
+
+const IDLE_SESSION_TIMEOUT = "57P05";
 
 const COALESCE = Duration.millis(100);
 
@@ -84,6 +88,11 @@ const SYNC_METRIC = {
   }),
 } as const;
 
+const WATCH_METRIC = {
+  WATCHERS: "app.sync.watchers",
+  TOPICS: "app.sync.topics",
+} as const;
+
 const UNPOOLED_URL_MISSING = new SqlError({
   reason: new ConnectionError({
     cause: new Error("DATABASE_URL_UNPOOLED is not set"),
@@ -101,8 +110,8 @@ class ListenerLost extends Data.TaggedError("ListenerLost")<{ readonly loss: Los
 interface Watcher {
   txids: Set<string>;
   woken: Deferred.Deferred<void>;
-  heardAt: number | undefined;
-  answeredHeardAt: number | undefined;
+  heardAt: bigint | undefined;
+  answeredHeardAt: bigint | undefined;
 }
 
 interface Watchers {
@@ -134,7 +143,7 @@ interface Hub {
 const decodeNotification = Schema.decodeEffect(SyncNotificationSchema);
 const encodeNotification = Schema.encodeEffect(SyncNotificationSchema);
 
-function wake(watcher: Watcher, heard?: { readonly txid: string; readonly at: number }): void {
+function wake(watcher: Watcher, heard?: { readonly txid: string; readonly at: bigint }): void {
   if (heard !== undefined) {
     watcher.txids.add(heard.txid);
     watcher.heardAt ??= heard.at;
@@ -147,7 +156,7 @@ function wakeAll(watchers: Watchers): void {
   for (const watcher of [...watchers.all]) wake(watcher);
 }
 
-function dispatch(watchers: Watchers, change: SyncChange, at: number): void {
+function dispatch(watchers: Watchers, change: SyncChange, at: bigint): void {
   for (const [kind, id] of change.t) {
     for (const watcher of [...(watchers.byTopic.get(kind)?.get(id) ?? [])]) {
       wake(watcher, { txid: change.x, at });
@@ -183,6 +192,12 @@ function taken(watcher: Watcher): readonly string[] {
   return txids;
 }
 
+function gauged({ all, byTopic }: Watchers): void {
+  const topics = [...byTopic.values()].reduce((total, ofKind) => total + ofKind.size, 0);
+  Sentry.metrics.gauge(WATCH_METRIC.WATCHERS, all.size);
+  Sentry.metrics.gauge(WATCH_METRIC.TOPICS, topics);
+}
+
 function register(watchers: Watchers, watcher: Watcher, topics: readonly SyncTopic[]): void {
   watchers.all.add(watcher);
 
@@ -190,6 +205,8 @@ function register(watchers: Watchers, watcher: Watcher, topics: readonly SyncTop
     const ofKind = watchers.byTopic.get(kind) ?? new Map<string, Set<Watcher>>();
     watchers.byTopic.set(kind, ofKind.set(id, (ofKind.get(id) ?? new Set()).add(watcher)));
   }
+
+  gauged(watchers);
 }
 
 function unregister(watchers: Watchers, watcher: Watcher, topics: readonly SyncTopic[]): void {
@@ -204,6 +221,8 @@ function unregister(watchers: Watchers, watcher: Watcher, topics: readonly SyncT
 
     if (ofKind?.size === 0) watchers.byTopic.delete(kind);
   }
+
+  gauged(watchers);
 }
 
 const countDown = (listening: Listening) =>
@@ -259,6 +278,16 @@ const unopened = (listening: Listening, error: ListenerUnopened) =>
       });
   });
 
+const isConnectionLoss = (failure: SqlError | Schema.SchemaError) =>
+  Predicate.isTagged(failure, "SqlError") &&
+  (Predicate.isTagged(failure.reason, "ConnectionError") ||
+    Option.contains(failureCode(failure), IDLE_SESSION_TIMEOUT));
+
+const listenerFailureLogged = (failure: SqlError | Schema.SchemaError) =>
+  isConnectionLoss(failure)
+    ? Effect.logWarning(`sync: the listener's connection was lost: ${storeFailureWords(failure)}`)
+    : logStoreFailure(failure);
+
 const beat = (
   listening: SyncListening,
   beats: Map<string, Deferred.Deferred<void>>,
@@ -274,7 +303,7 @@ const beat = (
       yield* Metric.update(SYNC_METRIC.QUEUE_USAGE, usage);
       yield* Deferred.await(arrived);
     }).pipe(
-      Effect.tapError(logStoreFailure),
+      Effect.tapError(listenerFailureLogged),
       Effect.timeoutOption(within),
       Effect.map(Option.isSome),
       Effect.orElseSucceed(() => false),
@@ -300,7 +329,7 @@ const heard = (
               })
             : Effect.andThen(
                 Metric.update(SYNC_METRIC.NOTIFICATIONS, 1),
-                Effect.flatMap(Clock.currentTimeMillis, (at) =>
+                Effect.flatMap(Clock.monotonicTimeNanos, (at) =>
                   Effect.sync(() => dispatch(hub.watchers, notification, at)),
                 ),
               ),
@@ -308,7 +337,7 @@ const heard = (
       Effect.andThen(stir(hub)),
     ),
   ).pipe(
-    Effect.tapError(logStoreFailure),
+    Effect.tapError(listenerFailureLogged),
     Effect.ignore,
     Effect.andThen(Effect.fail(new ListenerLost({ loss: LOSS.DROPPED }))),
   );
@@ -429,12 +458,17 @@ const nextOf = (
 
 const watchOn =
   (hub: Hub, listener: RcRef.RcRef<Listening>): SyncService["watch"] =>
-  (topics, fallback) =>
+  (topics, fallback, { awaitListener = true } = {}) =>
     Effect.gen(function* () {
       if (topics.length === 0) return clockWatch(fallback);
       const listening = yield* RcRef.get(listener);
-      yield* confirmed(listening);
-      yield* Effect.timeoutOption(listening.settled.await, fallback);
+
+      if (awaitListener) {
+        yield* confirmed(listening);
+        yield* Effect.timeoutOption(listening.settled.await, fallback);
+      } else {
+        yield* Effect.forkDetach(confirmed(listening));
+      }
 
       const watcher: Watcher = {
         txids: new Set(),

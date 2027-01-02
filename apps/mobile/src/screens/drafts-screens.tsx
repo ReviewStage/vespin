@@ -17,8 +17,7 @@ import {
   unsentPreviewText,
   unsentStatusLine,
 } from "@repo/features/drafts-sent-model";
-import type { SentRow } from "@repo/features/sent-wire";
-import { UNSENT_SEND_KIND, UNSENT_SEND_STATE, type UnsentSend } from "@repo/features/unsent-sends";
+import { UNSENT_SEND_KIND, type UnsentSend } from "@repo/features/unsent-sends";
 import { inboxItemAt } from "@repo/host/app-state-reads";
 import {
   ConfirmAsk,
@@ -33,6 +32,7 @@ import {
   SentMessageRow,
   UnsentMessageRow,
 } from "@repo/ui-native";
+import type { SentRow } from "@repo/wire/sent";
 
 import { Stack } from "expo-router";
 import { useMemo, useState } from "react";
@@ -104,27 +104,24 @@ export function DraftsScreen() {
 
   const inboxItems = useDraftsSentInboxItems([
     ...inboxDraftIdsOf(drafts),
-    ...unsentInboxIdsOf(sends.all),
+    ...unsentInboxIdsOf(sends),
   ]);
 
   const unsent = useWorkspaceUnsentSends(workspaceId, inboxItems, sends);
-  const [tab, setTab] = useState<DraftsTab>(() => initialDraftsTab(unsent.failedCount));
+  const [tab, setTab] = useState<DraftsTab>(() => initialDraftsTab(unsent.length));
   const [deleting, setDeleting] = useState<ListedComposerDraft | undefined>(undefined);
   const sent = useSentMessages(workspaceId, tab === DRAFTS_TAB.SENT);
-  const agents = useDraftsSentAgents(drafts, sent.messages, unsent.all, inboxItems);
+  const agents = useDraftsSentAgents(drafts, sent.messages, unsent, inboxItems);
   const actions = useDraftsSentActions(workspaceId, inboxItems);
 
-  const scopes = draftsTabs(tab, drafts.length, unsent.totalCount, setTab);
+  const scopes = draftsTabs(tab, drafts.length, unsent.length, setTab);
 
   const draftsByKey = useMemo(
     () => new Map(drafts.map((draft) => [draft.placeKey, draft])),
     [drafts],
   );
 
-  const unsentByKey = useMemo(
-    () => new Map(unsent.all.map((send) => [send.key, send])),
-    [unsent.all],
-  );
+  const unsentByKey = useMemo(() => new Map(unsent.map((send) => [send.key, send])), [unsent]);
 
   const sentById = useMemo(
     () => new Map(sent.messages.map((row) => [row.id, row])),
@@ -143,7 +140,7 @@ export function DraftsScreen() {
         />
       ) : undefined
     ) : tab === DRAFTS_TAB.UNSENT ? (
-      unsent.totalCount === 0 ? (
+      unsent.length === 0 ? (
         <EmptyState
           title={DRAFTS_SENT_WORDS.NO_UNSENT}
           description={DRAFTS_SENT_WORDS.NO_UNSENT_LINE}
@@ -173,7 +170,6 @@ export function DraftsScreen() {
 
     const agentId = unsentAgentId(send, item?.agentId);
     const agent = agentId === undefined ? undefined : agents.get(agentId);
-    const failed = send.state === UNSENT_SEND_STATE.FAILED;
 
     const canRetry =
       unsentCanRetry(send) &&
@@ -186,7 +182,6 @@ export function DraftsScreen() {
     return (
       <UnsentMessageRow
         id={send.key}
-        state={send.state}
         place={agentPlaceName(agent, null)}
         context={unsentPlaceTitle(send, item?.title)}
         body={unsentPreviewText(send)}
@@ -198,7 +193,7 @@ export function DraftsScreen() {
         retrying={actions.retryingUnsent.has(send.key)}
         onOpen={() => actions.openUnsent(send)}
         onRetry={canRetry ? () => actions.retryUnsent(send) : undefined}
-        onDiscard={failed ? () => actions.discardUnsent(send) : undefined}
+        onDiscard={() => actions.discardUnsent(send)}
         onOpenAgent={agentId === undefined ? undefined : () => actions.openAgent(agentId)}
       />
     );
@@ -257,9 +252,9 @@ export function DraftsScreen() {
             </FabricRowForEach>
           </FabricListSection>
         ) : null}
-        {tab === DRAFTS_TAB.UNSENT && unsent.all.length > 0 ? (
+        {tab === DRAFTS_TAB.UNSENT && unsent.length > 0 ? (
           <FabricListSection>
-            <FabricRowForEach data={unsent.all} keyOf={unsentKey}>
+            <FabricRowForEach data={unsent} keyOf={unsentKey}>
               {renderUnsentRow}
             </FabricRowForEach>
           </FabricListSection>

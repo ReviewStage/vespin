@@ -8,8 +8,13 @@ import type { Effect } from "effect";
 
 export type LiveReadName = keyof (typeof hostedContract)["live"];
 
+interface MovedWhere {
+  readonly column: PgColumn;
+  readonly is: string;
+}
+
 export interface SyncMoved {
-  keys(table: SyncTable, column: PgColumn): readonly string[];
+  keys(table: SyncTable, column: PgColumn, where?: MovedWhere): readonly string[];
   topics(table: SyncTable, kind: TopicKind): readonly string[];
   named(
     table: SyncTable,
@@ -22,22 +27,32 @@ export type LiveTopics =
   | readonly SyncTopic[]
   | Effect.Effect<readonly SyncTopic[], StoreFailure, DatabaseServices>;
 
-function keyValues(row: SyncWindowRow, column: string): readonly string[] {
+function keyValues(
+  row: SyncWindowRow,
+  column: string,
+  where?: { readonly column: string; readonly is: string },
+): readonly string[] {
   return row.key.flatMap((key) => {
+    if (where !== undefined && key[where.column] !== where.is) return [];
     const value = key[column];
 
     return value === undefined || value === null ? [] : [String(value)];
   });
 }
 
+export type OwnMovedSource =
+  | {
+      readonly table: SyncTable;
+      readonly column: string;
+      readonly where?: { readonly column: string; readonly is: string };
+    }
+  | { readonly table: SyncTable; readonly topic: TopicKind };
+
 export function ownMovedKeys<Part extends string>(
   own: ReadonlyMap<
     Part,
     {
-      readonly sources: readonly (
-        | { readonly table: SyncTable; readonly column: string }
-        | { readonly table: SyncTable; readonly topic: TopicKind }
-      )[];
+      readonly sources: readonly OwnMovedSource[];
     }
   >,
   rows: readonly SyncWindowRow[],
@@ -51,7 +66,7 @@ export function ownMovedKeys<Part extends string>(
         .flatMap((row) =>
           "topic" in source
             ? row.topics.flatMap(([kind, id]) => (kind === source.topic ? [id] : []))
-            : keyValues(row, source.column),
+            : keyValues(row, source.column, source.where),
         ),
     );
 
@@ -65,7 +80,11 @@ export function syncMovedOf(rows: readonly SyncWindowRow[]): SyncMoved {
   const of = (table: SyncTable) => rows.filter((row) => row.table === table.name);
 
   return {
-    keys: (table, column) => [...new Set(of(table).flatMap((row) => keyValues(row, column.name)))],
+    keys: (table, column, where) => {
+      const named = where && { column: where.column.name, is: where.is };
+
+      return [...new Set(of(table).flatMap((row) => keyValues(row, column.name, named)))];
+    },
     topics: (table, kind) => [
       ...new Set(
         of(table).flatMap((row) =>

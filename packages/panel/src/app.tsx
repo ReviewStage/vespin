@@ -82,7 +82,6 @@ import { LINK_ROUTE, linkRoute } from "./link-route.js";
 import { MachineAskCard } from "./machine-ask-card.js";
 import { MachineCommandAskDialog } from "./machine-command-ask.js";
 import { useMutationCalls } from "./mutation-calls.js";
-import { useOfflineRefusedToast } from "./offline-refused-toast.js";
 import {
   type FeedbackFeature,
   OpenConnectionRequestProvider,
@@ -117,6 +116,7 @@ import { SHELL_ROOM } from "./shell-room.js";
 import { useSoundClipLoaded } from "./sound-clip.js";
 import { ShellRoomContext, type StageRoom, useStageRoom } from "./stage-room.js";
 import { useSteadyDoor } from "./steady-door.js";
+import { useSwitchCount } from "./switch-count.js";
 import { useTaskRoute } from "./task-route.js";
 import { AgentHoverCard } from "./tasks/agent-ref.js";
 import { ForwardProvider } from "./tasks/forward-message.js";
@@ -216,12 +216,6 @@ function ReadyToast(): null {
   return null;
 }
 
-function OfflineRefusedToast(): null {
-  useOfflineRefusedToast();
-
-  return null;
-}
-
 function ExpiredServerToasts(): null {
   useExpiredServerToasts();
 
@@ -238,7 +232,6 @@ const WindowNotices = memo(function WindowNotices(): React.JSX.Element {
       <LinkMenu />
       <UpdatedToast />
       <ReadyToast />
-      <OfflineRefusedToast />
       <ExpiredServerToasts />
     </>
   );
@@ -438,6 +431,7 @@ function DrawnTask({
     useAppStateSlice(selectSharesUsageData),
     tasks.workspace?.id,
   );
+  useSwitchCount(tasks.workspace?.id);
 
   const settingsPlace = useSettingsRoute({
     workspaces: tasks.workspaces,

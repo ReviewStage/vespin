@@ -1,6 +1,8 @@
 import { Clock, Effect } from "effect";
+import { type RateLimitScope, rateLimitRejected } from "../observability/rejections.js";
 
 export interface RateBrakeConfig {
+  scope: RateLimitScope;
   windowMs: number;
   maxRequestsPerWindow: number;
   maxTrackedUsers: number;
@@ -34,6 +36,6 @@ export function createRateBrake(config: RateBrakeConfig): RateBrake {
         tracked.set(userId, { windowStart: held.windowStart, count });
 
         return count <= config.maxRequestsPerWindow;
-      }),
+      }).pipe(Effect.tap((allowed) => (allowed ? Effect.void : rateLimitRejected(config.scope)))),
   };
 }

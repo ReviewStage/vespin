@@ -7,6 +7,8 @@ import {
   handoverStatements,
   type OpenCounts,
   OTHER_COLUMNS,
+  OWN_COLUMNS,
+  outboxDropped,
   type QueuesLeft,
   queueReads,
   queueStatements,
@@ -15,21 +17,26 @@ import {
 } from "./account-queues.js";
 import type { AccountSql, SqlStatement } from "./account-sql.js";
 import { accountHeldKept, type HeldKeptStore } from "./held-kept.js";
+import { keptResetCounted } from "./kept-openings.js";
+import type { Parking } from "./kept-parking.js";
 import type { SqlitePrimitives, SqliteValue } from "./kept-sqlite.js";
 import { type KeptWords, keptWordsIn, keptWordsOnceOpen } from "./kept-words.js";
 import {
   type AccountDatabase,
   type KeptCollectionsDatabase,
   type KeptCollectionsDriver,
+  type KeptInTables,
   keepsInboxWords,
   keepsNoKind,
+  keptBesideTables,
   keptCollectionsAt,
   LocalDatabaseFailed,
 } from "./local-database.js";
-import { accountQueues, type LocalQueues } from "./local-queues.js";
+import { accountDrafts, type LocalDrafts } from "./local-drafts.js";
 import { accountRows } from "./local-rows.js";
 import {
   CREATE_TABLES,
+  HELD_IN_ORDER,
   isMigrated,
   type KeptHashes,
   keptHashes,
@@ -42,11 +49,19 @@ import {
   USER_VERSION,
 } from "./local-tables.js";
 import { OTHER_DATABASE } from "./other-database.js";
+import {
+  SQLITE_MIGRATION_NAME,
+  SQLITE_STORE,
+  storageTelemetry,
+  timed,
+  timedEffect,
+} from "./storage-telemetry.js";
 
 const ACCOUNT_DATABASE_REPORT = {
   DAMAGED: "host.accountDatabase.damaged",
   QUEUES_UNREAD: "host.accountDatabase.queuesUnread",
   UNCOPIED: "host.accountDatabase.uncopied",
+  UNCARRIED: "host.accountDatabase.uncarried",
   MARK_UNCLEARED: "host.accountDatabase.markUncleared",
 } as const;
 
@@ -221,15 +236,17 @@ export async function cachedLeftIn(sql: AccountSql, file: string): Promise<void>
   await sql.batch(cachedCopied(columnsByTable(await sql.all(OTHER_COLUMNS, [], file))), file);
 }
 
-async function ownQueues(all: AccountSql["all"]): Promise<QueuesLeft> {
-  return queuesOf(await Promise.all(queueReads("main").map((text) => all(text))));
+const ownColumns = async (all: AccountSql["all"]) => columnsByTable(await all(OWN_COLUMNS));
+
+async function ownQueues(all: AccountSql["all"], columns: TableColumns): Promise<QueuesLeft> {
+  return queuesOf(await Promise.all(queueReads("main", columns).map((text) => all(text))));
 }
 
 export async function queuesLeftBy(open: () => Promise<AccountDatabase>): Promise<QueuesLeft> {
   const { sql, close } = await open();
 
   try {
-    return await ownQueues(sql.all);
+    return await ownQueues(sql.all, await ownColumns(sql.all));
   } finally {
     await close();
   }
@@ -242,8 +259,6 @@ const attempted = (kind: string, step: () => Promise<void>) =>
   Effect.tryPromise({ try: step, catch: (cause) => cause }).pipe(Effect.catch(reportedAs(kind)));
 
 const NOTHING_LEFT: QueuesLeft = {
-  outbox: [],
-  refused: [],
   drafts: [],
   counts: { opens: 0, seen: -1 },
 };
@@ -254,8 +269,9 @@ const tablesReady = Effect.fnUntraced(function* (
   earlier: EarlierStores,
   salvaged: QueuesLeft | undefined,
 ) {
-  yield* Effect.tryPromise(() => sql.batch([{ sql: CREATE_TABLES }]));
-  const own = yield* Effect.tryPromise(() => ownQueues(sql.all));
+  yield* Effect.tryPromise(() => sql.batch([{ sql: CREATE_TABLES }, { sql: HELD_IN_ORDER }]));
+  const columns = yield* Effect.tryPromise(() => ownColumns(sql.all));
+  const own = yield* Effect.tryPromise(() => ownQueues(sql.all, columns));
 
   if (own.counts.opens === 0)
     yield* attempted(ACCOUNT_DATABASE_REPORT.UNCOPIED, () => earlier.cached(sql));
@@ -292,6 +308,7 @@ const tablesReady = Effect.fnUntraced(function* (
     sql.batch([
       ...(migrated ? [] : [{ sql: UNSIZED_HELD_READS_GONE }]),
       ...keptRowsStatements(plan, others, hashes),
+      ...outboxDropped(own, columns),
       ...queueStatements(salvaged ?? NOTHING_LEFT, HANDOVER.JOINED),
       ...handoverStatements(counts, left),
       ...(migrated || Option.isNone(read) ? [] : [{ sql: MIGRATED }]),
@@ -325,7 +342,9 @@ function isDamage(cause: unknown): boolean {
 }
 
 async function salvagedFrom(sql: AccountSql): Promise<QueuesLeft> {
-  return ownQueues((text) => sql.all(text).catch(() => []));
+  const all = (text: string) => sql.all(text).catch(() => []);
+
+  return ownQueues(all, await ownColumns(all));
 }
 
 export interface AccountDatabasePlace {
@@ -336,10 +355,12 @@ export interface AccountDatabasePlace {
 
 export interface AccountStoreOpened {
   readonly rows: ReturnType<typeof accountRows>;
-  readonly queues: LocalQueues;
+  readonly drafts: LocalDrafts;
   readonly held: HeldKeptStore;
   readonly words: () => Promise<KeptWords>;
   readonly collections: () => Promise<KeptCollectionsDatabase>;
+  readonly tables: ((collectionsFile?: string) => Promise<KeptInTables>) | undefined;
+  readonly parking: Parking | undefined;
 }
 
 export const openAccountDatabase = Effect.fn("host/openAccountDatabase")(function* (
@@ -348,7 +369,12 @@ export const openAccountDatabase = Effect.fn("host/openAccountDatabase")(functio
 ): Effect.fn.Return<AccountStoreOpened, LocalDatabaseFailed, Scope.Scope> {
   const hashes = yield* keptHashes;
 
-  const opening = Effect.tryPromise({ try: open, catch: (cause) => cause });
+  const telemetry = yield* storageTelemetry;
+
+  const opening = Effect.tryPromise({
+    try: () => timed(open, (timing) => telemetry.opened(SQLITE_STORE.ACCOUNT, timing)),
+    catch: (cause) => cause,
+  });
 
   const closed = (database: AccountDatabase) =>
     Effect.promise(() => database.close().catch(() => undefined));
@@ -356,7 +382,9 @@ export const openAccountDatabase = Effect.fn("host/openAccountDatabase")(functio
   const ready = (salvaged: QueuesLeft | undefined) =>
     Effect.acquireRelease(
       Effect.flatMap(opening, (database) =>
-        tablesReady(database.sql, hashes, earlier, salvaged).pipe(
+        timedEffect(tablesReady(database.sql, hashes, earlier, salvaged), (timing) =>
+          telemetry.migrated(SQLITE_STORE.ACCOUNT, SQLITE_MIGRATION_NAME.TABLES, timing),
+        ).pipe(
           Effect.onError(() => closed(database)),
           Effect.as(database),
         ),
@@ -375,24 +403,29 @@ export const openAccountDatabase = Effect.fn("host/openAccountDatabase")(functio
       ).pipe(Effect.orElseSucceed(() => NOTHING_LEFT));
 
       yield* Effect.tryPromise(setAside);
+      yield* keptResetCounted;
 
       return yield* ready(salvaged);
     });
 
-  const { sql, collections } = yield* ready(undefined).pipe(
+  const { sql, collections, tables, parking } = yield* ready(undefined).pipe(
     Effect.catch((cause) => (isDamage(cause) ? recovered(cause) : Effect.fail(cause))),
     Effect.mapError((cause) => new LocalDatabaseFailed({ accountId, cause })),
   );
 
   const services = yield* Effect.context<never>();
 
-  const uncopied = (cause: unknown) =>
-    Effect.runPromiseWith(services)(reportedAs(ACCOUNT_DATABASE_REPORT.UNCOPIED)(cause));
+  const reportedFor = (kind: string) => (cause: unknown) =>
+    Effect.runPromiseWith(services)(reportedAs(kind)(cause));
+
+  const uncopied = reportedFor(ACCOUNT_DATABASE_REPORT.UNCOPIED);
+  const uncarried = reportedFor(ACCOUNT_DATABASE_REPORT.UNCARRIED);
+  const collectionsCopied = () => earlier.collections(sql).catch(uncopied);
 
   return {
     rows: accountRows(sql),
-    queues: accountQueues(sql),
-    held: accountHeldKept(sql),
+    drafts: accountDrafts(sql),
+    held: accountHeldKept(sql, telemetry),
     words: async () => {
       try {
         await earlier.words(sql);
@@ -404,19 +437,46 @@ export const openAccountDatabase = Effect.fn("host/openAccountDatabase")(functio
       return keptWordsIn(sql);
     },
     collections: async () => {
-      await earlier.collections(sql).catch(uncopied);
+      await collectionsCopied();
 
       return collections();
     },
+    tables:
+      tables === undefined
+        ? undefined
+        : async (collectionsFile) => {
+            if (collectionsFile === undefined) await collectionsCopied();
+
+            return tables(collectionsFile, uncarried);
+          },
+    parking,
   };
 });
 
+export const accountTablesOpened = (
+  tables: AccountStoreOpened["tables"],
+  accountId: string,
+  collectionsFile?: string,
+): Effect.Effect<KeptInTables | undefined, LocalDatabaseFailed> =>
+  tables === undefined
+    ? Effect.undefined
+    : Effect.tryPromise({
+        try: () => tables(collectionsFile),
+        catch: (cause) => new LocalDatabaseFailed({ accountId, cause }),
+      });
+
 export const accountCollections = Effect.fnUntraced(function* (
-  { words, collections }: Pick<AccountStoreOpened, "words" | "collections">,
+  {
+    words,
+    collections,
+    tables: openTables,
+  }: Pick<AccountStoreOpened, "words" | "collections"> &
+    Partial<Pick<AccountStoreOpened, "tables">>,
   driver: Pick<KeptCollectionsDriver, "kept" | "heldRows"> | undefined,
   accountId: string,
 ) {
   if (driver === undefined || keepsNoKind(driver.kept)) return undefined;
+  const tables = yield* accountTablesOpened(openTables, accountId);
 
   const kept = yield* keptCollectionsAt(
     { open: collections, kept: driver.kept, heldRows: driver.heldRows },
@@ -424,5 +484,9 @@ export const accountCollections = Effect.fnUntraced(function* (
     accountId,
   );
 
-  return keepsInboxWords(driver.kept) ? { ...kept, words: keptWordsOnceOpen(words) } : kept;
+  const keptHere = keepsInboxWords(driver.kept)
+    ? { ...kept, words: keptWordsOnceOpen(words) }
+    : kept;
+
+  return tables === undefined ? keptHere : keptBesideTables(keptHere, tables);
 });

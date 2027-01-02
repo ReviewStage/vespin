@@ -15,15 +15,17 @@ import { agentPlaceOf } from "@repo/database/models/agent-place";
 import {
   type Agent,
   type AgentWithoutText,
+  keepAgentLiveStep,
   readAgentBriefSizeOfConversation,
   readAgentOfConversation,
   readAgentRouting,
   recordAgentCompaction,
+  recordAgentLiveStep,
   recordAgentNativeSession,
   recordAgentStep,
   takeAgentMentionedServers,
 } from "@repo/database/models/agent-store";
-import { markSessionBroken } from "@repo/database/models/claude-session-entries";
+import { markSessionBroken } from "@repo/database/models/claude-session-segments";
 import {
   type NativeProjectionApplied,
   type NativeProjectionRow,
@@ -52,6 +54,7 @@ import {
   type StoreWriter,
   storeWriter,
 } from "@repo/database/models/writer";
+import type { StoredAgentStep } from "@repo/database/schemas/agent";
 import { CONVERSATION_RUNTIME, type ConversationRuntime } from "@repo/database/storage-vocabulary";
 import {
   AGENT_CREDENTIAL_SOURCE,
@@ -499,7 +502,10 @@ const paidThroughCustomEndpoint = (
           listWorkspaceProviderKeyRows(workspaceId),
         ]),
         (rows) => rows.flat().some((row) => row.id === subscriptionId && row.baseUrl !== null),
-      ).pipe(Effect.orElseSucceed(() => false));
+      ).pipe(
+        Effect.tapError(logStoreFailure),
+        Effect.orElseSucceed(() => false),
+      );
 
 function sayTurnFailed(
   failed: FailedTurn,
@@ -546,9 +552,23 @@ function landEvents(applying: Applying, events: readonly RunEvent[]) {
   });
 }
 
+type ContextWrite = Extract<NativeWrite, { kind: typeof NATIVE_WRITE.CONTEXT }>;
+
+const measuredStep = (applying: Applying, { usage }: ContextWrite, now: number) =>
+  Effect.map(
+    readNativeTurnHanded(applying.target),
+    ({ prefixTokens }): StoredAgentStep => ({
+      ...usage,
+      systemPromptTokens: prefixTokens?.systemPrompt ?? 0,
+      toolDefinitionTokens: prefixTokens?.toolDefinitions ?? 0,
+      briefTokens: estimatedTokens(applying.briefJsonBytes),
+      at: now,
+    }),
+  );
+
 function landWrite(
   applying: Applying,
-  write: Exclude<NativeWrite, { kind: "event" }>,
+  write: Exclude<NativeWrite, { kind: "event" } | ContextWrite>,
   now: number,
 ) {
   const { target, writer } = applying;
@@ -587,21 +607,11 @@ function landWrite(
         recordAgentNativeSession(target.userId, applying.agentId, write.sessionId),
       );
     case NATIVE_WRITE.TRANSCRIPT_BROKEN:
-      return markSessionBroken(target.userId, target.conversationId, write.sessionId);
+      return markSessionBroken(target, write.sessionId);
     case NATIVE_WRITE.COMPACTED:
       return Effect.andThen(
         recordAgentCompaction(target.userId, applying.agentId, new Date(now)),
         compactNativeTurnHanded(target),
-      );
-    case NATIVE_WRITE.CONTEXT:
-      return Effect.flatMap(readNativeTurnHanded(target), ({ prefixTokens }) =>
-        recordAgentStep(target.userId, applying.agentId, {
-          ...write.usage,
-          systemPromptTokens: prefixTokens?.systemPrompt ?? 0,
-          toolDefinitionTokens: prefixTokens?.toolDefinitions ?? 0,
-          briefTokens: estimatedTokens(applying.briefJsonBytes),
-          at: now,
-        }),
       );
     case NATIVE_WRITE.FAILED:
       return write.unopened === true
@@ -720,6 +730,7 @@ function landWrite(
 function landWrites(applying: Applying, writes: readonly NativeWrite[], now: number) {
   return Effect.gen(function* () {
     let events: RunEvent[] = [];
+    let step: StoredAgentStep | undefined;
     const lastContext = writes.findLastIndex((write) => write.kind === NATIVE_WRITE.CONTEXT);
 
     for (const [index, write] of writes.entries()) {
@@ -732,10 +743,14 @@ function landWrites(applying: Applying, writes: readonly NativeWrite[], now: num
 
       yield* landEvents(applying, events);
       events = [];
-      yield* landWrite(applying, write, now);
+
+      if (write.kind === NATIVE_WRITE.CONTEXT) step = yield* measuredStep(applying, write, now);
+      else yield* landWrite(applying, write, now);
     }
 
     yield* landEvents(applying, events);
+
+    return step;
   });
 }
 
@@ -989,7 +1004,7 @@ function applyBatch(applying: Applying, batch: RunnerEventBatch, held: NativePro
       );
     }
 
-    yield* landWrites(applying, writes, now);
+    const step = yield* landWrites(applying, writes, now);
     const last = events.at(-1)?.sequence;
     const attached = last !== undefined && state.attachedLaunch !== launch;
 
@@ -1031,6 +1046,7 @@ function applyBatch(applying: Applying, batch: RunnerEventBatch, held: NativePro
       applied: { applied: events.length, sequence: last ?? held.sequence } satisfies Applied,
       ends,
       idle,
+      step,
       turns: turnsMovedBy(writes),
       failed: writes.filter((write): write is FailedTurn => write.kind === NATIVE_WRITE.FAILED),
       retried: writes.flatMap((write) => (write.kind === NATIVE_WRITE.RETRY ? [write] : [])),
@@ -1075,6 +1091,7 @@ function landedNothing(sequence: number | null): BatchResult {
     applied: { applied: 0, sequence },
     ends: [],
     idle: undefined,
+    step: undefined,
     turns: { started: false, ended: false },
     failed: [],
     retried: [],
@@ -1153,6 +1170,7 @@ function joined(before: Landed, after: Landed): Landed {
       },
       ends,
       idle: ends.length === 0 ? (after.result.idle ?? before.result.idle) : undefined,
+      step: after.result.step ?? before.result.step,
       turns: {
         started: before.result.turns.started || after.result.turns.started,
         ended: before.result.turns.ended || after.result.turns.ended,
@@ -1231,6 +1249,17 @@ function passOver(
 
     return passed;
   });
+}
+
+function landStep(
+  { target, db, agentId }: Posting,
+  { step, turns }: BatchResult,
+): Effect.Effect<void, StoreFailure, DatabaseServices> {
+  if (step === undefined) return turns.ended ? keepAgentLiveStep(db, agentId) : Effect.void;
+
+  return turns.ended
+    ? recordAgentStep(target.userId, agentId, step)
+    : recordAgentLiveStep({ id: agentId, userId: target.userId }, step);
 }
 
 function landEventByEvent(
@@ -1409,6 +1438,8 @@ const runnerEventsEndpoint = /* @__PURE__ */ Effect.fn("web/runnerEventsEndpoint
 
   if (Option.isNone(landed)) return yield* Effect.fail(HOSTED_REFUSAL.INVALID_TOKEN);
   const { started, settled, queued, paused, payer, subscriptionId, result: applied } = landed.value;
+
+  yield* landStep(posting, applied).pipe(Effect.catch(logStoreFailure));
 
   if (applied.attached) yield* countAttach(handshake);
 

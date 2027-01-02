@@ -15,6 +15,7 @@ private enum ModifierName {
   static let rowMinHeight = "vespinRowMinHeight"
   static let holdsPlace = "vespinHoldsPlace"
   static let keepsPlace = "vespinKeepsPlace"
+  static let opensOnRow = "vespinOpensOnRow"
   static let floatingFieldRoom = "vespinFloatingFieldRoom"
   static let keepsFieldInView = "vespinKeepsFieldInView"
   static let dragLink = "vespinDragLink"
@@ -34,7 +35,7 @@ private enum ModifierName {
   static let replayShownGlyph = ReplayShownGlyphModifier.name
   static let all = [
     cellFocusRingOff, prominentInk, fillOffProminence, columnSubtitle, stackSubtitle, stackScrollEdge, sideMargins, rowMinHeight, holdsPlace,
-    keepsPlace, floatingFieldRoom, keepsFieldInView, dragLink, dropPictures, dropLink, dropOnRow, rowMenu, rowSwipes, rowHeard, headerMenu,
+    keepsPlace, opensOnRow, floatingFieldRoom, keepsFieldInView, dragLink, dropPictures, dropLink, dropOnRow, rowMenu, rowSwipes, rowHeard, headerMenu,
     rowTime, workingBreath, dictationWave, sparedMarks, cornerDot, replayPrivate, replayShownGlyph,
   ]
 }
@@ -86,6 +87,9 @@ public final class NativeInteractionsModule: Module {
       }
       ViewModifierRegistry.register(ModifierName.keepsPlace) { params, appContext, _ in
         return try KeepsPlaceModifier(from: params, appContext: appContext)
+      }
+      ViewModifierRegistry.register(ModifierName.opensOnRow) { params, appContext, _ in
+        return try OpensOnRowModifier(from: params, appContext: appContext)
       }
       ViewModifierRegistry.register(ModifierName.floatingFieldRoom) { params, appContext, _ in
         return try FloatingFieldRoomModifier(from: params, appContext: appContext)
@@ -167,6 +171,38 @@ public final class NativeInteractionsModule: Module {
 
       Prop("liftGround") { (view: ContextMenuView, color: UIColor?) in
         view.liftGround = color ?? .clear
+      }
+    }
+
+    View(MessageBarView.self) {
+      Events("onPressQuick", "onPressMore")
+
+      Prop("quick") { (view: MessageBarView, quick: String) in
+        view.quick = quick
+      }
+
+      Prop("more") { (view: MessageBarView, more: String) in
+        view.more = more
+      }
+
+      Prop("row") { (view: MessageBarView, row: String) in
+        view.row = row
+      }
+
+      AsyncFunction("toggle") { (view: MessageBarView) in
+        view.toggle()
+      }
+    }
+
+    View(MessageWordsView.self) {
+      Events("onCopyMarkdown")
+
+      Prop("row") { (view: MessageWordsView, row: String) in
+        view.row = row
+      }
+
+      Prop("markdown") { (view: MessageWordsView, markdown: String) in
+        view.markdown = markdown
       }
     }
 
@@ -1278,6 +1314,33 @@ private final class KeepsPlaceView: UIView {
     list.contentOffset.y = placed
     moving = false
     NSLog("[Vespin] keepsPlace restored the offset %.1f pt", moved)
+  }
+}
+
+internal struct OpensOnRowModifier: ViewModifier, Record {
+  @Field var row: String = ""
+  @Field var ready: Bool = false
+
+  func body(content: Content) -> some View {
+    OpensOnRow(row: row, ready: ready) { content }
+  }
+}
+
+private struct OpensOnRow<Content: View>: View {
+  let row: String
+  let ready: Bool
+  @ViewBuilder let content: () -> Content
+  @State private var opened = false
+
+  var body: some View {
+    ScrollViewReader { list in
+      content()
+        .onChange(of: ready, initial: true) {
+          guard ready, !opened else { return }
+          opened = true
+          DispatchQueue.main.async { list.scrollTo(row, anchor: .center) }
+        }
+    }
   }
 }
 

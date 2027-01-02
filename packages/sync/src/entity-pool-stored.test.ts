@@ -28,7 +28,8 @@ import {
 import type { InvalidationEvent } from "./invalidation-bus.js";
 import { ephemeral, NOT_KEPT } from "./read-keeping.js";
 import type { KeepCollection, RowCollection } from "./synced-collection.js";
-import { nodeKeptCollections } from "./testing/index.js";
+import { SyncTelemetry } from "./telemetry.js";
+import { nodeKeptCollections, recordingTelemetry } from "./testing/index.js";
 
 const rowSchema = Schema.Struct({ id: Schema.String, name: Schema.String });
 
@@ -84,8 +85,6 @@ function opened(file: string, reads?: ReadsThrough) {
 function poolOver(store: PoolStore) {
   return entityPool({
     mintKey: () => "key",
-    replayedForMs: Number.POSITIVE_INFINITY,
-    replayRefused: Effect.void,
     store,
   });
 }
@@ -487,7 +486,7 @@ it.effect(
           yield* standing(pool, {
             owns: true,
             kept: KEPT,
-            confirmation: () => () => Deferred.await(confirmed),
+            confirmation: () => () => Effect.as(Deferred.await(confirmed), true),
           });
 
           yield* keptRows(pool);
@@ -1227,6 +1226,139 @@ it.effect(
 );
 
 const UNSTORED: RowKind<Row, FieldChange<Row>> = fieldKind((row: Row) => row.id);
+
+const PLAN: RowKind<Row, FieldChange<Row>> = { ...STORED, stored: { name: "plan", version: 1 } };
+
+const AGENT: RowKind<Row, FieldChange<Row>> = { ...STORED, stored: { name: "agent", version: 1 } };
+
+const poolMeasured = (heldRows?: number) =>
+  Effect.gen(function* () {
+    const telemetry = recordingTelemetry();
+    const database = yield* opened(join(yield* folder, "account.sqlite"));
+    yield* Effect.addFinalizer(() => database.close);
+    const collections = { ...database.collections, heldRows };
+
+    const pool = yield* Effect.provideService(
+      poolOver({ collections: () => collections }),
+      SyncTelemetry,
+      telemetry.sink,
+    );
+
+    const measured = (name: string) =>
+      telemetry.of(name).map(({ value, attributes }) => ({ value, ...attributes }));
+
+    return { pool, measured };
+  });
+
+const settling = Effect.repeat(Effect.yieldNow, { times: 20 });
+
+it.effect(
+  "the pool measures the rows it holds by kind when asked and at a memory warning, a kind outside the list unnamed, and counts what the warning let go and what was in use",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { pool, measured } = yield* poolMeasured();
+        const plan = yield* standing(pool, {}, PLAN);
+        yield* plan.rows.answer([ADA, BO]);
+        yield* plan.letGo;
+        const agent = yield* standing(pool, {}, AGENT);
+        yield* agent.rows.answer([CY]);
+        const other = yield* standing(pool, {}, OTHER);
+        yield* other.rows.answer([ADA]);
+        const unstored = yield* standing(pool, {}, UNSTORED);
+        yield* unstored.rows.answer([ADA, BO, CY]);
+
+        yield* settling;
+        yield* pool.measure;
+
+        const held = (snapshot: string) => [
+          { value: 3, kind: "unstored", snapshot },
+          { value: 2, kind: "plan", snapshot },
+          { value: 1, kind: "agent", snapshot },
+          { value: 1, kind: "unlisted", snapshot },
+        ];
+
+        assert.deepEqual(measured("sync.pool.rows"), held("periodic"));
+
+        yield* pool.relieve;
+        assert.deepEqual(measured("sync.pool.rows").slice(4), held("memory_warning"));
+
+        const reason = "memory_warning";
+        assert.deepEqual(measured("sync.pool.evictions"), [
+          { value: 1, kind: "plan", reason, outcome: "evicted" },
+          { value: 1, kind: "agent", reason, outcome: "skipped_not_idle" },
+          { value: 1, kind: "unlisted", reason, outcome: "skipped_not_idle" },
+        ]);
+      }),
+    ),
+);
+
+it.effect(
+  "past the held-rows budget, the pool counts each kind it let go, and the kinds in use once until it fits again",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { pool, measured } = yield* poolMeasured(2);
+        const plan = yield* standing(pool, {}, PLAN);
+        yield* plan.rows.answer([ADA, BO]);
+        yield* plan.letGo;
+        yield* settling;
+        const agent = yield* standing(pool, { owns: true, kept: KEPT }, AGENT);
+        yield* agent.rows.answer([ADA, BO, CY]);
+        yield* settling;
+        yield* agent.rows.answer([ADA, BO, { ...CY, name: "Cyd" }]);
+        yield* settling;
+
+        const reason = "budget";
+        const evicted = { value: 1, kind: "plan", reason, outcome: "evicted" };
+        const skipped = { value: 1, kind: "agent", reason, outcome: "skipped_not_idle" };
+        assert.deepEqual(measured("sync.pool.evictions"), [evicted, skipped]);
+
+        yield* agent.rows.answer([ADA]);
+        yield* settling;
+        yield* agent.rows.answer([ADA, BO, CY]);
+        yield* settling;
+        assert.deepEqual(measured("sync.pool.evictions"), [evicted, skipped, skipped]);
+      }),
+    ),
+);
+
+it.effect("a write to a row not in memory counts whether the disk held it, never its key", () =>
+  Effect.gen(function* () {
+    const file = join(yield* folder, "account.sqlite");
+    yield* seeded(file);
+
+    const lookups = (ids: readonly string[], reads?: ReadsThrough) => {
+      const telemetry = recordingTelemetry();
+
+      return launch(
+        file,
+        (pool) =>
+          Effect.andThen(
+            Effect.forEach(ids, (id) => pool.write(writing(RENAMED, undefined), id)),
+            settling,
+          ),
+        reads,
+      ).pipe(
+        Effect.provideService(SyncTelemetry, telemetry.sink),
+        Effect.map(() => telemetry.of("sync.pool.disk_lookups")),
+      );
+    };
+
+    const name = "sync.pool.disk_lookups";
+
+    const counted = (outcome: string) => ({
+      name,
+      value: 1,
+      attributes: { kind: "unlisted", outcome },
+    });
+
+    assert.deepEqual(yield* lookups([ADA.id, "task-secret"]), [counted("hit"), counted("miss")]);
+    assert.deepEqual(yield* lookups([BO.id], () => () => Promise.resolve(undefined)), [
+      counted("unread"),
+    ]);
+  }),
+);
 
 it.effect(
   "a row another read holds, deleted here while the rows store's read of it is still out, stays deleted once that read lands",

@@ -9,13 +9,9 @@ import { descriptionAttachmentOf } from "@repo/features/description-attachment-l
 import { isPdfFile } from "@repo/features/description-attachment-wire";
 import { type InboxAttachmentRef, inboxAttachmentOf } from "@repo/features/inbox-attachment-link";
 import { LINK_ORIGIN } from "@repo/features/link-home";
-import {
-  type PictureType,
-  pictureMediaTypeSchema,
-  pictureTypeSchema,
-} from "@repo/features/picture-wire";
 import type { UnparsedWireValue } from "@repo/wire";
 import { describeWire, readEither } from "@repo/wire/effect";
+import { type PictureType, pictureMediaTypeSchema, pictureTypeSchema } from "@repo/wire/task-files";
 import { Effect, Option, Result, Schema } from "effect";
 import { Base64 } from "effect/encoding";
 import { logStoreFailure } from "../http/store-failure.js";
@@ -28,8 +24,12 @@ const PICTURE_LOOK = {
   MAX_ADDRESS_CHARS: 512,
 } as const;
 
+const TASK_ADDRESS = `${LINK_ORIGIN}/<workspace>/task/<task>/files/<picture>`;
+
+const THREAD_ADDRESS = `${LINK_ORIGIN}/<workspace>/task/<task>/inbox/<thread>/files/<picture>`;
+
 export const PICTURE_LOOK_REFUSAL = {
-  UNREADABLE: "Not looked: name the picture by its address, copied from the text it stands in.",
+  UNREADABLE: `Not looked: pass as address the whole address copied from the text the picture stands in, such as ${TASK_ADDRESS} or ${THREAD_ADDRESS}. A bare picture id cannot be passed.`,
   ELSEWHERE: "Not looked: that address is not a picture of your workspace that you may see.",
   NO_PICTURE: "Not looked: that description holds no such picture.",
   NO_THREAD_PICTURE: "Not looked: that thread holds no such picture.",
@@ -64,8 +64,6 @@ export type PdfWrite = (pdf: {
   readonly bytes: Uint8Array;
 }) => Effect.Effect<PictureLookResult>;
 
-const THREAD_ADDRESS = `${LINK_ORIGIN}/<workspace>/task/<task>/inbox/<thread>/files/<picture>`;
-
 const ADDRESS = Schema.String.check(
   Schema.isNonEmpty(),
   Schema.isMaxLength(PICTURE_LOOK.MAX_ADDRESS_CHARS),
@@ -74,7 +72,7 @@ const ADDRESS = Schema.String.check(
 const LOOK_INPUT = Schema.Struct({
   address: describeWire(
     ADDRESS,
-    `The picture's address exactly as written, such as ${LINK_ORIGIN}/<workspace>/task/<task>/files/<picture> or ${THREAD_ADDRESS}.`,
+    `The picture's address exactly as written, such as ${TASK_ADDRESS} or ${THREAD_ADDRESS}.`,
   ),
 });
 
@@ -184,7 +182,9 @@ export function runLookAtPicture(
     return Effect.succeed(pictureNotLooked(PICTURE_LOOK_REFUSAL.UNREADABLE));
   const named = descriptionAttachmentOf(read.success.address.trim());
 
-  if (named === undefined || named.taskId !== description.taskId) {
+  if (named === undefined) return Effect.succeed(pictureNotLooked(PICTURE_LOOK_REFUSAL.UNREADABLE));
+
+  if (named.taskId !== description.taskId) {
     return Effect.succeed(pictureNotLooked(PICTURE_LOOK_REFUSAL.ELSEWHERE));
   }
 

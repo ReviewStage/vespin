@@ -20,6 +20,7 @@ interface StateReads extends Pick<HostReadTransport, "shell" | "taskList"> {
   readonly guarded: (listener: () => void) => () => void;
   readonly whenMoved: <Value>(snapshot: () => Value, listener: () => void) => () => void;
   readonly window: WindowState;
+  readonly staged: () => boolean;
   readonly rows: <Read extends LiveReadName>(
     read: Read,
     ids: LiveReadAsked<Read>["ids"],
@@ -131,6 +132,7 @@ export function stateReads(
       guarded,
       whenMoved,
       window,
+      staged: () => window.snapshot()?.run.fixtureMode === true,
       rows: <Read extends LiveReadName>(read: Read, ids: LiveReadAsked<Read>["ids"]) =>
         readFromState(() => {
           const now = window.snapshot();

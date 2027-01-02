@@ -11,6 +11,7 @@ import {
   keysBeside,
   nextPayer,
   outOfRoomWords,
+  planRings,
   providerOutOfRoomWords,
   providerUsage,
 } from "./provider-room-model.js";
@@ -20,7 +21,7 @@ const NOW = Date.UTC(2026, 11, 1, 12);
 const SOON = NOW + 3_600_000;
 const LATER = NOW + 7_200_000;
 
-const { ANTHROPIC, OPENAI } = PROVIDER_KEY_PROVIDER;
+const { ANTHROPIC, GOOGLE, OPENAI } = PROVIDER_KEY_PROVIDER;
 
 function plan(id: string, change: Partial<SubscriptionKeySummary> = {}): SubscriptionKeySummary {
   return {
@@ -202,5 +203,49 @@ describe("providerUsage", () => {
       attention: false,
     });
     expect(usage([SIGNED_OUT])).toBeUndefined();
+  });
+});
+
+describe("planRings", () => {
+  const rings = (...subscriptions: readonly SubscriptionKeySummary[]) =>
+    planRings({ subscriptions }, NOW);
+
+  it("draws one ring a provider, in the providers' order, at its fullest window", () => {
+    const codex = plan("codex", {
+      provider: OPENAI,
+      kind: PROVIDER_KEY_KIND.CHATGPT_OAUTH,
+      usageWindows: [
+        { usedPercent: 38, windowMins: 300, resetsAt: SOON },
+        { usedPercent: 61, windowMins: 10_080, resetsAt: LATER },
+      ],
+    });
+
+    const gemini = plan("gemini", {
+      provider: GOOGLE,
+      kind: PROVIDER_KEY_KIND.GEMINI_PLAN,
+      usageWindows: [
+        { usedPercent: 12, windowMins: 300, resetsAt: SOON, model: "Gemini" },
+        { usedPercent: 99, windowMins: 300, resetsAt: SOON, model: "Claude and GPT" },
+      ],
+    });
+
+    expect(rings(gemini, codex, ROOMY)).toEqual([
+      { provider: ANTHROPIC, usedPercent: 40 },
+      { provider: OPENAI, usedPercent: 61 },
+      { provider: GOOGLE, usedPercent: 12 },
+    ]);
+  });
+
+  it("shows the first plan with room, and a full one only where none has any", () => {
+    expect(rings(FULL_LATER, CAPPED, ROOMY)).toEqual([{ provider: ANTHROPIC, usedPercent: 40 }]);
+    expect(rings(CAPPED)).toEqual([{ provider: ANTHROPIC, usedPercent: 85 }]);
+  });
+
+  it("draws no ring for a full plan while one with no reading yet has room", () => {
+    expect(rings(CAPPED, plan("new", { position: 3 }))).toEqual([]);
+  });
+
+  it("leaves out a plan signed out or with no reading yet", () => {
+    expect(rings({ ...SIGNED_OUT, ...used(40, SOON) }, plan("new"))).toEqual([]);
   });
 });

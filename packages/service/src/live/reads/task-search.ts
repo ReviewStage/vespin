@@ -6,7 +6,7 @@ import { task } from "@repo/database/schemas/task";
 import { TASK_SEARCH_LIMIT, TASK_SEARCH_READ } from "@repo/features/task-list-live";
 import { typedTaskKeyOf } from "@repo/features/workspace-key";
 import { and, desc, eq, ilike, or, type SQL, sql } from "drizzle-orm";
-import { readerAndWorkspaceTopics } from "../../sync/reader-topics.js";
+import { taskListTopics } from "../../sync/reader-topics.js";
 import { bindLiveRead } from "../live-read-binding.js";
 import { LIVE_SCOPE } from "../live-scope.js";
 import { agentsStatement, TASK_LIST_READS, tasksStatement } from "./task-list-statements.js";
@@ -34,7 +34,7 @@ function taskNumberedBy(query: string): SQL {
 export const taskSearchRead = bindLiveRead(TASK_SEARCH_READ, {
   scope: { of: LIVE_SCOPE.TASKS },
   reads: TASK_LIST_READS,
-  topics: ({ userId }) => readerAndWorkspaceTopics(userId),
+  topics: ({ userId }) => taskListTopics(userId),
   statements: ({ userId, query }, reached) => {
     const db = memberQueries(userId);
     const numbered = taskNumberedBy(query);

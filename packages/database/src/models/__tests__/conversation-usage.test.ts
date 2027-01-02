@@ -3,12 +3,12 @@ import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { AGENT_PAYER, type AgentPayer } from "@repo/features/agent-wire";
 import { TURN_ORIGIN, TURN_STATUS, type TurnStatus } from "@repo/wire";
-import { eq } from "drizzle-orm";
-import { Effect } from "effect";
+import { eq, sql } from "drizzle-orm";
+import { Effect, Exit } from "effect";
 import { Database } from "../../core/query.js";
 import { agentTable } from "../../schemas/agent.js";
 import { user } from "../../schemas/auth.js";
-import { conversationUsage, conversationUsageModels } from "../../schemas/conversation-usage.js";
+import { conversationUsage } from "../../schemas/conversation-usage.js";
 import { conversations, type StoredTurnUsage, turns } from "../../schemas/storage.js";
 import { CONVERSATION_KIND } from "../../storage-vocabulary.js";
 import { getTestDB, openAgentConversation, openWorkspace } from "../../testing/index.js";
@@ -37,7 +37,7 @@ const turnOf = (
   userId: string,
   conversationId: string,
   status: TurnStatus,
-  model: string,
+  model: string | null,
   usage: StoredTurnUsage | null,
   fastRefused = false,
 ) =>
@@ -68,7 +68,7 @@ const turnOf = (
 const endedTurn = (
   userId: string,
   conversationId: string,
-  model: string,
+  model: string | null,
   usage: StoredTurnUsage,
   fastRefused = false,
 ) =>
@@ -94,7 +94,6 @@ const endedTurn = (
         failureDetail: null,
         usage,
         responseIds: [],
-        files: null,
       },
     );
 
@@ -266,7 +265,7 @@ it.layer(getTestDB())("a conversation's kept usage", (it) => {
     }),
   );
 
-  it.effect("reads and refills from the turns where a deployment kept a total without payers", () =>
+  it.effect("reads and refills from the turns where a deployment kept a total without shares", () =>
     Effect.gen(function* () {
       const db = yield* Database;
       const ada = yield* openAccount;
@@ -277,7 +276,7 @@ it.layer(getTestDB())("a conversation's kept usage", (it) => {
 
       yield* db
         .update(conversationUsage)
-        .set({ attributedTurns: 0 })
+        .set({ inputTokens: 7, shares: null })
         .where(eq(conversationUsage.conversationId, adas));
 
       assert.deepStrictEqual(yield* paidShares(ada, adas), [
@@ -293,23 +292,57 @@ it.layer(getTestDB())("a conversation's kept usage", (it) => {
       ]);
 
       const [kept] = yield* db
-        .select({ turns: conversationUsage.turns, attributed: conversationUsage.attributedTurns })
+        .select({
+          turns: conversationUsage.turns,
+          inputTokens: conversationUsage.inputTokens,
+          shares: conversationUsage.shares,
+        })
         .from(conversationUsage)
         .where(eq(conversationUsage.conversationId, adas));
 
-      assert.deepStrictEqual(kept, { turns: 2, attributed: 2 });
+      assert.deepStrictEqual([kept?.turns, kept?.inputTokens, kept?.shares?.length], [2, 1_100, 2]);
+    }),
+  );
 
-      yield* endedTurn(ada, adas, OPUS, counts(10, 1, 0));
+  it.effect("adds every one of several turns ended at once, and keeps a turn with no model", () =>
+    Effect.gen(function* () {
+      const ada = yield* openAccount;
+      const adas = yield* openAgentConversation(ada, yield* openWorkspace(ada));
+      yield* endedTurn(ada, adas, null, counts(5, 1, 0));
 
-      const previousDeploymentReads = yield* db
-        .select({
-          model: conversationUsageModels.model,
-          inputTokens: conversationUsageModels.inputTokens,
-        })
-        .from(conversationUsageModels)
-        .where(eq(conversationUsageModels.conversationId, adas));
+      yield* Effect.all(
+        [OPUS, SONNET, null, OPUS, SONNET, null].map((model) =>
+          endedTurn(ada, adas, model, counts(100, 10, 0)),
+        ),
+        { concurrency: "unbounded" },
+      );
 
-      assert.deepStrictEqual(previousDeploymentReads, [{ model: OPUS, inputTokens: 1_110 }]);
+      const { whole, shares } = yield* keptOf(ada, adas);
+
+      assert.deepStrictEqual([whole.turns, whole.inputTokens], [7, 605]);
+
+      assert.deepStrictEqual(
+        shares.map((share) => [share.model, share.payer, share.inputTokens]),
+        [
+          [OPUS, null, 200],
+          [SONNET, null, 200],
+          [null, null, 205],
+        ],
+      );
+    }),
+  );
+
+  it.effect("refuses stored shares that are not in their declared shape", () =>
+    Effect.gen(function* () {
+      const db = yield* Database;
+      const { ada, adas } = yield* spending;
+
+      yield* db
+        .update(conversationUsage)
+        .set({ shares: sql`'[{"model": null, "payer": "nobody", "inputTokens": 1}]'::jsonb` })
+        .where(eq(conversationUsage.conversationId, adas));
+
+      assert.ok(Exit.isFailure(yield* Effect.exit(conversationUsageOf(ada, adas))));
     }),
   );
 });

@@ -7,10 +7,10 @@ import {
 import { TOPIC } from "@repo/database/sync/notification";
 import {
   attachmentSync,
-  commentThreadReadSync,
   descriptionCommentReactionSync,
   descriptionCommentSync,
   descriptionCommentThreadSync,
+  readStateSync,
   userSync,
 } from "@repo/database/sync/tables";
 import { TASK_COMMENTS_READ } from "@repo/features/description-comment-live";
@@ -81,7 +81,7 @@ export const taskCommentsRead = bindLiveRead(TASK_COMMENTS_READ, {
   scope: { of: LIVE_SCOPE.TASK, id: "id" },
   reads: [
     descriptionCommentThreadSync,
-    commentThreadReadSync,
+    readStateSync,
     descriptionCommentSync,
     descriptionCommentReactionSync,
     attachmentSync,
@@ -90,6 +90,7 @@ export const taskCommentsRead = bindLiveRead(TASK_COMMENTS_READ, {
   topics: ({ userId, id }) => [
     [TOPIC.TASK, id],
     [TOPIC.ACCOUNT, userId],
+    [TOPIC.ACCOUNT_COMMENT_READ, userId],
   ],
   statements: (params, reached) => ({
     threads: threadsStatement(params.userId, params, reached),

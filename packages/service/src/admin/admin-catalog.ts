@@ -29,8 +29,6 @@ import { SANDBOX_RELEASE } from "../agents/sandbox-release-bounds.js";
 import { TOOL_CATALOG } from "../agents/tool-catalog/catalog.js";
 import { type AgentStanding, TOOL_GATE } from "../agents/tool-catalog/gates.js";
 import { DEPLOYMENT_ENVIRONMENT } from "../auth/auth-deployment.js";
-import { CHAPTERS_BOUNDS } from "../chapters/chapters-generator.js";
-import { CHAPTERS_INSTRUCTIONS, REPAIR_INSTRUCTIONS } from "../chapters/chapters-prompt.js";
 import { MAINTENANCE_SWEEP } from "../maintenance/maintenance-bounds.js";
 
 const PLACEHOLDER_REPOSITORY = "acme/app";
@@ -157,13 +155,6 @@ function serviceLimits(): AdminCatalogLimit[] {
       MAINTENANCE_SWEEP.MAX_DURATION_SECONDS * SECOND_MS,
     ),
     span(models, "Agent title", "CODER.TITLE_TIMEOUT", ms(CODER.TITLE_TIMEOUT)),
-    span(models, "Pull request chapters", "CHAPTERS_BOUNDS.TIMEOUT", ms(CHAPTERS_BOUNDS.TIMEOUT)),
-    count(
-      models,
-      "Chapters' output tokens",
-      "CHAPTERS_BOUNDS.MAX_OUTPUT_TOKENS",
-      CHAPTERS_BOUNDS.MAX_OUTPUT_TOKENS,
-    ),
     count(
       models,
       "Replay summary's output tokens",
@@ -221,8 +212,6 @@ function prompts(): AdminCatalogPrompt[] {
       "managerInstructions",
       managerInstructions({ name: PLACEHOLDER_MANAGER }, true),
     ),
-    prompt("Pull request chapters", "CHAPTERS_INSTRUCTIONS", CHAPTERS_INSTRUCTIONS),
-    prompt("Chapters repair", "REPAIR_INSTRUCTIONS", REPAIR_INSTRUCTIONS),
   ];
 }
 

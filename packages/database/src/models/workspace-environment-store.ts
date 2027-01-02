@@ -1,4 +1,4 @@
-import { and, asc, eq, sql } from "drizzle-orm";
+import { and, asc, eq, isNull, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { Effect, Redacted, Result, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
@@ -60,6 +60,9 @@ const sealedColumns = {
   sealedValue: variable.sealedValue,
 };
 
+const heldByWorkspace = (organizationId: string) =>
+  and(eq(variable.organizationId, organizationId), isNull(variable.agentId));
+
 const findListed = findRows({
   Request: Schema.String,
   execute: (organizationId) =>
@@ -79,7 +82,7 @@ const findListed = findRows({
         .from(variable)
         .leftJoin(creator, eq(creator.id, variable.createdBy))
         .leftJoin(updater, eq(updater.id, variable.updatedBy))
-        .where(eq(variable.organizationId, organizationId))
+        .where(heldByWorkspace(organizationId))
         .orderBy(asc(variable.name)),
     ),
 });
@@ -92,7 +95,7 @@ const findSealed = SqlSchema.findAll({
       db
         .select({ name: variable.name, secret: variable.secret, ...sealedColumns })
         .from(variable)
-        .where(eq(variable.organizationId, organizationId))
+        .where(heldByWorkspace(organizationId))
         .orderBy(asc(variable.name)),
     ),
 });
@@ -107,7 +110,7 @@ const findConfigsReached = SqlSchema.findAll({
         .from(variable)
         .where(
           and(
-            eq(variable.organizationId, organizationId),
+            heldByWorkspace(organizationId),
             eq(variable.secret, false),
             workspaceReachableBy(userId, organizationId),
           ),
@@ -139,7 +142,7 @@ const upsertRow = SqlSchema.void({
           updatedAt: now,
         })
         .onConflictDoUpdate({
-          target: [variable.organizationId, variable.name],
+          target: [variable.organizationId, variable.agentId, variable.name],
           set: {
             keyVersion: row.keyVersion,
             sealedDataKey: row.sealedDataKey,
@@ -159,7 +162,7 @@ const deleteRow = SqlSchema.findAll({
     Database.use((db) =>
       db
         .delete(variable)
-        .where(and(eq(variable.organizationId, organizationId), eq(variable.name, name)))
+        .where(and(heldByWorkspace(organizationId), eq(variable.name, name)))
         .returning({ name: variable.name }),
     ),
 });

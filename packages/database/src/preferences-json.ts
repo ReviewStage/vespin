@@ -1,6 +1,7 @@
 import { AGENT_MACHINE, contextWindowSchema } from "@repo/features/agent-wire";
 import { CHAPTERS_PICK_LIST } from "@repo/features/chapters-model-choice";
 import { LINK_OPEN_LIST } from "@repo/features/link-open";
+import { USAGE_DISPLAY_MODE_LIST } from "@repo/features/usage-display";
 import { LiveVoiceSchema } from "@repo/features/voices";
 import {
   AGENT_ENTER_LIST,
@@ -10,7 +11,13 @@ import {
   SOUND_WHEN_LIST,
   WORKING_STYLE_LIST,
 } from "@repo/settings";
-import { SANDBOX_VCPU_SIZES, type WireValue, WireValueSchema } from "@repo/wire";
+import {
+  COMMAND_PREFIX,
+  SANDBOX_VCPU_SIZES,
+  type WireValue,
+  WireValueSchema,
+  wireUuidSchema,
+} from "@repo/wire";
 import { COMPLETION_SOUNDS } from "@repo/wire/app-settings";
 import { type SQL, sql } from "drizzle-orm";
 import type { AnyPgColumn } from "drizzle-orm/pg-core";
@@ -38,9 +45,27 @@ const agentChoiceFields = {
   updatedAt: strictOnWrite(Schema.DateFromString),
 };
 
-const viewChoicesByKey = entriesOf(
-  Schema.Struct({ value: WireValueSchema, updatedAt: Schema.DateFromString }),
-);
+export const StoredViewChoiceSchema = Schema.Struct({
+  id: Schema.String,
+  value: WireValueSchema,
+  updatedAt: Schema.DateFromString,
+});
+
+const viewChoicesByKey = entriesOf(StoredViewChoiceSchema);
+
+const StoredAllowedCommandSchema = Schema.Struct({
+  id: wireUuidSchema,
+  prefix: Schema.Array(Schema.String).check(
+    Schema.isMinLength(1),
+    Schema.isMaxLength(COMMAND_PREFIX.MAX_TOKENS),
+  ),
+  agentId: Schema.NullOr(wireUuidSchema),
+  createdAt: Schema.DateFromString,
+});
+
+export type StoredAllowedCommand = typeof StoredAllowedCommandSchema.Type;
+
+export const StoredAllowedCommandsSchema = Schema.Array(StoredAllowedCommandSchema);
 
 export const UserPreferencesSchema = Schema.Struct({
   ...agentChoiceFields,
@@ -60,6 +85,10 @@ export const UserPreferencesSchema = Schema.Struct({
   githubWakesOff: strictOnWrite(Schema.String),
   newAgentServersOff: strictOnWrite(Schema.String),
   workspaceOrder: strictOnWrite(Schema.String),
+  usageInSidebar: strictOnWrite(Schema.Boolean),
+  usageDisplayMode: strictOnWrite(Schema.Literals(USAGE_DISPLAY_MODE_LIST)),
+  pinnedUsageWindows: strictOnWrite(Schema.String),
+  usageProviderOrder: strictOnWrite(Schema.String),
   inbox: strictOnWrite(Schema.Boolean),
   showTips: strictOnWrite(Schema.Boolean),
   developerMode: strictOnWrite(Schema.Boolean),
@@ -79,6 +108,7 @@ export const UserPreferencesSchema = Schema.Struct({
   slackNotifications: strictOnWrite(Schema.Boolean),
   runsOnMachine: strictOnWrite(Schema.Literals(Object.values(AGENT_MACHINE))),
   runsOnDeviceId: strictOnWrite(Schema.NullOr(Schema.String)),
+  allowedCommands: strictOnWrite(StoredAllowedCommandsSchema),
   viewChoices: strictOnWrite(
     Schema.Struct({
       account: strictOnWrite(viewChoicesByKey),
@@ -86,6 +116,8 @@ export const UserPreferencesSchema = Schema.Struct({
     }),
   ),
 });
+
+export type UserPreferences = typeof UserPreferencesSchema.Type;
 
 export type UserPreferencesJson = typeof UserPreferencesSchema.Encoded;
 

@@ -638,7 +638,6 @@ export function agentPage(
       : { origin: originOf(agent.automationOrigin, names) }),
     workspaceId: agent.organizationId,
     repository: agent.homeRepository,
-    repositories: repositories.map((each) => each.repository),
     repositoryBranches: repositories.map(({ repository, baseBranch, headBranch }) => ({
       repository,
       baseBranch,

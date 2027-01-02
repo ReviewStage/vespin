@@ -1,11 +1,6 @@
 import { REMIND_TIMES, remindWords } from "@repo/features/inbox-remind-times";
 import { LATER_SECTION_LABEL } from "@repo/features/later-list-words";
 import { isDue, LATER_FILTER } from "@repo/features/later-model";
-import {
-  LATER_SUBJECT,
-  type LaterRow as LaterRowValue,
-  type LaterSubjectKind,
-} from "@repo/features/later-wire";
 import { LATER_WORDS } from "@repo/features/later-words";
 import { TIME_LOOK } from "@repo/features/time-look";
 import {
@@ -17,6 +12,11 @@ import {
   Skeleton,
 } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
+import {
+  LATER_SUBJECT,
+  type LaterRow as LaterRowValue,
+  type LaterSubjectKind,
+} from "@repo/wire/later";
 import { type ReactNode, useCallback, useRef } from "react";
 import { Time } from "../time.js";
 import { LATER_MARK, LaterMarkShown, ReminderDue } from "./reminder-mark.js";

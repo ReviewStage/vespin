@@ -4,7 +4,7 @@ import {
   type BridgeArgumentsFor,
   type BridgeResultFor,
 } from "@repo/host/bridge";
-import type { BridgeMethod, WindowLineMethod } from "@repo/host/bridge-channels";
+import type { BridgeMethod, InvokeAnswer, WindowLineMethod } from "@repo/host/bridge-channels";
 import { Record } from "effect";
 import type { IpcMain, IpcMainEvent, IpcMainInvokeEvent, WebContents } from "electron";
 
@@ -61,13 +61,16 @@ export function registerBridgeHost(dependencies: BridgeHostDependencies): void {
     const definition = BRIDGE[method];
     // SAFETY: definition.args validates the erased IPC arguments before this typed handler runs.
     const handler = answers[method] as ErasedAnswer;
-    ipcMain.handle(definition.channel, (event, ...rawArgs) => {
+    ipcMain.handle(definition.channel, async (event, ...rawArgs) => {
       if (!trustedSender(event) || !definition.args(rawArgs)) {
         throw new Error("Invalid bridge request");
       }
 
+      const began = performance.now();
       // SAFETY: the guard above admitted these arguments for this method.
-      return handler({ sender: event.sender }, ...(rawArgs as never[]));
+      const answer = await handler({ sender: event.sender }, ...(rawArgs as never[]));
+
+      return { answer, workMs: performance.now() - began } satisfies InvokeAnswer<typeof answer>;
     });
   }
 }

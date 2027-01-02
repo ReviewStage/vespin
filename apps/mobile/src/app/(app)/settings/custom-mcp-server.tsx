@@ -17,7 +17,12 @@ import {
   serverState,
   urlProblem,
 } from "@repo/features/custom-mcp-form";
-import { CUSTOM_MCP_AUTH, CUSTOM_MCP_STATUS } from "@repo/features/custom-mcp-wire";
+import {
+  CUSTOM_MCP_AUTH,
+  CUSTOM_MCP_STATUS,
+  type CustomMcpSetupProposal,
+} from "@repo/features/custom-mcp-wire";
+import { loadingWords } from "@repo/features/words";
 import {
   ActionRow,
   ConfirmAsk,
@@ -36,6 +41,8 @@ import {
 } from "@repo/ui-native";
 import { useLocalSearchParams } from "expo-router";
 import { type ReactNode, useEffect, useState } from "react";
+import { useCloseSheet } from "../../../close-sheet.js";
+import { useProposedCustomMcp } from "../../../inbox/proposal-edit-route.js";
 import { READING_SERVERS } from "../../../integrations/custom-mcp-section.js";
 import { useSignedInWorkspace } from "../../../integrations/signed-in-workspace.js";
 import {
@@ -44,6 +51,7 @@ import {
 } from "../../../integrations/use-custom-mcp-servers.js";
 import { heldNote } from "../../../refusal-place.js";
 import { PushedBar } from "../../../screens/manager-sheets.js";
+import { SheetBar } from "../../../sheet-bar.js";
 import { DISCARD_CHANGES_WORDS, useKeptWords } from "../../../use-kept-words.js";
 import { useBackWhenGone } from "../../../workspace-people.js";
 
@@ -57,6 +65,8 @@ const FIELD_ID = {
   CLIENT_ID: "custom-mcp-client-id-field",
   CLIENT_SECRET: "custom-mcp-client-secret-field",
 } as const;
+
+const READING_PROPOSAL = loadingWords("the proposal");
 
 const SAVED_MASK = "••••••••••••";
 
@@ -72,14 +82,50 @@ interface Refusal {
 }
 
 export default function CustomMcpServerScreen() {
-  const { server } = useLocalSearchParams<{ server?: string }>();
+  const { server, proposal } = useLocalSearchParams<{ server?: string; proposal?: string }>();
   const { accountId, workspaceId } = useSignedInWorkspace();
 
-  return <WorkspaceServer key={`${accountId}:${workspaceId}`} name={server} />;
+  return proposal === undefined ? (
+    <WorkspaceServer key={`${accountId}:${workspaceId}`} name={server} workspaceId={workspaceId} />
+  ) : (
+    <ProposedServer key={`${accountId}:${proposal}`} itemId={proposal} />
+  );
 }
 
-function WorkspaceServer({ name }: { readonly name: string | undefined }) {
-  const read = useCustomMcpServers();
+function ProposedServer({ itemId }: { readonly itemId: string }) {
+  const proposed = useProposedCustomMcp(itemId);
+  const leave = useBackWhenGone(false);
+  const close = useCloseSheet();
+
+  if (proposed === undefined) {
+    return (
+      <ServerPage title={CUSTOM_MCP_WORDS.ADD} onCancel={close}>
+        <ListSection>
+          <LoadingRow words={READING_PROPOSAL} />
+        </ListSection>
+      </ServerPage>
+    );
+  }
+
+  return (
+    <ServerForm
+      workspaceId={proposed.workspaceId}
+      proposal={proposed.proposal}
+      opened={undefined}
+      live={undefined}
+      leave={leave}
+    />
+  );
+}
+
+function WorkspaceServer({
+  name,
+  workspaceId,
+}: {
+  readonly name: string | undefined;
+  readonly workspaceId: string | undefined;
+}) {
+  const read = useCustomMcpServers(workspaceId);
   const live = read.data?.servers.find((each) => each.name === name);
 
   const leave = useBackWhenGone(
@@ -91,7 +137,9 @@ function WorkspaceServer({ name }: { readonly name: string | undefined }) {
   if (opened === undefined && live !== undefined) setOpened(live);
 
   if (name === undefined || opened !== undefined) {
-    return <ServerForm opened={opened} live={live ?? opened} leave={leave} />;
+    return (
+      <ServerForm workspaceId={workspaceId} opened={opened} live={live ?? opened} leave={leave} />
+    );
   }
 
   return (
@@ -110,11 +158,17 @@ function WorkspaceServer({ name }: { readonly name: string | undefined }) {
 function ServerPage({
   title,
   act,
+  onCancel,
   children,
-}: Pick<Parameters<typeof PushedBar>[0], "title" | "act"> & { readonly children: ReactNode }) {
+}: Pick<Parameters<typeof SheetBar>[0], "title" | "act"> & {
+  readonly onCancel?: (() => void) | undefined;
+  readonly children: ReactNode;
+}) {
+  const bar = act === undefined ? { title } : { title, act };
+
   return (
     <>
-      <PushedBar title={title} act={act} />
+      {onCancel === undefined ? <PushedBar {...bar} /> : <SheetBar {...bar} onCancel={onCancel} />}
       <Screen ground={SCREEN_GROUND.GROUPED}>
         <SettingsForm>{children}</SettingsForm>
       </Screen>
@@ -144,17 +198,25 @@ function FieldSection({
 }
 
 function ServerForm({
+  workspaceId,
+  proposal,
   opened,
   live,
   leave,
 }: {
+  readonly workspaceId: string | undefined;
+  readonly proposal?: CustomMcpSetupProposal | undefined;
   readonly opened: CustomMcpServer | undefined;
   readonly live: CustomMcpServer | undefined;
   readonly leave: () => void;
 }) {
-  const writes = useCustomMcpWrites();
+  const writes = useCustomMcpWrites(workspaceId);
   const edited = opened?.status === CUSTOM_MCP_STATUS.DRAFT ? undefined : opened;
-  const [blank] = useState(() => (edited === undefined ? draftedForm(opened) : editedForm(edited)));
+
+  const [blank] = useState(() =>
+    edited === undefined ? draftedForm(proposal ?? opened) : editedForm(edited),
+  );
+
   const [form, setForm] = useState<CustomMcpForm>(blank);
   const [advanced, setAdvanced] = useState(blank.clientId !== "");
   const [asking, setAsking] = useState(false);
@@ -170,6 +232,7 @@ function ServerForm({
   const busy = work !== undefined;
   const changed = formHeld(form, blank);
   const kept = useKeptWords(changed);
+  const close = useCloseSheet(kept);
 
   const change = (next: Partial<CustomMcpForm>) => {
     setForm((now) => ({ ...now, ...next }));
@@ -225,6 +288,7 @@ function ServerForm({
     <>
       <ServerPage
         title={edited?.name ?? CUSTOM_MCP_WORDS.ADD}
+        onCancel={proposal === undefined ? undefined : close}
         act={{
           words: work === WORK.SAVE ? CUSTOM_MCP_WORDS.CONNECTING : CUSTOM_MCP_WORDS.SAVE,
           disabled: busy || (edited !== undefined && !changed) || !writes.ready(form, edited),
@@ -256,7 +320,7 @@ function ServerForm({
             initialWords={blank.name}
             onWords={(name) => change({ name })}
             verbatim
-            autoFocus={opened === undefined}
+            autoFocus={opened === undefined && proposal === undefined}
             disabled={busy}
             testId={FIELD_ID.NAME}
           />

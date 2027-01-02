@@ -1,5 +1,7 @@
 appId: dev.vespin.ios
 tags: [settings, account]
+env:
+  FLOATING_TABS: ${FLOATING_TABS || 'false'}
 ---
 - launchApp:
     clearState: true
@@ -9,6 +11,34 @@ tags: [settings, account]
 - extendedWaitUntil:
     visible: "Chief of Staff|Weekly digest email"
     timeout: 30000
+- runFlow:
+    when:
+      true: ${FLOATING_TABS != 'true'}
+    commands:
+      - extendedWaitUntil:
+          visible:
+            id: "home-tile-usage"
+          timeout: 30000
+      - waitForAnimationToEnd
+      - takeScreenshot: home-usage-rings
+      - tapOn:
+          id: "home-tile-usage"
+      - extendedWaitUntil:
+          visible: "Claude plan 1"
+          timeout: 15000
+      - waitForAnimationToEnd
+      - assertVisible: "Usage"
+      - assertNotVisible: "Plans & API keys"
+      - takeScreenshot: home-usage-opened
+      - tapOn:
+          id: "BackButton"
+      - extendedWaitUntil:
+          visible:
+            id: "home-tile-usage"
+          timeout: 15000
+      - assertNotVisible: "Claude plan 1"
+      - waitForAnimationToEnd
+      - takeScreenshot: home-usage-back
 - runFlow: subflows/account-settings.yaml
 - waitForAnimationToEnd
 - scrollUntilVisible:
@@ -78,7 +108,9 @@ tags: [settings, account]
 - takeScreenshot: settings-provider-accounts-renamed
 - tapOn: "Reconnect"
 - waitForAnimationToEnd
-- assertVisible: "Or paste a setup token"
+- assertVisible: "claude setup-token"
+- assertVisible:
+    id: "agent-key-field"
 - takeScreenshot: settings-provider-accounts-reconnect
 - tapOn: "Cancel"
 - waitForAnimationToEnd

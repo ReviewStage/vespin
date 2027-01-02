@@ -263,6 +263,7 @@ import { useShownWhileKept } from "../kept-pool.js";
 import { useThisMac } from "../machine-name.js";
 import { useMemberDirectory, usePerson } from "../member-directory.js";
 import { PlaceholderScope } from "../placeholder-scope.js";
+import { SCROLL_SURFACE } from "../scroll-jank.js";
 import { usePhoneRoom } from "../stage-room.js";
 import { STEADY_DOORS, useSteadyDoor, useSteadyDoors } from "../steady-door.js";
 import {
@@ -406,7 +407,7 @@ import type { SkillSource } from "./skill-picker.js";
 import { SkillCard } from "./skill-ref.js";
 import { useStartingAgent } from "./starting-agent.js";
 import { PlanGlyph } from "./tab-look.js";
-import { useMentionDoors } from "./task-mentions.js";
+import { useMentionDoors } from "./task-mentions-context.js";
 import { type AgentThreads, ThreadsDock } from "./threads-dock.js";
 import { TranscriptAgent } from "./transcript-agent.js";
 import {
@@ -2847,7 +2848,7 @@ function AgentTranscriptView({
               {olderFailed && onOlder !== undefined ? (
                 <OlderReadFailed failedWith={olderFailedWith} agentId={agentId} onRetry={onOlder} />
               ) : null}
-              <ConversationContent streams>
+              <ConversationContent streams scrollSurface={SCROLL_SURFACE.TRANSCRIPT}>
                 <ConversationRows
                   keys={rowKeys}
                   estimate={ROW_ESTIMATE_PX}

@@ -11,6 +11,7 @@ import { EXCESS_KEYS, type UnparsedWireValue, Viewer } from "@repo/wire";
 import { readEither } from "@repo/wire/effect";
 import { Duration, type Effect, type Option, Redacted, type Schema } from "effect";
 import type { HostedRefusal } from "../http/http-effect.js";
+import type { WebhookProvider } from "../intake/webhook-metrics.js";
 
 export interface WebhookRequest {
   readonly headers: Readonly<Record<string, string | undefined>>;
@@ -74,7 +75,7 @@ interface HmacTimestamp {
 }
 
 export interface HmacSignature {
-  readonly source: string;
+  readonly source: WebhookProvider;
   readonly header: string;
   readonly encoding: "hex" | "base64";
   readonly prefix?: string;

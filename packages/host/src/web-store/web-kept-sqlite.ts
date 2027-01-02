@@ -17,6 +17,7 @@ import type {
   KeptCollectionsDatabase,
   KeptWordsDatabase,
 } from "../local-database.js";
+import type { StorageTelemetry } from "../storage-telemetry.js";
 
 const VFS_PATH_BYTES = 64;
 
@@ -44,11 +45,24 @@ function diskFailureWarned(cause: unknown): never {
   throw cause;
 }
 
-function primitivesOver(database: BrowserWASQLiteDatabase): SqlitePrimitives {
-  const execute = <Row>(sql: string, params?: readonly unknown[]) =>
-    database.execute<Row>(sql, params).catch(diskFailureWarned);
+function primitivesOver(
+  database: BrowserWASQLiteDatabase,
+  telemetry?: StorageTelemetry,
+): SqlitePrimitives {
+  const execute = async <Row>(sql: string, params?: readonly unknown[]) => {
+    const started = performance.now();
+
+    try {
+      return await database.execute<Row>(sql, params);
+    } catch (cause) {
+      return diskFailureWarned(cause);
+    } finally {
+      telemetry?.queried(sql, performance.now() - started);
+    }
+  };
 
   return {
+    telemetry,
     exec: async (sql) => {
       await execute(sql);
     },
@@ -77,18 +91,25 @@ export function opfsDatabase(
 
 export async function keptCollectionsIn(
   database: BrowserWASQLiteDatabase,
+  telemetry?: StorageTelemetry,
 ): Promise<KeptCollectionsDatabase> {
   return keptCollectionsOver(
-    await keptSqliteStore(primitivesOver(database), WEB_COLLECTIONS_SIZES),
+    await keptSqliteStore(primitivesOver(database, telemetry), WEB_COLLECTIONS_SIZES),
   );
 }
 
-export function keptWordsIn(database: BrowserWASQLiteDatabase): KeptWordsDatabase {
-  return primitivesOver(database);
+export function keptWordsIn(
+  database: BrowserWASQLiteDatabase,
+  telemetry?: StorageTelemetry,
+): KeptWordsDatabase {
+  return primitivesOver(database, telemetry);
 }
 
 export async function accountDatabaseIn(
   database: BrowserWASQLiteDatabase,
+  telemetry?: StorageTelemetry,
 ): Promise<AccountDatabase> {
-  return accountDatabaseOf(await accountStoreOver(primitivesOver(database), WEB_COLLECTIONS_SIZES));
+  return accountDatabaseOf(
+    await accountStoreOver(primitivesOver(database, telemetry), WEB_COLLECTIONS_SIZES),
+  );
 }

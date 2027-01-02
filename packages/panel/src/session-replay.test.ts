@@ -144,7 +144,7 @@ test.each([
     stops.push(() => apply({ ...signedIn, permitted: false, flags: false }));
     apply({ ...signedIn, permitted: true, flags: true });
 
-    await vi.waitFor(() => expect(install).toHaveBeenCalledWith(client));
+    await vi.waitFor(() => expect(install).toHaveBeenCalledWith(client, expect.any(Function)));
     expect(client.get_distinct_id()).toBe("user-1");
     expect(client.config.disable_session_recording).toBe(true);
     expect(client.sessionRecordingStarted()).toBe(false);
@@ -174,7 +174,7 @@ test("the flag client starts at once, and the recorder is fetched only once the 
   stops.push(() => apply({ ...signedIn, permitted: false, flags: false }));
   apply({ ...signedIn, permitted: true, flags: true });
 
-  await vi.waitFor(() => expect(install).toHaveBeenCalledWith(client));
+  await vi.waitFor(() => expect(install).toHaveBeenCalledWith(client, expect.any(Function)));
   expect(importRecorder).not.toHaveBeenCalled();
 
   for (const work of idle) work();

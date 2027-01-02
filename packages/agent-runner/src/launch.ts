@@ -12,7 +12,6 @@ import {
   RUNNER_ENV,
   RUNNER_PLACE,
   type RunnerEnd,
-  type TurnFilesSummary,
 } from "./protocol.js";
 import type { LaunchTrace } from "./trace.js";
 
@@ -52,8 +51,6 @@ export type QuietEnd = Exclude<RunnerEnd, typeof RUNNER_END.FAILED>;
 export type LaunchEnd =
   | { readonly end: QuietEnd }
   | ({ readonly end: typeof RUNNER_END.FAILED } & LaunchFailure);
-
-export type LaunchOutcome = LaunchEnd & { readonly files?: TurnFilesSummary | undefined };
 
 export function installedSkillsPath(folder: string | undefined, entry: string): string | undefined {
   if (folder === undefined) return undefined;

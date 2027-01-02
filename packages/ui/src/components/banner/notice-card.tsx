@@ -1,5 +1,5 @@
+import { STATUS_TONE, type StatusTone } from "@repo/brand/status-tone";
 import type { ReactNode } from "react";
-import { STATUS_TONE, type StatusTone } from "../../status-tone.js";
 import { TEXT_ELEMENT, TEXT_TONE, TEXT_VARIANT, Text } from "../text/text.js";
 import { BANNER_GLYPH, BANNER_LOOK, Banner, type BannerGlyph, type BannerLook } from "./banner.js";
 

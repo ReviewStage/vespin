@@ -15,6 +15,8 @@ import {
 import { nodeProfilingIntegration } from "@sentry/profiling-node";
 import {
   Array as Arr,
+  Clock,
+  Duration,
   Effect,
   ErrorReporter,
   Exit,
@@ -25,14 +27,30 @@ import {
   References,
   Tracer,
 } from "effect";
-import { HttpMiddleware, HttpServerRequest } from "effect/http";
+import { HttpMiddleware, HttpRouter, HttpServerRequest } from "effect/http";
+import { queueDeliverySpan } from "../queues/queue-delivery.js";
 
 export const SENTRY_ENVIRONMENT = {
   DSN: "SENTRY_DSN",
   DEPLOYMENT: "VERCEL_ENV",
+  RELEASE: "VERCEL_GIT_COMMIT_SHA",
+  REGION: "VERCEL_REGION",
 } as const;
 
 const UNNAMED_DEPLOYMENT = "development";
+
+const INSTANCE_ATTRIBUTE = { REGION: "vercel.region", COLD_START: "faas.coldstart" } as const;
+
+let coldStart: boolean | undefined;
+
+function instanceAttributes() {
+  const region = process.env[SENTRY_ENVIRONMENT.REGION];
+
+  return {
+    ...(region ? { [INSTANCE_ATTRIBUTE.REGION]: region } : undefined),
+    ...(coldStart === undefined ? undefined : { [INSTANCE_ATTRIBUTE.COLD_START]: coldStart }),
+  };
+}
 
 const SEVERITY_LEVEL = { Fatal: "fatal", Warn: "warning" } as const;
 
@@ -64,6 +82,7 @@ const SEND_ROOT_SPAN = {
   MESSAGES_QUEUE: "messages.queue",
   START_AGENT: "web/startAgent",
   STEER_AGENT: "web/steerAgent",
+  SLACK_INBOUND_DELIVERY: queueDeliverySpan("slack-inbound"),
 } as const;
 
 const SEND_ROOT_SPAN_NAMES: ReadonlySet<string> = new Set(Object.values(SEND_ROOT_SPAN));
@@ -73,6 +92,8 @@ const LOW_VOLUME_ROOT_SPAN = {
   GITHUB_WEBHOOK_ENDPOINT: "web/githubWebhookEndpoint",
   GITHUB_DELIVERY_READS: "web/githubDeliveryReads",
   CONSUME_DUE_CHECK: "web/consumeDueCheckMessage",
+  GITHUB_READS_DELIVERY: queueDeliverySpan("github-delivery-reads"),
+  DUE_CHECK_DELIVERY: queueDeliverySpan("due-checks"),
 } as const;
 
 const LOW_VOLUME_ROOT_SPAN_NAMES: ReadonlySet<string> = new Set(
@@ -90,6 +111,17 @@ function httpServerSpanName(request: HttpServerRequest.HttpServerRequest): strin
 
   return pathname === GITHUB_WEBHOOK_PATH ? `${request.method} ${pathname}` : request.method;
 }
+
+const spanNamedForRoute = Effect.gen(function* () {
+  const { method } = yield* HttpServerRequest.HttpServerRequest;
+  const { route } = yield* HttpRouter.RouteContext;
+
+  yield* Effect.sync(() => Sentry.getActiveSpan()?.updateName(`${method} ${route.path}`));
+});
+
+export const routeNamedSpans = HttpRouter.middleware((handled) =>
+  Effect.andThen(spanNamedForRoute, handled),
+).layer;
 
 export interface AgentTraceIds {
   readonly agentId: string;
@@ -189,10 +221,10 @@ function namedForStatement<Span extends { name: string; attributes?: object }>(s
   return Predicate.isString(text) && text.length > 0 ? { ...span, name: text } : span;
 }
 
-function scrubbedSpanAttributes<Attributes extends object>(attributes: Attributes): Attributes {
+function withoutModelContent<Attributes extends object>(attributes: Attributes): Attributes {
   const kept = Object.entries(attributes).filter(([name]) => !MODEL_CONTENT_ATTRIBUTES.has(name));
 
-  // SAFETY: only whole entries are dropped, and every attribute a span or a trace context carries is optional.
+  // SAFETY: only whole entries are dropped, and every attribute a span, a trace context, or a metric carries is optional.
   return scrubbedAttributes(Object.fromEntries(kept) as Attributes);
 }
 
@@ -270,7 +302,7 @@ function scrubbedEvent(event: Sentry.ErrorEvent): Sentry.ErrorEvent {
       },
     }),
     ...(trace?.data && {
-      contexts: { ...contexts, trace: { ...trace, data: scrubbedSpanAttributes(trace.data) } },
+      contexts: { ...contexts, trace: { ...trace, data: withoutModelContent(trace.data) } },
     }),
     ...(breadcrumbs && {
       breadcrumbs: breadcrumbs.map((crumb) => ({
@@ -283,9 +315,12 @@ function scrubbedEvent(event: Sentry.ErrorEvent): Sentry.ErrorEvent {
 }
 
 export function sentryOptions(): SentryOptions {
+  const release = process.env[SENTRY_ENVIRONMENT.RELEASE];
+
   return {
     dsn: process.env[SENTRY_ENVIRONMENT.DSN],
     environment: process.env[SENTRY_ENVIRONMENT.DEPLOYMENT] ?? UNNAMED_DEPLOYMENT,
+    ...(release ? { release } : undefined),
     tracesSampler: ({ name, inheritOrSampleWith }) => {
       if (SEND_ROOT_SPAN_NAMES.has(name)) return 1;
 
@@ -300,12 +335,16 @@ export function sentryOptions(): SentryOptions {
       return kept && scrubbedEvent(kept);
     },
     beforeSendSpan: Sentry.withStreamedSpan((span) =>
-      namedForStatement({ ...span, attributes: scrubbedSpanAttributes(span.attributes) }),
+      namedForStatement({ ...span, attributes: withoutModelContent(span.attributes) }),
     ),
     beforeSendLog: (log) => ({
       ...log,
       message: Predicate.isString(log.message) ? withoutPresignedGrants(log.message) : log.message,
       ...(log.attributes && { attributes: scrubbedAttributes(log.attributes) }),
+    }),
+    beforeSendMetric: (metric) => ({
+      ...metric,
+      ...(metric.attributes && { attributes: withoutModelContent(metric.attributes) }),
     }),
   };
 }
@@ -355,6 +394,7 @@ export const sentryLogger: Logger.Logger<unknown, void> = Logger.make(
     SENTRY_LOG_METHOD[logLevel](foldedLogMessage(message), {
       ...annotations,
       ...(Predicate.isString(account) ? { [SENTRY_USER_ID]: account } : undefined),
+      ...instanceAttributes(),
       ...LOG_ORIGIN,
     });
   },
@@ -422,8 +462,8 @@ const sentryReporting = ErrorReporter.layer([sentryErrorReporter], { mergeWithEx
 
 export function sentryLayer(options: SentryOptions = sentryOptions()): Layer.Layer<never> {
   const started = Layer.effectDiscard(
-    Effect.sync(() =>
-      Sentry.init({
+    Effect.sync(() => {
+      const client = Sentry.init({
         ...options,
         profileSessionSampleRate: 1,
         profileLifecycle: "trace",
@@ -432,8 +472,12 @@ export function sentryLayer(options: SentryOptions = sentryOptions()): Layer.Lay
           Sentry.onUnhandledRejectionIntegration(),
           nodeProfilingIntegration(),
         ],
-      }),
-    ),
+      });
+
+      client?.on("spanStart", (span) => {
+        if (Sentry.getRootSpan(span) === span) span.setAttributes(instanceAttributes());
+      });
+    }),
   );
 
   return Layer.mergeAll(started, sentryReporting, sentryTelemetry);
@@ -469,6 +513,10 @@ export function sentryReportedFetch(
   keepAwake: (sending: Promise<boolean>) => void,
 ): WebFetch {
   return async (request) => {
+    const first = coldStart === undefined;
+
+    if (first) coldStart = true;
+
     try {
       return await fetch(request);
     } catch (failure) {
@@ -477,6 +525,7 @@ export function sentryReportedFetch(
       });
       throw failure;
     } finally {
+      if (first) coldStart = false;
       keepAwake(sentryQueueSent());
     }
   };
@@ -499,6 +548,8 @@ export function standReported<E, R>(
   });
 }
 
+const CRON_DURATION_METRIC = "app.cron.duration_ms";
+
 const CHECK_IN_FLUSH_MS = 2_000;
 
 const checkInDelivered = Effect.asVoid(Effect.promise(() => Sentry.flush(CHECK_IN_FLUSH_MS)));
@@ -518,23 +569,24 @@ export function sentryCronCheckIns(monitor: CronMonitor) {
 
   return {
     run: <A, E, R>(job: Effect.Effect<A, E, R>): Effect.Effect<A, E, R> =>
-      Effect.flatMap(
-        Effect.sync(() =>
+      Effect.gen(function* () {
+        const began = yield* Clock.monotonicTimeNanos;
+
+        const checkInId = yield* Effect.sync(() =>
           Sentry.captureCheckIn({ monitorSlug: monitor.slug, status: "in_progress" }, config),
-        ),
-        (checkInId) =>
-          Effect.onExit(job, (exit) =>
-            Effect.sync(() => {
-              Sentry.captureCheckIn(
-                {
-                  checkInId,
-                  monitorSlug: monitor.slug,
-                  status: Exit.isSuccess(exit) ? "ok" : "error",
-                },
-                config,
-              );
-            }).pipe(Effect.andThen(checkInDelivered)),
-          ),
-      ),
+        );
+
+        return yield* Effect.onExit(job, (exit) =>
+          Effect.map(Clock.monotonicTimeNanos, (ended) => {
+            const status = Exit.isSuccess(exit) ? "ok" : "error";
+            Sentry.captureCheckIn({ checkInId, monitorSlug: monitor.slug, status }, config);
+            Sentry.metrics.distribution(
+              CRON_DURATION_METRIC,
+              Duration.toMillis(Duration.nanos(ended - began)),
+              { unit: "millisecond", attributes: { slug: monitor.slug, status } },
+            );
+          }).pipe(Effect.andThen(checkInDelivered)),
+        );
+      }),
   };
 }

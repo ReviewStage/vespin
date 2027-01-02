@@ -1,3 +1,4 @@
+import type { StatusTone } from "@repo/brand/status-tone";
 import { Predicate } from "effect";
 import type { HTMLMotionProps } from "motion/react";
 import {
@@ -23,7 +24,6 @@ import { ChevronRightIcon } from "../../icons/lucide-glyphs.js";
 import { middleOpensTab, preventFocusMove } from "../../middle-press.js";
 import { said } from "../../said.js";
 import { REPLAY_PRIVATE, ReplayWords } from "../../session-replay-marks.js";
-import type { StatusTone } from "../../status-tone.js";
 import { useClipped } from "../../use-clipped.js";
 import { BUTTON_SIZE } from "../button/button.js";
 import { CARD_CORNER, CARD_PADDING, CARD_SHADOW, Card } from "../card/card.js";
@@ -59,7 +59,7 @@ import {
   type VirtualRowsHandle,
 } from "../virtual-rows/virtual-rows.js";
 import { VisuallyHidden } from "../visually-hidden/visually-hidden.js";
-import type { ListRowHint } from "./list-row-hint.js";
+import type { ListRowHint, ListRowIntent } from "./list-row-hint.js";
 import { type ListRowFold, useRowFold } from "./row-fold.js";
 
 export type { ListRowMenu } from "../row-menu/row-menu.js";
@@ -583,6 +583,7 @@ export function ListRow({
   actionsAt = LIST_ROW_ACTIONS.ALWAYS,
   shortcut,
   onPress,
+  intent,
   onOpenInTab,
   linkHref,
   current,
@@ -635,6 +636,7 @@ export function ListRow({
   actionsAt?: ListRowActions;
   shortcut?: ListRowShortcut | undefined;
   onPress?: ((event: MouseEvent<HTMLButtonElement>) => void) | undefined;
+  intent?: ListRowIntent | undefined;
   onOpenInTab?: (() => void) | undefined;
   linkHref?: string | undefined;
   current?: ListRowCurrent | undefined;
@@ -894,6 +896,7 @@ export function ListRow({
         onPress(event);
       }}
       onKeyDown={folds.onKeyDown}
+      {...intent}
     >
       {face}
     </button>

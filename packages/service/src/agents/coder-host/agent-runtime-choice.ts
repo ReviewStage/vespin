@@ -1,5 +1,5 @@
 import { RUNNER_HARNESS } from "@repo/agent-runner/protocol";
-import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
+import { type DatabaseServices, readsAtOnce, type StoreFailure } from "@repo/database/core/query";
 import { memberDb } from "@repo/database/core/scoped-db";
 import {
   AGENT_PLACE,
@@ -185,10 +185,15 @@ const keyRowsOf = (
   }
 
   return Effect.map(
-    Effect.all([
-      listAccountProviderKeyRows(userId, workspaceId),
-      listWorkspaceProviderKeyRows(workspaceId),
-    ]),
+    Effect.flatMap(readsAtOnce(1), (concurrency) =>
+      Effect.all(
+        [
+          listAccountProviderKeyRows(userId, workspaceId),
+          listWorkspaceProviderKeyRows(workspaceId),
+        ],
+        { concurrency },
+      ),
+    ),
     ([account, workspace]) => [...account, ...workspace],
   );
 };
@@ -806,7 +811,7 @@ const machineOrderOf = Effect.fnUntraced(function* (
 
   const { deviceId } = place;
   const runtime = harnessOfProvider(provider);
-  const limited = yield* deviceLoginLimitedUntil(userId, deviceId, runtime, new Date(now));
+  const limited = yield* deviceLoginLimitedUntil(userId, deviceId, runtime);
   const loginLimitedUntil = limited?.getTime();
 
   if (!(yield* deviceRegistered(userId, deviceId, DEVICE_CAPABILITY.ACCOUNT_CREDENTIALS))) {
@@ -1118,7 +1123,11 @@ export const planStandsAhead = <E, R>(
     SandboxedAgent,
   provider: ModelProvider,
   standing: (subscriptionId: string | undefined) => Effect.Effect<unknown, E | LaunchRefused, R>,
-): Effect.Effect<void, E | StoreFailure | LaunchRefused, R | DatabaseServices> =>
+): Effect.Effect<
+  void,
+  E | StoreFailure | LaunchRefused,
+  R | DatabaseServices | HttpClient.HttpClient
+> =>
   Effect.gen(function* () {
     const workspaceId = agent.organizationId;
 
@@ -1174,11 +1183,33 @@ export const planStandsAhead = <E, R>(
         yield* standing(soonest.id);
       });
 
+    const isRefused = (failure: unknown): failure is LaunchRefused =>
+      failure instanceof LaunchRefused;
+
+    const standingOnceRead = (refused: LaunchRefused) =>
+      Effect.gen(function* () {
+        if (refused.planRefusal !== PLAN_REFUSAL.LIMIT_REACHED) return yield* refused;
+        const reach = yield* keyReachOf(userId, agent);
+
+        const { ordered, now } = yield* payersOf(
+          userId,
+          workspaceId,
+          provider,
+          reach,
+          lookup,
+          agent.model,
+        );
+
+        if (!(yield* refreshStalePlanUsage(userId, plansToRead(ordered, now)))) {
+          return yield* refused;
+        }
+
+        yield* standing(recorded.subscriptionId);
+      });
+
     yield* standing(recorded.subscriptionId).pipe(
-      Effect.catchIf(
-        (failure): failure is LaunchRefused => failure instanceof LaunchRefused,
-        roomOrSoonest,
-      ),
+      Effect.catchIf(isRefused, standingOnceRead),
+      Effect.catchIf(isRefused, roomOrSoonest),
     );
   });
 

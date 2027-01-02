@@ -17,7 +17,7 @@ env:
     env:
       ELEMENT: "Releases keep slipping because nobody owns them.*"
       DIRECTION: UP
-- assertVisible: "Edit…"
+- assertVisible: "Edit"
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: setup-chat-proposals
@@ -95,7 +95,7 @@ env:
       ELEMENT: "Releases keep slipping because nobody owns them.*"
       DIRECTION: UP
 - tapOn:
-    text: "Edit…"
+    text: "Edit"
     below: "Releases keep slipping because nobody owns them.*"
 - extendedWaitUntil:
     visible: "New manager"
@@ -128,7 +128,7 @@ env:
           duration: 800
       - waitForAnimationToEnd
 - tapOn:
-    text: "Edit…"
+    text: "Edit"
     below: "I can post a digest each weekday morning.*"
 - extendedWaitUntil:
     visible: "New automation"
@@ -136,3 +136,60 @@ env:
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: setup-proposal-edit-automation
+- launchApp:
+    clearState: true
+    arguments:
+      fixture: inbox-asks
+      agent: d7d8fa7b-bc9e-4f5d-a708-4d5e6f708192
+- extendedWaitUntil:
+    visible:
+      id: "composer-field"
+    timeout: 30000
+- runFlow:
+    file: subflows/scroll-in.yaml
+    env:
+      ELEMENT: "staging-tools would let me check the staging build.*"
+      DIRECTION: UP
+- assertVisible: "Sign in to staging-tools"
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: setup-chat-mcp-settled
+- runFlow:
+    file: subflows/scroll-in.yaml
+    env:
+      ELEMENT: "Your release tracker has an MCP server.*"
+      DIRECTION: UP
+- assertVisible: "Add release-tracker"
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: setup-chat-mcp
+- tapOn:
+    text: "Set up"
+    below: "Your release tracker has an MCP server.*"
+- extendedWaitUntil:
+    visible: "Add custom MCP server"
+    timeout: 5000
+- assertVisible: "release-tracker"
+- assertVisible: "https://tracker.example.com/mcp"
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: setup-mcp-form
+- tapOn: "Cancel"
+- extendedWaitUntil:
+    notVisible: "Add custom MCP server"
+    timeout: 5000
+- waitForAnimationToEnd:
+    timeout: 5000
+- tapOn:
+    text: "Set up"
+    below: "Your release tracker has an MCP server.*"
+- extendedWaitUntil:
+    visible: "Add custom MCP server"
+    timeout: 5000
+- tapOn: "Save"
+- extendedWaitUntil:
+    visible: "Sign in to release-tracker"
+    timeout: 5000
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: setup-chat-mcp-sign-in

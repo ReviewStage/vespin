@@ -1,17 +1,9 @@
 import { livePageKeysIn } from "@repo/database/core/live-statement";
 import { readTasksRunsOn } from "@repo/database/models/task-store";
 import { workspacesWithTasks } from "@repo/database/models/workspace-store";
-import { agentPin, taskPin } from "@repo/database/schemas";
 import { agentTable } from "@repo/database/schemas/agent";
 import { task } from "@repo/database/schemas/task";
-import {
-  agentPinSync,
-  agentSync,
-  conversationsSync,
-  messagesSync,
-  taskPinSync,
-  taskSync,
-} from "@repo/database/sync/tables";
+import { agentSync, conversationsSync, messagesSync, taskSync } from "@repo/database/sync/tables";
 import { hostedOperations } from "@repo/features/contract";
 import { ORDER } from "@repo/features/live-read";
 import {
@@ -24,11 +16,17 @@ import { Effect } from "effect";
 import { refreshRepositoryReads } from "../../github/repository-reads.js";
 import { hostedStoreOrUnavailable } from "../../http/http-effect.js";
 import { instantParam } from "../../sync/live-param.js";
-import { readerAndWorkspaceTopics } from "../../sync/reader-topics.js";
+import { taskListTopics } from "../../sync/reader-topics.js";
 import type { LivePage } from "../live-pages.js";
 import { LIVE_SCOPE } from "../live-scope.js";
 import { serve } from "../serve.js";
-import { movedAgents, movedPlans, withheldAgents, withheldTasks } from "./task-list-moves.js";
+import {
+  movedAgents,
+  movedPlans,
+  OWN_PINNED,
+  withheldAgents,
+  withheldTasks,
+} from "./task-list-moves.js";
 import {
   agentsStatement,
   HELD_COLUMNS,
@@ -81,7 +79,7 @@ export const tasksServed = serve(
   {
     scope: { of: LIVE_SCOPE.TASKS },
     reads: TASK_LIST_READS,
-    topics: ({ userId }) => readerAndWorkspaceTopics(userId),
+    topics: ({ userId }) => taskListTopics(userId),
     input: () => ({}),
     serves: (now) => ({ liveSince: String(now - TASK_LIVE_WINDOW_MILLIS) }),
     asked: (input, userId) => Effect.as(refreshRepositoryReads(userId), input),
@@ -90,8 +88,8 @@ export const tasksServed = serve(
     delta: {
       anyTopic: [messagesSync, conversationsSync],
       own: {
-        tasks: [taskSync, { table: taskPinSync, column: taskPin.taskId }],
-        agents: [agentSync, { table: agentPinSync, column: agentPin.agentId }],
+        tasks: [taskSync, OWN_PINNED.TASKS],
+        agents: [agentSync, OWN_PINNED.AGENTS],
       },
       withheld: ({ userId }, moved) => ({
         tasks: withheldTasks(userId, moved),

@@ -14,12 +14,9 @@ import {
 import { useReduceMotion, useScaledSize } from "./accessibility.js";
 import { GLYPH, glyphImage } from "./glyph.js";
 import { BUZZ, buzz } from "./haptics.js";
+import { FOLD_HEARD, FOLD_TURN } from "./row-look.js";
 import { useColors } from "./tokens/colors.js";
 import { MARK_SIZE, PRESS_SIZE } from "./tokens/space.js";
-
-const FOLD_TURN = { OPEN: 0, FOLDED: -90 } as const;
-
-export const FOLD_HEARD = { OPEN: "Expanded", SHUT: "Collapsed" } as const;
 
 function useCaretLook(folded: boolean) {
   const colors = useColors();

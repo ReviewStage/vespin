@@ -1,6 +1,5 @@
 import { expect, it } from "@effect/vitest";
 import { accountPreferencesOfLiveRows } from "@repo/features/account-preferences-live";
-import { CHAPTERS_MODEL } from "@repo/features/chapters-model-choice";
 import { entityPool } from "@repo/sync";
 import { Deferred, Effect, Fiber, PubSub, Stream } from "effect";
 import { TestClock } from "effect/testing";
@@ -24,7 +23,6 @@ function preferencesOn(model: string) {
   return {
     ...accountPreferencesOfLiveRows([], NO_SOUNDS),
     agent: { model, effort: "high" },
-    chaptersModel: CHAPTERS_MODEL.HAIKU,
   };
 }
 
@@ -64,7 +62,6 @@ it.effect(
 
         const pool = yield* entityPool({
           mintKey: () => "write-1",
-          replayRefused: Effect.void,
         });
 
         const preferences = yield* heldAccountPreferences({
@@ -101,7 +98,6 @@ it.effect(
 
         const pool = yield* entityPool({
           mintKey: () => "write-1",
-          replayRefused: Effect.void,
         });
 
         const preferences = yield* heldAccountPreferences({
@@ -187,7 +183,6 @@ it.effect(
 
         const pool = yield* entityPool({
           mintKey: () => "write-1",
-          replayRefused: Effect.void,
         });
 
         const write = agentDefaultWrite(

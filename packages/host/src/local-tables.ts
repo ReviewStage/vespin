@@ -40,17 +40,7 @@ CREATE TABLE IF NOT EXISTS cursor (
   cursor TEXT,
   PRIMARY KEY (read, workspace)
 ) WITHOUT ROWID;
-CREATE TABLE IF NOT EXISTS outbox (
-  seq INTEGER PRIMARY KEY AUTOINCREMENT,
-  name TEXT NOT NULL,
-  idempotency_key TEXT NOT NULL UNIQUE,
-  input TEXT NOT NULL,
-  kept_at INTEGER
-);
-CREATE TABLE IF NOT EXISTS refused (
-  seq INTEGER PRIMARY KEY AUTOINCREMENT,
-  entry TEXT NOT NULL
-);
+DROP TABLE IF EXISTS refused;
 CREATE TABLE IF NOT EXISTS draft (
   task TEXT PRIMARY KEY,
   draft TEXT NOT NULL
@@ -61,7 +51,10 @@ ${heldReadTable("IF NOT EXISTS held_read")}CREATE TABLE IF NOT EXISTS meta (
 ) WITHOUT ROWID;
 `;
 
-const MIGRATED_VERSION = 1;
+export const HELD_IN_ORDER =
+  "CREATE INDEX IF NOT EXISTS held_order ON held (read, workspace, position)";
+
+const MIGRATED_VERSION = 2;
 
 export const USER_VERSION = "PRAGMA user_version";
 

@@ -490,7 +490,7 @@ it.layer(SUITE)("the runner events route", (it) => {
             connections: [],
             repositories: [],
           }),
-        );
+        ).pipe(Effect.provideService(HostedEnvironment, RIG_ENVIRONMENT));
 
         yield* recordNativePromptHeld(agent.target, launched.held, true);
 
@@ -570,6 +570,37 @@ it.layer(SUITE)("the runner events route", (it) => {
           ],
         );
       }),
+  );
+
+  it.effect("a running turn's step leaves its agent's row alone, which keeps it once it ends", () =>
+    Effect.gen(function* () {
+      const post = yield* standing;
+      const agent = yield* agentWithBearer;
+      const other = yield* agentWithBearer;
+      const events = workflowTurn(agent.lineId);
+
+      const stepsOf = ({ userId, agentId }: typeof agent) =>
+        Effect.gen(function* () {
+          const db = yield* Database;
+
+          const [row] = yield* db
+            .select({ lastStep: agentTable.lastStep })
+            .from(agentTable)
+            .where(eq(agentTable.id, agentId));
+
+          const context = Option.getOrThrow(yield* readAgentContext(userId, agentId));
+
+          return { row: row?.lastStep?.inputTokens, read: context.lastStep?.inputTokens };
+        });
+
+      yield* post(agent.bearer, events.slice(0, 13));
+      const running = yield* stepsOf(agent);
+      yield* post(agent.bearer, events.slice(13));
+
+      expect(running).toEqual({ row: undefined, read: 3 });
+      expect(yield* stepsOf(agent)).toEqual({ row: 3, read: 3 });
+      expect(yield* stepsOf(other)).toEqual({ row: undefined, read: undefined });
+    }),
   );
 
   it.effect("a call's canonical shape is stored beside its native one, running and settled", () =>

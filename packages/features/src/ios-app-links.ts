@@ -86,7 +86,6 @@ const IOS_ROUTE = {
   REPOSITORY_PULL_REQUEST: "/tasks/pull",
   PULL_REQUEST_FILES: "files",
   PULL_REQUEST_CHECKS: "checks",
-  PULL_REQUEST_CHAPTERS: "chapters",
   PULL_REQUEST_THREAD: "thread",
   PULL_REQUEST_FILE: "file",
   PULL_REQUEST_LINE_COMMENT: "line-comment",
@@ -96,6 +95,7 @@ const IOS_ROUTE = {
   AUTOMATION: "/automations",
   AUTOMATION_RUNS: "runs",
   DRAFTS: "/drafts",
+  USAGE: "/usage",
 } as const;
 
 type IosRoutedPlace = Extract<
@@ -264,6 +264,8 @@ export function iosInboxMessageRoute(itemId: string, messageId: string): string 
 
 export const IOS_DRAFTS_ROUTE = IOS_ROUTE.DRAFTS;
 
+export const IOS_USAGE_ROUTE = IOS_ROUTE.USAGE;
+
 export function iosAgentRoute(agentId: string): string {
   return `${IOS_ROUTE.AGENTS}/${encodeURIComponent(agentId)}`;
 }
@@ -335,14 +337,6 @@ export function iosPullRequestChecksRoute(pullRequest: {
   readonly number: number;
 }): string {
   return `${iosRepositoryPullRequestRoute(pullRequest)}/${IOS_ROUTE.PULL_REQUEST_CHECKS}`;
-}
-
-export function iosPullRequestChaptersRoute(pullRequest: {
-  readonly workspaceId: string;
-  readonly repository: string;
-  readonly number: number;
-}): string {
-  return `${iosRepositoryPullRequestRoute(pullRequest)}/${IOS_ROUTE.PULL_REQUEST_CHAPTERS}`;
 }
 
 export function iosPullRequestThreadRoute(
@@ -491,6 +485,10 @@ const RENAMED_ROUTES: readonly { readonly was: RegExp; readonly now: string }[] 
   { was: /^(\/\([^()/]+\))?\/dms(?=[?#]|\/?$)/u, now: `$1${IOS_ROUTE.AGENTS}` },
   { was: /^\/\(inbox\)(?=[/?#]|$)/u, now: `/(${IOS_TAB.AGENTS})` },
   { was: /^(\/\([^()/]+\))?\/inbox\/?(?=[?#]|$)/u, now: `$1${IOS_ROUTE.CATCH_UP}` },
+  {
+    was: /^(\/\([^()/]+\))?\/agents\/([^/?#]+)\/inbox\/?(?:[?#].*)?$/u,
+    now: `$1${IOS_ROUTE.CATCH_UP}?agent=$2`,
+  },
   {
     was: /^(\/\([^()/]+\))?\/settings\/integrations(?=\/?(?:[?#]|$))/u,
     now: "$1/settings/connected-accounts",

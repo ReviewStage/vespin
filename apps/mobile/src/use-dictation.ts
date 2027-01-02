@@ -1,8 +1,11 @@
-import { DICTATION_AUDIO, DICTATION_BOUNDS } from "@repo/features/dictation-wire";
+import {
+  PRODUCT_EVENT,
+  type ProductDictationOutcome,
+  productLagMilliseconds,
+} from "@repo/features/analytics";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { ACT_KIND } from "@repo/host/acts";
 import {
-  BUZZ,
   buzz,
   type ComposerDictation,
   combinedDictationWords,
@@ -10,6 +13,7 @@ import {
   type DictationPhase,
   wordsHandedBack,
 } from "@repo/ui-native";
+import { DICTATION_AUDIO, DICTATION_BOUNDS } from "@repo/wire/dictation";
 import {
   AudioModule,
   getRecordingPermissionsAsync,
@@ -25,15 +29,15 @@ import {
   createDictationAudioCoordinator,
   createDictationPermissionCache,
   createDictationSession,
-  DICTATION_BUZZ,
-  DICTATION_SESSION_PHASE,
   type DictationAudioSeam,
-  type DictationBuzz,
   type DictationSession,
-  type DictationSessionPhase,
 } from "./dictation-audio.js";
+import { DICTATION_STEP, type DictationStep, dictationFailureReport } from "./dictation-failure.js";
+import { reportShownFailure } from "./failure-reports.js";
 import { useHostActs } from "./host/host-provider.js";
+import { appState } from "./host/use-app-state.js";
 import { rigDictationPower } from "./rig-dictation-power.js";
+import { captureAppEvent } from "./session-replay.js";
 import { useCallStands } from "./voice-call.js";
 
 const DICTATION_NOTE = {
@@ -56,8 +60,22 @@ const RECORDING = {
 
 const AUTO_STOP_MS = DICTATION_BOUNDS.MAX_DURATION_MS - 1_000;
 
-function logged(what: string): (cause: unknown) => void {
-  return (cause) => console.error(`${what}.`, cause);
+function reportFailure(step: DictationStep, cause: unknown): void {
+  const report = dictationFailureReport(step, cause, appState.now());
+
+  console.error(`The dictation step ${step} failed.`, report.cause);
+  reportShownFailure(report);
+}
+
+function countEnd(outcome: ProductDictationOutcome, transcribeMs?: number): void {
+  captureAppEvent({
+    name: PRODUCT_EVENT.DICTATION_END,
+    at: Date.now(),
+    properties: {
+      dictation_outcome: outcome,
+      ...(transcribeMs !== undefined && { transcribe_ms: productLagMilliseconds(transcribeMs) }),
+    },
+  });
 }
 
 function dropClip(uri: string | null): void {
@@ -66,14 +84,14 @@ function dropClip(uri: string | null): void {
   try {
     new File(uri).delete();
   } catch (cause) {
-    logged("Failed to delete the dictation clip")(cause);
+    reportFailure(DICTATION_STEP.DELETE_CLIP, cause);
   }
 }
 
 const DICTATION_AUDIO_SEAM: DictationAudioSeam = {
   setAudioMode: setAudioModeAsync,
   setAudioActive: setIsAudioActiveAsync,
-  onError: (what, cause) => logged(what)(cause),
+  onError: reportFailure,
 };
 
 const dictationAudio = createDictationAudioCoordinator(DICTATION_AUDIO_SEAM);
@@ -82,20 +100,6 @@ const dictationPermission = createDictationPermissionCache({
   getPermission: getRecordingPermissionsAsync,
   requestPermission: requestRecordingPermissionsAsync,
 });
-
-const PHASE_MAP: Record<DictationSessionPhase, DictationPhase> = {
-  [DICTATION_SESSION_PHASE.IDLE]: DICTATION_PHASE.IDLE,
-  [DICTATION_SESSION_PHASE.RECORDING]: DICTATION_PHASE.RECORDING,
-  [DICTATION_SESSION_PHASE.TRANSCRIBING]: DICTATION_PHASE.TRANSCRIBING,
-  [DICTATION_SESSION_PHASE.SENDING]: DICTATION_PHASE.SENDING,
-};
-
-const BUZZ_MAP: Record<DictationBuzz, (typeof BUZZ)[keyof typeof BUZZ]> = {
-  [DICTATION_BUZZ.MEDIUM]: BUZZ.MEDIUM,
-  [DICTATION_BUZZ.LIGHT]: BUZZ.LIGHT,
-  [DICTATION_BUZZ.SUCCESS]: BUZZ.SUCCESS,
-  [DICTATION_BUZZ.ERROR]: BUZZ.ERROR,
-};
 
 export interface Dictation {
   readonly dictation: ComposerDictation | undefined;
@@ -157,11 +161,12 @@ export function useDictation(words: string, onWords: (words: string) => void): D
       combineWords: combinedDictationWords,
       setWords: (next) => onWordsRef.current(next),
       restoreWords: (combined) => onWordsRef.current(wordsHandedBack(combined, held.current)),
-      onPhase: (next) => setPhase(PHASE_MAP[next]),
+      onPhase: setPhase,
       onWords: (heard) => onWordsRef.current(combinedDictationWords(held.current, heard)),
       onNote: setNote,
-      onBuzz: (kind) => buzz(BUZZ_MAP[kind]),
-      onError: (what, cause) => logged(what)(cause),
+      onBuzz: buzz,
+      onEnd: countEnd,
+      onError: reportFailure,
     });
 
     sessionRef.current = session;

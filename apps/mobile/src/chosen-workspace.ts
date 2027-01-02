@@ -2,6 +2,7 @@ import type { Workspace } from "@repo/features/workspace-wire";
 import { heldValue, useHeldValue } from "@repo/ui-native";
 import { Predicate } from "effect";
 import { Settings } from "react-native";
+import { switches } from "./switch-watch.js";
 
 const CHOSEN_WORKSPACE_KEY = "chosenWorkspace";
 
@@ -16,6 +17,7 @@ const choice = heldValue(launchChoice());
 function choose(id: string): void {
   if (choice.read() === id) return;
 
+  switches.workspacePressed(id);
   Settings.set({ [CHOSEN_WORKSPACE_KEY]: id });
   choice.set(id);
 }

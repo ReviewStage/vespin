@@ -64,7 +64,6 @@ import {
   PROVIDER_KEY_STATUS,
   type ProviderKeySummary,
 } from "@repo/features/provider-key-wire";
-import { PULL_REQUEST_CHAPTERS_READ } from "@repo/features/pull-request-chapters-live";
 import { READ_MARK } from "@repo/features/read-mark";
 import type { TaskListLiveRows } from "@repo/features/task-list-live";
 import type { TaskSummary } from "@repo/features/task-wire";
@@ -75,9 +74,9 @@ import { noNetwork } from "@repo/wire/testing";
 import { Deferred, Duration, Effect, Option, Predicate, Schema, type Scope, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import {
-  type AppState,
   type AppTranscript,
   type AppTranscripts,
+  type LiveReadSlices,
   OWN_TRANSCRIPT,
 } from "../app-state.js";
 import {
@@ -426,7 +425,6 @@ function fakeService() {
         Effect.sync(() => ({ models: offeredModels })),
       ),
     writeDefault: unasked,
-    writeChaptersProvider: unasked,
     // SAFETY: each declared read the client is asked for answers its own script's rows, as its declaration's answer.
     liveRead: ((
       read: { readonly name: string },
@@ -473,8 +471,6 @@ function fakeService() {
             if (poll === undefined) asked.push(`memories-live:${params.workspaceId}`);
 
             return answered(live.memories);
-          case PULL_REQUEST_CHAPTERS_READ.name:
-            return Effect.succeed({ failure: AGENT_CALL_FAILURE.UNANSWERED });
           case AGENT_TRANSCRIPT_READ.name:
             return transcriptLive(params.id, params.call, poll !== undefined, poll?.after);
           case TASK_INBOX_READ.name:
@@ -1312,7 +1308,6 @@ const NO_PULL_REQUESTS: PullRequestClient = {
   reviewOptions: () => Effect.succeed(UNANSWERED_CALL),
   viewed: () => Effect.succeed(UNANSWERED_CALL),
   action: () => Effect.succeed(UNANSWERED_CALL),
-  generateChapters: () => Effect.succeed(UNANSWERED_CALL),
   githubImage: () => Effect.succeed(UNANSWERED_CALL),
 };
 
@@ -1418,6 +1413,7 @@ export function subject(
     const focus = yield* windowFocus;
     const pool = options.pool ?? (yield* entityPool());
     const coldDrawn: TaskListLiveRows[] = [];
+    const keptNamed: (readonly string[])[] = [];
 
     const composer = yield* composeAgents({
       kernel,
@@ -1435,6 +1431,10 @@ export function subject(
       pullRequestListings: Effect.succeed(Stream.empty),
       openedOutside: () => Effect.void,
       inboxNamed: () => Effect.void,
+      inboxKeptNamed: (taskIds) =>
+        Effect.sync(() => {
+          keptNamed.push(taskIds);
+        }),
       held: options.held,
       recordProductEvent: () => undefined,
       account,
@@ -1510,9 +1510,8 @@ export function subject(
     return {
       ...service,
       accountInboxFollow: composer.accountInboxFollow,
+      keptNamed,
       acts,
-      queueable: composer.queueable(),
-      refused: composer.refused,
       transcripts,
       held: (transcript?: { readonly agentId: string; readonly callId?: string }) =>
         transcripts(transcript).map((each) => each.rows),
@@ -1533,7 +1532,6 @@ export function subject(
         events.flatMap((event) =>
           event.kind === GATEWAY_EVENT.MESSAGE_SENDS_CHANGED ? [event.payload] : [],
         ),
-      lifetime: composer.lifetime,
       accountItems: () =>
         events.flatMap((event) =>
           event.kind === GATEWAY_EVENT.INBOX_ITEMS_CHANGED ? [event.payload] : [],
@@ -1552,7 +1550,7 @@ export function subject(
         toldLive(LIVE_READ.TRANSCRIPT).map((held) => held as AppTranscripts),
       pullRequestParts: <Read extends PullRequestPartRead>(read: Read) =>
         // SAFETY: the held parts are the host's own, told as built.
-        toldLive(read).map((held) => held as AppState[Read]),
+        toldLive(read).map((held) => held as LiveReadSlices[Read]),
       open: Effect.andThen(composer.open, Effect.andThen(accountAsks.laid, accountAsks.open)),
       reset: Effect.andThen(composer.reset, accountAsks.reset),
     };

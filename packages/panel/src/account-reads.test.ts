@@ -3,7 +3,6 @@
 import { AUTOMATION_FOLLOW } from "@repo/features/automation-view";
 import { GITHUB_TOKEN_STATUS } from "@repo/features/github-token-wire";
 import { INTEGRATION_PROVIDER, type IntegrationProvider } from "@repo/features/integration-wire";
-import { LATER_SUBJECT } from "@repo/features/later-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { VIEW_CHOICE_KEY } from "@repo/features/view-choice-wire";
 import { ACT_KIND } from "@repo/host/acts";
@@ -18,6 +17,7 @@ import {
   memoriesQuery,
   useRead,
 } from "@repo/host/react";
+import { LATER_SUBJECT } from "@repo/wire/later";
 import { Option } from "effect";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";

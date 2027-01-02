@@ -152,13 +152,6 @@ export const MEMBER_MCP_COVERAGE = {
     agentPullRequests: ["pullRequest", "action"],
     pullRequests: ["action"],
   },
-  [MEMBER_MCP_TOOL.READ_PULL_REQUEST_CHAPTERS]: {
-    agentPullRequests: ["pullRequest"],
-    pullRequestChapters: ["read", "repositoryRead"],
-  },
-  [MEMBER_MCP_TOOL.GENERATE_PULL_REQUEST_CHAPTERS]: {
-    pullRequestChapters: ["generate", "repositoryGenerate"],
-  },
   [MEMBER_MCP_TOOL.READ_COMMENTS]: { descriptionComments: ["read"] },
   [MEMBER_MCP_TOOL.COMMENT_ON_DESCRIPTION]: { tasks: ["open"], descriptionComments: ["start"] },
   [MEMBER_MCP_TOOL.REPLY_TO_COMMENT]: { descriptionComments: ["act"] },
@@ -199,8 +192,6 @@ export const MEMBER_MCP_COVERAGE = {
     workspaceSlackBot: ["read", "notifications", "repository", "channel"],
   },
   [MEMBER_MCP_TOOL.DISCONNECT_SLACK_BOT]: { workspaceSlackBot: ["disconnect"] },
-  [MEMBER_MCP_TOOL.LIST_REPOSITORY_PINS]: { repositoryPins: ["list"] },
-  [MEMBER_MCP_TOOL.PIN_REPOSITORY]: { repositoryPins: ["set"] },
 } as const satisfies Record<MemberMcpToolName, HostedProcedureNames>;
 
 type Coverage = typeof MEMBER_MCP_COVERAGE;
@@ -450,6 +441,12 @@ export const MEMBER_MCP_EXCLUSIONS = {
     draft: SCREEN_ONLY,
     create: NOT_YET_BUILT,
     update: NOT_YET_BUILT,
+  },
+  pullRequestChapters: {
+    read: RETIRED,
+    generate: RETIRED,
+    repositoryRead: RETIRED,
+    repositoryGenerate: RETIRED,
   },
   workspaceGithub: { connect: NEEDS_BROWSER, disconnect: RETIRED, move: NOT_YET_BUILT },
   workspaceInvitations: { offer: NEEDS_BROWSER, inviteBatch: SCREEN_ONLY },

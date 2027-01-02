@@ -44,10 +44,24 @@ const USER = {
   experiments: { "inbox-views": true, "a-retired-one": false },
   runsOnMachine: AGENT_MACHINE.VERCEL,
   runsOnDeviceId: null,
+  allowedCommands: [
+    {
+      id: "0f0e0d0c-0b0a-4908-8706-050403020101",
+      prefix: ["git", "push"],
+      agentId: null,
+      createdAt: AT,
+    },
+  ],
   viewChoices: {
-    account: { [VIEW_CHOICE_KEY.FIND_DETAILS]: { value: false, updatedAt: AT } },
+    account: { [VIEW_CHOICE_KEY.FIND_DETAILS]: { id: "choice-1", value: false, updatedAt: AT } },
     workspaces: {
-      acme: { [VIEW_CHOICE_KEY.TASKS_FILTER]: { value: { assignee: [null] }, updatedAt: AT } },
+      acme: {
+        [VIEW_CHOICE_KEY.TASKS_FILTER]: {
+          id: "choice-2",
+          value: { assignee: [null] },
+          updatedAt: AT,
+        },
+      },
     },
   },
 };
@@ -81,7 +95,7 @@ describe.each([
 });
 
 test("an unreadable view choice or experiment is dropped without its siblings, and never written", () => {
-  const unreadable = { value: true, updatedAt: "from-a-newer-build" };
+  const unreadable = { id: "choice-3", value: true, updatedAt: "from-a-newer-build" };
   const { account, workspaces } = USER.viewChoices;
 
   const stored = {
@@ -99,6 +113,18 @@ test("an unreadable view choice or experiment is dropped without its siblings, a
   assert.throws(() =>
     Schema.encodeUnknownSync(UserPreferencesSchema)({ viewChoices: { account: { unreadable } } }),
   );
+});
+
+test.each([
+  ["no words", { prefix: [] }],
+  ["too many words", { prefix: Array(9).fill("a") }],
+  ["no uuid", { id: "one" }],
+  ["no date", { createdAt: "soon" }],
+])("refuses to write an allowed command with %s, and reads the list as unset", (_name, wrong) => {
+  const stored = { allowedCommands: [{ ...USER.allowedCommands[0], ...wrong }] };
+
+  assert.throws(() => Schema.encodeUnknownSync(UserPreferencesSchema)(stored));
+  assert.deepEqual(Schema.decodeUnknownSync(UserPreferencesSchema)(stored), {});
 });
 
 it.layer(getTestDB())("the stored columns", (it) => {

@@ -29,7 +29,7 @@ import { linkInstalledSkills } from "../cursor-skills.js";
 import { type CursorStore, cursorStore, restoredEntries } from "../cursor-store.js";
 import { type CursorTools, openCursorTools } from "../cursor-tools.js";
 import type { EventSink } from "../events.js";
-import { type LaunchOutcome, runsOnHost, toolEnvOf } from "../launch.js";
+import { type LaunchEnd, runsOnHost, toolEnvOf } from "../launch.js";
 import {
   awaitCancel,
   cancelUnanswered,
@@ -70,7 +70,6 @@ import {
   RUNNER_FAILURE,
   RUNNER_UNANSWERED,
   type RunnerMessage,
-  type TurnFilesSummary,
 } from "../protocol.js";
 import { RUNNER_SPAN } from "../trace.js";
 import { transcriptStore } from "../transcripts.js";
@@ -197,8 +196,6 @@ interface CursorLaunch {
   model: CursorModelSelection;
   open: boolean;
   readonly snapshot: (lineId: string) => Effect.Effect<CheckoutSnapshot | undefined>;
-  opening: string | undefined;
-  readonly filesSince: (from: string) => Effect.Effect<TurnFilesSummary | undefined>;
   readonly calls: CursorModelCall[];
 }
 
@@ -352,7 +349,6 @@ const sendRun = Effect.fn("agent-runner/cursor/sendRun")(function* (
   const first = outgoing.lines[0];
   const snapshot = launch.open || first === undefined ? undefined : yield* launch.snapshot(first);
 
-  if (!launch.open && launch.opening === undefined) launch.opening = snapshot?.commit;
   launch.open = true;
   yield* launch.queue.accept(outgoing.lines, snapshot);
 
@@ -484,7 +480,7 @@ function isWarm({ state }: CursorLaunch): boolean {
 }
 
 function takeLine(launch: CursorLaunch, text: string) {
-  return takeInputLine<LaunchOutcome, CursorFailed, Scope.Scope | CheckoutSnapshots>(text, {
+  return takeInputLine<LaunchEnd, CursorFailed, Scope.Scope | CheckoutSnapshots>(text, {
     firstSequence: launch.context.config.firstSequence,
     message: (line) => takeMessage(launch, line),
     stop: takeStop(launch),
@@ -536,21 +532,10 @@ const settle = Effect.fn("agent-runner/cursor/settle")(function* (launch: Cursor
 const turnOver = Effect.fn("agent-runner/cursor/turnOver")(function* (launch: CursorLaunch) {
   if (launch.context.config.warm !== true) return ended(RUNNER_END.TURN_ENDED);
   launch.state = { kind: LAUNCH_STATE.IDLE, warm: true };
-  const files = yield* turnFilesOf(launch);
-  yield* launch.context.sink.emit({
-    type: RUNNER_EVENT.IDLE,
-    ...(files === undefined ? undefined : { files }),
-  });
+  yield* launch.context.sink.emit({ type: RUNNER_EVENT.IDLE });
 
   return undefined;
 });
-
-function turnFilesOf(launch: CursorLaunch): Effect.Effect<TurnFilesSummary | undefined> {
-  const from = launch.opening;
-  launch.opening = undefined;
-
-  return from === undefined ? Effect.succeed(undefined) : launch.filesSince(from);
-}
 
 const takeRunEnded = Effect.fn("agent-runner/cursor/takeRunEnded")(function* (
   launch: CursorLaunch,
@@ -616,7 +601,7 @@ function turnOf(launch: CursorLaunch, run: CursorRun) {
 function takeSignal(
   launch: CursorLaunch,
   signal: Signal,
-): Effect.Effect<LaunchOutcome | undefined, CursorFailed, Scope.Scope | CheckoutSnapshots> {
+): Effect.Effect<LaunchEnd | undefined, CursorFailed, Scope.Scope | CheckoutSnapshots> {
   switch (signal.kind) {
     case SIGNAL.LINE:
       return takeLine(launch, signal.text);
@@ -759,8 +744,6 @@ const openLaunch = Effect.fn("agent-runner/cursor/openLaunch")(function* (
       config.agentId === undefined
         ? Effect.succeed(undefined)
         : snapshots.take(checkoutOf(config), config.agentId, lineId),
-    opening: undefined,
-    filesSince: (from) => snapshots.summarize(checkoutOf(config), from),
     calls: [],
   };
 
@@ -783,7 +766,7 @@ const control = Effect.fn("agent-runner/cursor/control")(
 
 const closeLaunch = Effect.fn("agent-runner/cursor/closeLaunch")(function* (
   launch: CursorLaunch,
-  outcome: LaunchOutcome,
+  outcome: LaunchEnd,
 ) {
   if (launch.state.kind === LAUNCH_STATE.RUN) {
     const { run } = launch.state;
@@ -801,11 +784,7 @@ const closeLaunch = Effect.fn("agent-runner/cursor/closeLaunch")(function* (
     Effect.catch(() => Effect.succeed(false)),
   );
 
-  const files = yield* turnFilesOf(launch);
-
-  const settled = kept || outcome.end === RUNNER_END.FAILED ? outcome : crashed(STORE_UNKEPT);
-
-  return files === undefined ? settled : { ...settled, files };
+  return kept || outcome.end === RUNNER_END.FAILED ? outcome : crashed(STORE_UNKEPT);
 });
 
 const runCursor = Effect.fn("agent-runner/runCursor")(function* (

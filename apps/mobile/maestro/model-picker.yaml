@@ -84,11 +84,52 @@ tags: [agents, managers, account]
 - assertVisible: "Claude, \\d+%"
 - tapOn:
     id: "model-provider-anthropic"
-- extendedWaitUntil:
-    visible: "Plans & API keys"
-    timeout: 10000
+- assertVisible: "Claude usage"
+- assertVisible: "Weekly"
+- assertVisible: "Usage cap.*"
 - waitForAnimationToEnd
 - takeScreenshot: model-picker-usage
+- tapOn:
+    id: "BackButton"
+- assertVisible: "Claude, \\d+%"
+- assertNotVisible: "Claude usage"
+- waitForAnimationToEnd
+- takeScreenshot: model-picker-usage-back
+- tapOn: "Opus"
+- eraseText
+- inputText: "GPT"
+- assertVisible: "Codex, At limit.*"
+- tapOn:
+    id: "model-provider-openai"
+- assertVisible: "Codex usage"
+- assertVisible: "Weekly"
+- waitForAnimationToEnd
+- takeScreenshot: model-picker-usage-codex
+- scrollUntilVisible:
+    element:
+      id: "add-credential-openai"
+    direction: DOWN
+- tapOn:
+    id: "add-credential-openai"
+- assertVisible: "Add API key"
+- waitForAnimationToEnd
+- takeScreenshot: model-picker-usage-add
+- runFlow: subflows/dismiss.yaml
+- tapOn:
+    id: "BackButton"
+- tapOn: "GPT"
+- eraseText
+- inputText: "Opus"
+- tapOn:
+    id: "model-provider-anthropic"
+- assertVisible: "Claude usage"
+- tapOn: "Usage cap"
+- extendedWaitUntil:
+    visible: "Cap this plan"
+    timeout: 10000
+- assertNotVisible: "Claude usage"
+- waitForAnimationToEnd
+- takeScreenshot: model-picker-usage-cap
 - launchApp:
     clearState: true
     arguments:
@@ -124,3 +165,47 @@ tags: [agents, managers, account]
 - assertVisible: ".*At its limit.*"
 - assertNotVisible: ".*back at.*"
 - assertNotVisible: "Composer 2.5.*"
+- launchApp:
+    clearState: true
+    arguments:
+      fixture: inbox
+      providerAccounts: "true"
+- runFlow:
+    file: subflows/tab.yaml
+    env:
+      TAB: Agents
+- extendedWaitUntil:
+    visible: "Chief of Staff"
+    timeout: 30000
+- runFlow:
+    file: subflows/tree-row.yaml
+    env:
+      ROW: "Alerts manager"
+- tapOn: "Alerts manager"
+- extendedWaitUntil:
+    visible:
+      id: "agent-model-chip"
+    timeout: 15000
+- tapOn:
+    id: "agent-model-chip"
+- extendedWaitUntil:
+    visible: "Search models"
+    timeout: 10000
+- waitForAnimationToEnd
+- takeScreenshot: model-picker-teammate-open
+- runFlow:
+    when:
+      visible: "Done"
+    file: subflows/raise-sheet.yaml
+- waitForAnimationToEnd
+- takeScreenshot: model-picker-teammate
+- assertVisible: "Claude"
+- assertVisible:
+    text: "Paid by Charles Pan"
+    index: 0
+- assertVisible: "Codex"
+- assertVisible:
+    text: "Paid by Charles Pan"
+    index: 1
+- assertNotVisible: "(Claude|Codex), \\d+%.*"
+- assertNotVisible: "Connect"

@@ -82,7 +82,7 @@ catalog:
   openai: 7.83.0
   pg: 8.23.1
   playwright: 1.64.1
-  posthog-js: 1.418.17
+  posthog-js: 1.458.8
   react: 19.2.8
   react-dom: 19.2.8
   react-native: 0.88.1

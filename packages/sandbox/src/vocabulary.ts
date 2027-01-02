@@ -16,11 +16,6 @@ export const UP_STATUSES: ReadonlySet<SandboxStatus | undefined> = new Set([
   SANDBOX_STATUS.RUNNING,
 ]);
 
-export const ENDED_STATUSES: ReadonlySet<SandboxStatus | undefined> = new Set([
-  SANDBOX_STATUS.STOPPED,
-  SANDBOX_STATUS.FAILED,
-]);
-
 export const SANDBOX_ROUTED_PORT = 9400;
 
 export const SANDBOX_PORT_AUTH = {
@@ -116,9 +111,11 @@ export class SandboxUnavailable extends Data.TaggedError("SandboxUnavailable")<{
   readonly hostUnanswered?: true;
   readonly hostRemoved?: true;
   readonly imageDownloading?: true;
+  readonly locked?: true;
 }> {
   override get message(): string {
-    const answer = `${asked(this.call)} failed: sandbox unavailable`;
+    const state = this.locked === true ? "locked by its provider" : "unavailable";
+    const answer = `${asked(this.call)} failed: sandbox ${state}`;
 
     return this.detail === undefined ? answer : `${answer}: ${this.detail}`;
   }
@@ -270,21 +267,28 @@ const SANDBOX_ERROR_TAGS: ReadonlySet<string> = new Set([
   "SandboxUnsupported",
 ]);
 
-export function isRefusedForGood(
-  failure: unknown,
-): failure is SandboxPlanLimit | SandboxCredentialRefused | SandboxUnsupported {
+export type LockedSandbox = SandboxUnavailable & { readonly locked: true };
+
+export function isSandboxLocked(failure: unknown): failure is LockedSandbox {
+  return failure instanceof SandboxUnavailable && failure.locked === true;
+}
+
+export type RefusedForGood =
+  | SandboxPlanLimit
+  | SandboxCredentialRefused
+  | SandboxUnsupported
+  | LockedSandbox;
+
+export function isRefusedForGood(failure: unknown): failure is RefusedForGood {
   return (
+    isSandboxLocked(failure) ||
     failure instanceof SandboxPlanLimit ||
     failure instanceof SandboxCredentialRefused ||
     failure instanceof SandboxUnsupported
   );
 }
 
-export type FinalRefusal =
-  | SandboxPlanLimit
-  | SandboxCredentialRefused
-  | SandboxUnsupported
-  | (SandboxUnavailable & { readonly retryable: false });
+export type FinalRefusal = RefusedForGood | (SandboxUnavailable & { readonly retryable: false });
 
 export function isFinalRefusal(failure: unknown): failure is FinalRefusal {
   return (
@@ -339,16 +343,6 @@ export interface CommandRun {
   readonly exitCode: number;
   readonly stdout: string;
   readonly stderr: string;
-}
-
-interface HeaderRule {
-  readonly path?: { readonly startsWith: string } | { readonly exact: string };
-  readonly headers?: Readonly<Record<string, string>>;
-  readonly set: Readonly<Record<string, string>>;
-}
-
-export interface NetworkPolicy {
-  readonly hosts: Readonly<Record<string, readonly HeaderRule[]>>;
 }
 
 export interface CommandAsk {

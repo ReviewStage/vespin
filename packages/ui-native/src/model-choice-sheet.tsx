@@ -30,7 +30,7 @@ import {
   foregroundStyle,
   frame,
   lineLimit,
-  listRowBackground,
+  listSectionSpacing,
   monospacedDigit,
   navigationBarTitleDisplayMode,
   navigationTitle,
@@ -61,10 +61,12 @@ import { type ReactNode, useState } from "react";
 import { useAccessibilitySize, useScaledSize } from "./accessibility.js";
 import { useComposerHold } from "./composer-hold.js";
 import { EmptyState } from "./empty-state.js";
+import { font as brandFont } from "./font.js";
 import { MenuPickRow } from "./form-rows.js";
 import { GLYPH, glyphImage } from "./glyph.js";
 import { softTopEdge } from "./interactions.js";
 import { HarnessMark } from "./marks.js";
+import { replayPrivate } from "./replay-private.js";
 import { SectionFooter } from "./row-list.js";
 import { FOOTER_TONE } from "./section-look.js";
 import { type PickOption, PickRows, ToggleRow } from "./settings-form.js";
@@ -79,12 +81,17 @@ const USAGE_BAR = LAYOUT_SIZE.USAGE_BAR;
 
 const MORE_PAGE = "more-models";
 
+function usagePage(provider: ModelProvider): string {
+  return `usage-${provider}`;
+}
+
 const CHOICE_WORDS = {
   LOADING: loadingWords("the models"),
   MODEL: "Model",
   EFFORT: "Effort",
   OPTIONS: "Options",
   DONE: "Done",
+  USAGE_OF: (harness: string) => `${harness} usage`,
 } as const;
 
 export type ModelOption = PickOption &
@@ -142,6 +149,7 @@ export type ProviderStanding = {
   readonly words: string;
   readonly tone: (typeof STANDING_TONE)[keyof typeof STANDING_TONE];
   readonly usedPercent?: number | undefined;
+  readonly page?: ReactNode;
   readonly onPress?: (() => void) | undefined;
 };
 
@@ -258,36 +266,28 @@ function UsageBar({ share, attention }: { readonly share: number; readonly atten
   );
 }
 
-function HarnessHead({
-  title,
-  standing,
-  testId,
+function StandingWords({
+  standing: { words, tone, usedPercent },
+  ink,
+  stacked,
 }: {
-  readonly title: string;
   readonly standing: ProviderStanding;
-  readonly testId: string;
+  readonly ink: string;
+  readonly stacked: boolean;
 }) {
-  const colors = useColors();
-  const stacked = useAccessibilitySize();
-  const { words, tone, usedPercent, onPress } = standing;
-
-  const ink = {
-    [STANDING_TONE.NOTE]: colors.TEXT_MUTED,
-    [STANDING_TONE.ATTENTION]: colors.ATTENTION,
-    [STANDING_TONE.LINK]: colors.WORKING,
-  }[tone];
-
-  const type = [
-    font({ textStyle: TYPE_ROLE.GROUP_HEADER, weight: "medium" }),
-    monospacedDigit(),
-    ...(stacked ? [] : [lineLimit(1), fixedSize()]),
-  ];
-
-  const name = <Text modifiers={stacked ? [] : [lineLimit(1)]}>{title}</Text>;
-
-  const usage = (
+  return (
     <>
-      <Text modifiers={[...type, foregroundStyle(ink)]}>{words}</Text>
+      <Text
+        modifiers={[
+          font({ textStyle: TYPE_ROLE.GROUP_HEADER, weight: "medium" }),
+          monospacedDigit(),
+          ...(stacked ? [] : [lineLimit(1), fixedSize()]),
+          foregroundStyle(ink),
+          replayPrivate(),
+        ]}
+      >
+        {words}
+      </Text>
       {usedPercent === undefined ? null : (
         <UsageBar
           share={Math.min(usedPercent / 100, 1)}
@@ -296,6 +296,36 @@ function HarnessHead({
       )}
     </>
   );
+}
+
+function HarnessHead({
+  title,
+  standing,
+  onOpen,
+  testId,
+}: {
+  readonly title: string;
+  readonly standing: ProviderStanding | undefined;
+  readonly onOpen: () => void;
+  readonly testId: string;
+}) {
+  const colors = useColors();
+  const stacked = useAccessibilitySize();
+  const tone = standing?.tone ?? STANDING_TONE.NOTE;
+  const onPress = standing?.page === undefined ? standing?.onPress : onOpen;
+
+  const ink = {
+    [STANDING_TONE.NOTE]: colors.TEXT_MUTED,
+    [STANDING_TONE.ATTENTION]: colors.ATTENTION,
+    [STANDING_TONE.LINK]: colors.WORKING,
+  }[tone];
+
+  const name = <Text modifiers={stacked ? [] : [lineLimit(1)]}>{title}</Text>;
+
+  const usage =
+    standing === undefined ? null : (
+      <StandingWords standing={standing} ink={ink} stacked={stacked} />
+    );
 
   const row = (
     <HStack
@@ -327,14 +357,14 @@ function HarnessHead({
     </HStack>
   );
 
-  if (onPress === undefined) return row;
+  if (standing === undefined || onPress === undefined) return row;
 
   return (
     <SwiftUIButton
       onPress={onPress}
       modifiers={[
         buttonStyle("plain"),
-        accessibilityLabel(`${title}, ${words}`),
+        accessibilityLabel(`${title}, ${standing.words}`),
         accessibilityIdentifier(testId),
       ]}
     >
@@ -346,20 +376,23 @@ function HarnessHead({
 function HarnessSection({
   provider,
   standing,
+  onUsage,
   children,
 }: {
   readonly provider: ModelProvider;
   readonly standing: ProviderStanding | undefined;
+  readonly onUsage: (provider: ModelProvider) => void;
   readonly children: ReactNode;
 }) {
-  const title = harnessNameOf(provider);
-
-  if (standing === undefined) return <Section title={title}>{children}</Section>;
-
   return (
     <Section
       header={
-        <HarnessHead title={title} standing={standing} testId={`model-provider-${provider}`} />
+        <HarnessHead
+          title={harnessNameOf(provider)}
+          standing={standing}
+          onOpen={() => onUsage(provider)}
+          testId={`model-provider-${provider}`}
+        />
       }
     >
       {children}
@@ -381,9 +414,20 @@ export function ModelChoiceSheet(props: ModelChoiceSheetProps) {
   );
 }
 
+function useOpenings(presented: boolean): number {
+  const [opening, setOpening] = useState({ presented, count: 0 });
+
+  if (opening.presented !== presented) {
+    setOpening({ presented, count: presented ? opening.count + 1 : opening.count });
+  }
+
+  return opening.count;
+}
+
 function ModelChoiceForm(props: ModelChoiceSheetProps) {
   const { presented, onDismiss, onDismissed } = props;
   const colors = useColors();
+  const openings = useOpenings(presented);
 
   return (
     <Host matchContents style={{ position: "absolute" }}>
@@ -401,7 +445,7 @@ function ModelChoiceForm(props: ModelChoiceSheetProps) {
             presentationBackground(colors.GROUPED),
           ]}
         >
-          <ModelChoiceList {...props} onDone={onDismiss} />
+          <ModelChoiceList key={openings} {...props} onDone={onDismiss} />
         </Group>
       </BottomSheet>
     </Host>
@@ -413,10 +457,7 @@ function MoreLink() {
   const size = useScaledSize(MARK_SIZE.GLYPH);
 
   return (
-    <NavigationLink
-      value={MORE_PAGE}
-      modifiers={[accessibilityLabel(MORE_MODELS_LABEL), listRowBackground(colors.RAISED)]}
-    >
+    <NavigationLink value={MORE_PAGE} modifiers={[accessibilityLabel(MORE_MODELS_LABEL)]}>
       <HStack spacing={SPACE_OFF_GRID.S2_5}>
         <Image
           {...glyphImage(GLYPH.ADD)}
@@ -462,7 +503,7 @@ function ModelPage({
   children,
 }: {
   readonly title: string;
-  readonly search: ModelSearch;
+  readonly search?: ModelSearch | undefined;
   readonly loading?: boolean | undefined;
   readonly children: ReactNode;
 }) {
@@ -474,18 +515,21 @@ function ModelPage({
         containerBackground(colors.GROUPED, "navigation"),
         navigationTitle(title),
         navigationBarTitleDisplayMode("inline"),
-        search.field,
+        ...(search === undefined ? [] : [search.field]),
       ]}
     >
       {loading ? (
         <EmptyState title={CHOICE_WORDS.LOADING} symbol={GLYPH.MODELS} loading />
       ) : (
         <Form
-          key={search.query.trim() === "" ? "all" : "found"}
+          key={search === undefined || search.query.trim() === "" ? "all" : "found"}
           modifiers={[
             scrollContentBackground("hidden"),
             scrollDismissesKeyboard("interactively"),
             softTopEdge(),
+            ...(search === undefined
+              ? [listSectionSpacing("compact"), brandFont({ textStyle: TYPE_ROLE.ROW_TITLE })]
+              : []),
           ]}
         >
           {children}
@@ -499,11 +543,13 @@ function ModelSections({
   groups,
   model,
   standingOf,
+  onUsage,
   onModel,
 }: {
   readonly groups: readonly ProviderModels<ModelOption>[];
   readonly model: string | undefined;
   readonly standingOf: ModelChoices["standingOf"];
+  readonly onUsage: (provider: ModelProvider) => void;
   readonly onModel: (model: string) => void;
 }) {
   const colors = useColors();
@@ -521,6 +567,7 @@ function ModelSections({
       key={group.provider}
       provider={group.provider}
       standing={standingOf?.(group.provider)}
+      onUsage={onUsage}
     >
       <HarnessModels models={group.models} model={model} onModel={onModel} />
     </HarnessSection>
@@ -543,10 +590,22 @@ function ModelChoiceList(props: ModelChoices & { readonly onDone?: (() => void) 
   const colors = useColors();
   const search = useModelSearch();
   const moreSearch = useModelSearch();
-  const [path, setPath] = useState<string[]>([]);
+  const [pushed, setPath] = useState<string[]>([]);
+  const [opened, setOpened] = useState<readonly ModelProvider[]>([]);
   const choosesEffort = efforts.length > 1;
 
   const more = moreModels(models);
+
+  const usagePages = opened.map((provider) => ({
+    provider,
+    page: props.standingOf?.(provider)?.page,
+  }));
+
+  const gone = usagePages.flatMap(({ provider, page }) =>
+    page === undefined ? [usagePage(provider)] : [],
+  );
+
+  const path = pushed.filter((page) => !gone.includes(page));
 
   const found = (query: string) => modelsByProvider(matchingModels(models, query));
 
@@ -555,12 +614,17 @@ function ModelChoiceList(props: ModelChoices & { readonly onDone?: (() => void) 
   };
 
   const turnTo = (pages: string[]) => {
-    if (pages.length === 0) {
+    if (path.includes(MORE_PAGE) && pages.length === 0) {
       search.end();
       moreSearch.end();
     }
 
     setPath(pages);
+  };
+
+  const openUsage = (provider: ModelProvider) => {
+    setOpened((before) => [...new Set([...before, provider])]);
+    setPath([...path, usagePage(provider)]);
   };
 
   return (
@@ -577,6 +641,7 @@ function ModelChoiceList(props: ModelChoices & { readonly onDone?: (() => void) 
               groups={found(search.query)}
               model={model}
               standingOf={props.standingOf}
+              onUsage={openUsage}
               onModel={pickModel}
             />
           )}
@@ -637,6 +702,7 @@ function ModelChoiceList(props: ModelChoices & { readonly onDone?: (() => void) 
             groups={moreSearch.query.trim() === "" ? more : found(moreSearch.query)}
             model={model}
             standingOf={props.standingOf}
+            onUsage={openUsage}
             onModel={(id) => {
               turnTo([]);
               pickModel(id);
@@ -644,18 +710,19 @@ function ModelChoiceList(props: ModelChoices & { readonly onDone?: (() => void) 
           />
         </ModelPage>
       </NavigationDestination>
+      {usagePages.map(({ provider, page }) => (
+        <NavigationDestination key={provider} value={usagePage(provider)}>
+          <ModelPage title={CHOICE_WORDS.USAGE_OF(harnessNameOf(provider))}>{page}</ModelPage>
+        </NavigationDestination>
+      ))}
     </NavigationStack>
   );
 }
 
 export function ModelChoicePopover(props: ModelChoicePopoverProps) {
   const { chip, presented, onDismiss } = props;
-  const [opening, setOpening] = useState({ presented, count: 0 });
+  const openings = useOpenings(presented);
   useComposerHold(presented);
-
-  if (opening.presented !== presented) {
-    setOpening({ presented, count: presented ? opening.count + 1 : opening.count });
-  }
 
   return (
     <Popover
@@ -667,7 +734,7 @@ export function ModelChoicePopover(props: ModelChoicePopoverProps) {
       <Popover.Trigger>{chip}</Popover.Trigger>
       <Popover.Content>
         <ElevatedGround>
-          <PopoverChoices key={opening.count} {...props} />
+          <PopoverChoices key={openings} {...props} />
         </ElevatedGround>
       </Popover.Content>
     </Popover>

@@ -1,3 +1,9 @@
+import {
+  PICTURE_MEDIA,
+  type PictureFailure,
+  type PictureMedia,
+  pictureFailureOf,
+} from "@repo/features/picture-failure";
 import { Predicate } from "effect";
 import { Image, type ImageSource } from "expo-image";
 import {
@@ -38,6 +44,7 @@ export type PictureCache = (typeof PICTURE_CACHE)[keyof typeof PICTURE_CACHE];
 export interface PictureEvents {
   readonly shown: (uri: string, cache: PictureCache, loadedAt?: number) => void;
   readonly failed: (uri: string) => void;
+  readonly lost: (uri: string, media: PictureMedia, failure: PictureFailure) => void;
 }
 
 const PictureEventsDoor = createContext<PictureEvents | undefined>(undefined);
@@ -112,7 +119,10 @@ export function LoaderImage({
 
           if (read !== undefined) events?.shown(uri, read.cache, read.at);
         }}
-        onError={() => events?.failed(uri)}
+        onError={({ error }) => {
+          events?.lost(uri, PICTURE_MEDIA.IMAGE, pictureFailureOf(error));
+          events?.failed(uri);
+        }}
         accessible={false}
       />
     </View>

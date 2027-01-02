@@ -56,6 +56,16 @@ describe("iosRouteRenamed", () => {
       was: "/(inbox)/inbox",
       now: "/(agents)/inbox/catch-up",
     },
+    {
+      name: "the removed page of an agent's Inbox",
+      was: "/(tasks)/agents/agent-1/inbox",
+      now: "/(tasks)/inbox/catch-up?agent=agent-1",
+    },
+    {
+      name: "the removed page of an agent's Inbox with a query",
+      was: "/agents/agent-1/inbox?from=list",
+      now: "/inbox/catch-up?agent=agent-1",
+    },
     { name: "an Inbox thread", was: "/inbox/item-1", now: "/inbox/item-1" },
     { name: "the DMs list", was: "/dms", now: "/agents" },
     {

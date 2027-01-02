@@ -194,7 +194,7 @@ function followed(
   beforeTake: () => Effect.Effect<void> = () => Effect.void,
 ) {
   return Effect.gen(function* () {
-    const pool = yield* entityPool({ mintKey: () => "key", replayRefused: Effect.void });
+    const pool = yield* entityPool({ mintKey: () => "key" });
     const cursors: string[] = [];
     let carried: ReadonlySet<string> | undefined;
     let wait: TxWait | undefined;

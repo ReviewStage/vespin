@@ -1,4 +1,11 @@
 import path from "node:path";
+import { getHeapStatistics } from "node:v8";
+import {
+  PRODUCT_EVENT,
+  productElapsedSeconds,
+  type RecordProductEvent,
+} from "@repo/features/analytics";
+import type * as Sentry from "@sentry/electron/main";
 import { Clock, Context, Duration, Effect, Queue, Schedule, Stream } from "effect";
 import { app, BrowserWindow, type ProcessMetric } from "electron";
 
@@ -7,6 +14,10 @@ const MEMORY_SAMPLE_INTERVAL = Duration.seconds(60);
 const WORKING_SET_BOUND_BYTES = 1.5 * 1024 ** 3;
 
 const BYTES_PER_KILOBYTE = 1024;
+
+const BYTES_PER_MEGABYTE = 1e6;
+
+const MEMORY_REPORT_INTERVAL = Duration.minutes(5);
 
 const CPU_SAMPLE_INTERVAL = Duration.seconds(15);
 
@@ -76,12 +87,14 @@ interface SampledWindow {
 interface AppProcessesService {
   readonly metrics: () => readonly MeasuredProcess[];
   readonly windows: () => readonly SampledWindow[];
+  readonly heapUsedBytes: () => number;
 }
 
-const AppProcesses = Context.Reference<AppProcessesService>("@repo/desktop/AppProcesses", {
+export const AppProcesses = Context.Reference<AppProcessesService>("@repo/desktop/AppProcesses", {
   defaultValue: () => ({
     metrics: () => app.getAppMetrics(),
     windows: () => BrowserWindow.getAllWindows(),
+    heapUsedBytes: () => getHeapStatistics().used_heap_size,
   }),
 });
 
@@ -101,6 +114,17 @@ export interface UnresponsiveEpisode {
 export interface WorkingSetCrossing {
   readonly document: string;
   readonly workingSetBytes: number;
+}
+
+export interface MemoryReading {
+  readonly workingSetBytes: ReadonlyMap<ProcessKind, number>;
+  readonly mainHeapUsedBytes: number;
+  readonly windowState: WindowState;
+  readonly workingAgents: WorkingAgents;
+}
+
+export interface MemoryMetrics {
+  readonly distribution: typeof Sentry.metrics.distribution;
 }
 
 export interface CpuSummary {
@@ -225,6 +249,44 @@ export function followResponsiveness(
   });
 }
 
+export function unresponsivePanelReporter(
+  capture: (event: Sentry.Event) => void,
+  recordProductEvent: RecordProductEvent,
+): (episode: UnresponsiveEpisode) => Effect.Effect<void> {
+  return (episode) =>
+    Effect.sync(() => {
+      capture({
+        level: "warning",
+        message: "A panel window stopped responding",
+        fingerprint: ["panel-unresponsive"],
+        tags: {
+          "window.document": episode.document,
+          "unresponsive.recovered": episode.recovered,
+        },
+        contexts: {
+          unresponsive: {
+            duration_ms: episode.unresponsiveMs,
+            working_set_bytes: episode.workingSetBytes ?? null,
+            recovered: episode.recovered,
+          },
+        },
+      });
+      recordProductEvent(PRODUCT_EVENT.PANEL_UNRESPONSIVE, {
+        recovered: episode.recovered,
+        elapsed_seconds: productElapsedSeconds(episode.unresponsiveMs),
+      });
+    });
+}
+
+const lastWorkingSets = new WeakMap<FollowedPage, number>();
+
+export function takeWorkingSet(page: FollowedPage): number | undefined {
+  const workingSetBytes = lastWorkingSets.get(page);
+  lastWorkingSets.delete(page);
+
+  return workingSetBytes;
+}
+
 export function sampleWindowMemory(
   crossed: (crossing: WorkingSetCrossing) => void,
 ): Effect.Effect<void> {
@@ -239,7 +301,10 @@ export function sampleWindowMemory(
         const page = window.webContents;
         const workingSetBytes = workingSetOf(processes, page.getOSProcessId());
 
-        if (workingSetBytes === undefined || workingSetBytes <= WORKING_SET_BOUND_BYTES) continue;
+        if (workingSetBytes === undefined) continue;
+        lastWorkingSets.set(page, workingSetBytes);
+
+        if (workingSetBytes <= WORKING_SET_BOUND_BYTES) continue;
         now.add(page.id);
 
         if (!over.has(page.id)) crossed({ document: documentOf(page), workingSetBytes });
@@ -250,6 +315,62 @@ export function sampleWindowMemory(
 
     return Effect.asVoid(Effect.repeat(sample, Schedule.spaced(MEMORY_SAMPLE_INTERVAL)));
   });
+}
+
+export function sampleProcessMemory(
+  workingAgents: Effect.Effect<number>,
+  read: (reading: MemoryReading) => void,
+): Effect.Effect<void> {
+  return Effect.flatMap(AppProcesses, (processes) => {
+    const sample = Effect.map(workingAgents, (working) => {
+      const workingSetBytes = new Map<ProcessKind, number>();
+
+      for (const metric of processes.metrics()) {
+        const kind = KIND_OF_PROCESS_TYPE[metric.type];
+
+        if (kind === undefined) continue;
+        const bytes = metric.memory.workingSetSize * BYTES_PER_KILOBYTE;
+        workingSetBytes.set(kind, (workingSetBytes.get(kind) ?? 0) + bytes);
+      }
+
+      read({
+        workingSetBytes,
+        mainHeapUsedBytes: processes.heapUsedBytes(),
+        windowState: windowStateNow(processes),
+        workingAgents: workingAgentsRung(working),
+      });
+    });
+
+    return Effect.repeat(sample, Schedule.spaced(MEMORY_REPORT_INTERVAL)).pipe(
+      Effect.delay(MEMORY_REPORT_INTERVAL),
+      Effect.asVoid,
+    );
+  });
+}
+
+export function reportMemoryReading(
+  metrics: MemoryMetrics,
+  reading: MemoryReading,
+  appVersion: string,
+): void {
+  const record = (name: string, kind: ProcessKind, bytes: number) => {
+    metrics.distribution(name, bytes / BYTES_PER_MEGABYTE, {
+      unit: "megabyte",
+      attributes: {
+        "process.type": kind,
+        "window.state": reading.windowState,
+        "agents.working": reading.workingAgents,
+        "app.version": appVersion,
+        "os.arch": process.arch,
+      },
+    });
+  };
+
+  for (const [kind, bytes] of reading.workingSetBytes) {
+    record("desktop.memory.working_set_mb", kind, bytes);
+  }
+
+  record("desktop.memory.heap_used_mb", PROCESS_KIND.MAIN, reading.mainHeapUsedBytes);
 }
 
 export function sampleProcessCpu(

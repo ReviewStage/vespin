@@ -35,6 +35,7 @@ import { portedKeptStore, type SpawnKeptStoreProcess } from "@repo/host/kept-sql
 import { openLocalDatabase } from "@repo/host/local-database";
 import { localRows } from "@repo/host/local-rows";
 import { nodeSqliteDriverLayer, nodeSqlitePrimitives } from "@repo/host/node";
+import { type StorageTelemetry, storageTelemetryIn } from "@repo/host/storage-telemetry";
 import {
   type EntityPool,
   entityPool,
@@ -46,7 +47,7 @@ import {
 } from "@repo/sync";
 import type { WireRecord } from "@repo/wire";
 import { BasicIndex, createLiveQueryCollection } from "@tanstack/db";
-import { Effect, Layer, Schema } from "effect";
+import { Context, Effect, Layer, Schema } from "effect";
 import {
   INBOX_THREAD,
   type InboxChange,
@@ -854,12 +855,15 @@ const threadSpawn: SpawnKeptStoreProcess = (listeners) => {
   };
 };
 
-const timedInto = (into: Timings) => (milliseconds: number) => {
-  into.calls += 1;
-  into.longest = Math.max(into.longest, milliseconds);
+const timedInto = (into: Timings): StorageTelemetry => ({
+  ...storageTelemetryIn(Context.empty()),
+  queried: (_sql, milliseconds) => {
+    into.calls += 1;
+    into.longest = Math.max(into.longest, milliseconds);
 
-  if (milliseconds > FRAME_MILLISECONDS) into.overFrame += 1;
-};
+    if (milliseconds > FRAME_MILLISECONDS) into.overFrame += 1;
+  },
+});
 
 const STORED_PLAN: RowKind<PlanRow, never> = {
   key: (row) => row.id,
@@ -895,8 +899,6 @@ const pooledOver = (file: string, timed: Timings, place: Place = PLACE.HERE) =>
 
     return yield* entityPool({
       mintKey: () => "busy-account",
-      replayedForMs: Number.POSITIVE_INFINITY,
-      replayRefused: Effect.void,
       store: { collections: () => collections },
     });
   });
@@ -1001,8 +1003,6 @@ const pressed = (file: string) =>
 
       const pool = yield* entityPool({
         mintKey: () => "busy-account",
-        replayedForMs: Number.POSITIVE_INFINITY,
-        replayRefused: Effect.void,
         store: { collections: () => collections },
       });
 

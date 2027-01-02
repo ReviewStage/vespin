@@ -1,3 +1,4 @@
+import { workerUncaughtHint } from "@repo/features/sentry-reporting";
 import type { AppBridge } from "@repo/host/bridge";
 import type { ActPortClient } from "@repo/host/contract";
 import type { DuplicateGatewayMethod, DuplicateHostAct } from "@repo/host/effect";
@@ -23,6 +24,7 @@ import { type WebSentryReports, webDeploymentCommit } from "./web-sentry";
 
 export interface WorkerHostOptions extends WebHostOptions {
   readonly captureException: WebSentryReports["captureException"];
+  readonly metrics: WebSentryReports["metrics"];
 }
 
 async function earlySession(): Promise<EarlyAnswer | undefined> {
@@ -63,8 +65,39 @@ const workerFailed = (worker: Worker) =>
     return Effect.sync(() => worker.removeEventListener("error", failed));
   });
 
+const ERROR_TYPES: ReadonlySet<string> = new Set([
+  "AggregateError",
+  "EvalError",
+  "RangeError",
+  "ReferenceError",
+  "SyntaxError",
+  "TypeError",
+  "URIError",
+]);
+
+function errorType(message: string): string {
+  const type = /^(?:Uncaught )?(\w+):/u.exec(message)?.[1];
+
+  return type !== undefined && ERROR_TYPES.has(type) ? type : "Error";
+}
+
+function reportCrashes(
+  worker: Worker,
+  captureException: WorkerHostOptions["captureException"],
+): void {
+  const crashed = (name: string, message: string) =>
+    void captureException(errorOf({ name, message }), workerUncaughtHint());
+
+  worker.addEventListener("error", (event) =>
+    crashed(errorType(event.message), "the tab's host worker crashed"),
+  );
+  worker.addEventListener("messageerror", () =>
+    crashed("MessageError", "a message from the tab's host worker could not be read"),
+  );
+}
+
 const startedWorker = Effect.fnUntraced(function* (options: WorkerHostOptions) {
-  const { history, linkPlatform, captureException } = options;
+  const { history, linkPlatform, captureException, metrics } = options;
   const storage = tabStorage();
   const worker = yield* openedWorker;
   // SAFETY: the worker exposes both; a told method answers nothing, so its caller drops the promise `Remote` adds.
@@ -77,6 +110,7 @@ const startedWorker = Effect.fnUntraced(function* (options: WorkerHostOptions) {
     failed: (failure, hint) => {
       captureException(errorOf(failure), hint);
     },
+    measured: (send, ...metric) => metrics[send](...metric),
   };
 
   expose(answered, worker);
@@ -96,6 +130,7 @@ const startedWorker = Effect.fnUntraced(function* (options: WorkerHostOptions) {
     ),
     workerFailed(worker),
   );
+  reportCrashes(worker, captureException);
 
   const bridge = async (client: ActPortClient): Promise<AppBridge> => {
     const pushes = openPushStream(client);
@@ -105,8 +140,6 @@ const startedWorker = Effect.fnUntraced(function* (options: WorkerHostOptions) {
       ...pushes.listeners,
       requestAppState: host.requestAppState,
       notifyReady: tab.notifyReady,
-      pageTaskList: host.pageTaskList,
-      wantTaskListRows: host.wantTaskListRows,
     };
   };
 

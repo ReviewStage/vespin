@@ -9,10 +9,6 @@ import { MANAGER_PHOTO_FUNCTION } from "@repo/service/agents/manager-photo-funct
 import { SANDBOX_RELEASE } from "@repo/service/agents/sandbox-release-bounds";
 import { WORKSPACE_MCP_FUNCTION, WORKSPACE_MCP_PATH } from "@repo/service/agents/workspace-mcp/app";
 import { AUTOMATION_RUNS } from "@repo/service/automations/automation-run-bounds";
-import {
-  PULL_REQUEST_CHAPTERS_FUNCTION,
-  PULL_REQUEST_CHAPTERS_ROUTE_PATHS,
-} from "@repo/service/chapters/chapters-function";
 import { DUE_CHECK } from "@repo/service/due-checks/due-check-bounds";
 import { GITHUB_DELIVERY_READ } from "@repo/service/github/github-delivery-read-bounds";
 import {
@@ -45,7 +41,6 @@ const FUNCTION_GROUP = {
   MAINTENANCE_RECONCILE: "maintenance-reconcile",
   PAGE_SANDBOX: "page-sandbox",
   PREVIEW_PROXY: "preview-proxy",
-  PULL_REQUEST_CHAPTERS: "pull-request-chapters",
   MANAGER_FACE_PICTURE: "manager-face-picture",
   MANAGER_PHOTO: "manager-photo",
   VOICE_CALL: "voice-call",
@@ -77,11 +72,6 @@ const GROUPS: readonly GroupDefinition[] = [
     file: FUNCTION_GROUP.MAINTENANCE_RECONCILE,
     maxDuration: MAINTENANCE_RECONCILE.MAX_DURATION_SECONDS,
     routes: [routeKeyOf(MAINTENANCE_RECONCILE_PATH)],
-  },
-  {
-    file: FUNCTION_GROUP.PULL_REQUEST_CHAPTERS,
-    maxDuration: PULL_REQUEST_CHAPTERS_FUNCTION.MAX_DURATION_SECONDS,
-    routes: PULL_REQUEST_CHAPTERS_ROUTE_PATHS.map(routeKeyOf),
   },
   {
     file: FUNCTION_GROUP.WORKSPACE_MCP,

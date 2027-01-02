@@ -26,9 +26,11 @@ import {
   agentVisibleTo,
   itemVisibleTo,
   pageReadableBy,
+  type Reader,
   TASK_IS_PRIVATE,
   TASK_PRIVATE_MANAGER_ID,
   taskReachableBy,
+  type ViewerReach,
   workspaceReachableBy,
 } from "../models/workspace-store.js";
 import { agentTable } from "../schemas/agent.js";
@@ -44,7 +46,6 @@ import type { hostSandboxTable } from "../schemas/host-sandbox.js";
 import { inboxItem } from "../schemas/inbox.js";
 import { inboxMessage } from "../schemas/inbox-message.js";
 import { messageQuote } from "../schemas/message-quote.js";
-import type { pullRequestChapters } from "../schemas/pull-request-chapters.js";
 import { messages } from "../schemas/storage.js";
 import { task } from "../schemas/task.js";
 import { taskPageVersion } from "../schemas/task-page.js";
@@ -71,6 +72,22 @@ const NO_MACHINE: MachineReach = {
   runner: () => REACHES_NOTHING,
   device: () => REACHES_NOTHING,
 };
+
+function reachScopeOf(
+  viewer: Viewer,
+  reach: ViewerReach | undefined,
+  reachedBy: (reader: Reader) => SQL,
+  narrowedTo: (agent: AgentViewer) => SQL | undefined,
+  machine: (reachedBy: (userId: string) => SQL) => MachineReach = () => NO_MACHINE,
+): SQL {
+  const byReader = (userId: string) => {
+    if (reach === undefined) return reachedBy(userId);
+
+    return reach.userId === userId ? reachedBy(reach) : REACHES_NOTHING;
+  };
+
+  return scopeOf(viewer, byReader, narrowedTo, machine(byReader));
+}
 
 function scopeOf(
   viewer: Viewer,
@@ -187,18 +204,20 @@ export function selfScope(viewer: Viewer, userId: SQLWrapper): SQL {
   );
 }
 
-export function workspaceScope(viewer: Viewer, organizationId: string | SQLWrapper): SQL {
-  return scopeOf(
+export function workspaceScope(
+  viewer: Viewer,
+  organizationId: string | SQLWrapper,
+  reach?: ViewerReach,
+): SQL {
+  return reachScopeOf(
     viewer,
-    (userId) => workspaceReachableBy(userId, organizationId),
+    reach,
+    (reader) => workspaceReachableBy(reader, organizationId),
     ({ scope }) => withinTaskWorkspace(scope, organizationId),
   );
 }
 
-type RepositoryRow =
-  | typeof pullRequestChapters
-  | typeof workspaceRepository
-  | typeof workspaceTokenRepository;
+type RepositoryRow = typeof workspaceRepository | typeof workspaceTokenRepository;
 
 export function repositoryScope(viewer: Viewer, row: RepositoryRow): SQL {
   return scopeOf(
@@ -216,22 +235,33 @@ export function automationScope(viewer: Viewer): SQL {
   );
 }
 
-export function taskScope(viewer: Viewer): SQL {
-  return scopeOf(viewer, taskReachableBy, taskAnswered);
+export function taskScope(viewer: Viewer, reach?: ViewerReach): SQL {
+  return reachScopeOf(viewer, reach, taskReachableBy, taskAnswered);
 }
 
-export function agentScope(viewer: Viewer): SQL {
-  return scopeOf(viewer, (userId) => agentReachableBy(userId), agentAnswered, {
-    runner: ({ conversationId, userId }) =>
-      and(eq(agentTable.conversationId, conversationId), agentReachableBy(userId)),
-    device: ({ userId }) => and(eq(agentTable.userId, userId), agentReachableBy(userId)),
-  });
-}
-
-export function joinedAgentScope(viewer: Viewer, agent: AgentReachColumns): SQL {
-  return scopeOf(
+export function agentScope(viewer: Viewer, reach?: ViewerReach): SQL {
+  return reachScopeOf(
     viewer,
-    (userId) => agentReachableBy(userId, agent),
+    reach,
+    (reader) => agentReachableBy(reader),
+    agentAnswered,
+    (reachedBy) => ({
+      runner: ({ conversationId, userId }) =>
+        and(eq(agentTable.conversationId, conversationId), reachedBy(userId)),
+      device: ({ userId }) => and(eq(agentTable.userId, userId), reachedBy(userId)),
+    }),
+  );
+}
+
+export function joinedAgentScope(
+  viewer: Viewer,
+  agent: AgentReachColumns,
+  reach?: ViewerReach,
+): SQL {
+  return reachScopeOf(
+    viewer,
+    reach,
+    (reader) => agentReachableBy(reader, agent),
     () => REACHES_NOTHING,
   );
 }
@@ -296,8 +326,8 @@ export function deviceWorkScope(
   });
 }
 
-export function itemScope(viewer: Viewer): SQL {
-  return scopeOf(viewer, itemVisibleTo, (agent) =>
+export function itemScope(viewer: Viewer, reach?: ViewerReach): SQL {
+  return reachScopeOf(viewer, reach, itemVisibleTo, (agent) =>
     and(
       onAnsweredTask(agent, inboxItem.taskId),
       exists(
@@ -314,18 +344,19 @@ export function pageReadScope(viewer: Viewer): SQL {
   return scopeOf(viewer, pageReadableBy, () => REACHES_NOTHING);
 }
 
-export function pageScope(viewer: Viewer): SQL {
+export function pageScope(viewer: Viewer, reach?: ViewerReach): SQL {
   const onReachedTask = exists(
     queryBuilder
       .select({ one: task.id })
       .from(task)
-      .where(and(eq(task.id, taskPageVersion.taskId), taskScope(viewer))),
+      .where(and(eq(task.id, taskPageVersion.taskId), taskScope(viewer, reach))),
   );
 
-  return scopeOf(
+  return reachScopeOf(
     viewer,
-    (userId) =>
-      sql`(${pageReadableBy(userId)} and (${isNull(taskPageVersion.taskId)} or ${onReachedTask}))`,
+    reach,
+    (reader) =>
+      sql`(${pageReadableBy(reader)} and (${isNull(taskPageVersion.taskId)} or ${onReachedTask}))`,
     () => REACHES_NOTHING,
   );
 }

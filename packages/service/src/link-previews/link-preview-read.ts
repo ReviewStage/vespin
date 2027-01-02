@@ -1,13 +1,13 @@
 import { mediaTypeOf } from "@repo/features/conversation-picture-wire";
 import { sniffPictureType } from "@repo/features/image-signature";
+import { PRODUCT_NAME } from "@repo/features/product-name";
 import {
   LINK_PREVIEW_BOUNDS,
   LINK_PREVIEW_REFUSAL,
   type LinkPreview,
   type LinkPreviewAnswer,
   type LinkPreviewPicture,
-} from "@repo/features/link-preview-wire";
-import { PRODUCT_NAME } from "@repo/features/product-name";
+} from "@repo/wire/link-previews";
 import { Duration, Effect, Option, Predicate } from "effect";
 import { webPageAddressOf } from "./link-address.js";
 import { charsetOf, HEAD_MAX_BYTES, pageHeadOf } from "./link-preview-html.js";

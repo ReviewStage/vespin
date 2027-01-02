@@ -1,6 +1,7 @@
 import { ACCOUNT_STATUS } from "@repo/credentials/snapshot";
 import { AGENT_CALL_FAILURE } from "@repo/features/agent-view";
 import { AGENT_KIND, type AgentAttachment } from "@repo/features/agent-wire";
+import { PRODUCT_SEND_KIND } from "@repo/features/analytics";
 import type { InboxDraftPlace } from "@repo/features/composer-draft-sync";
 import { COMPOSER_DRAFT_PLACE } from "@repo/features/composer-draft-wire";
 import { missingWords } from "@repo/features/inbox-ask-words";
@@ -67,7 +68,7 @@ import {
   inboxSendingFiles,
 } from "@repo/features/inbox-writes";
 import { ACT_KIND } from "@repo/host/acts";
-import { QUEUED_MESSAGE_SEND_KIND } from "@repo/host/app-state";
+import { MESSAGE_SEND_KIND } from "@repo/host/app-state";
 import {
   selectAccount,
   selectInboxStarts,
@@ -81,7 +82,8 @@ import { useCallback, useEffect, useMemo, useRef } from "react";
 import { foldThreadAsks } from "../agents/composer-drafts.js";
 import { useHostActs } from "../host/host-provider.js";
 import { useAppState } from "../host/use-app-state.js";
-import { replyLetGo, replyPressed } from "../reply-drawn.js";
+import { useSendTold } from "../reply-drawn.js";
+import { timedSend } from "../send-phases.js";
 import { registerShakeUndo } from "../shake-undo/shake-undo.js";
 import { donateManagerSuggestion } from "../share-suggestion.js";
 import { useOnSignOut } from "../use-on-sign-out.js";
@@ -118,7 +120,6 @@ import {
   undeliveredOnItem,
   useUndelivered,
 } from "./undelivered.js";
-import { useUnsentSends } from "./use-unsent-sends.js";
 
 const NONE_TAKEN: ReadonlySet<string> = new Set();
 
@@ -266,7 +267,6 @@ export function pressFromNotification(press: ThreadPushPress): void {
 export function clearInboxDrafts(): void {
   clearInboxSends();
   refusedMessagesKept.clear();
-  refusedStartsKept.clear();
   clearStarts();
 }
 
@@ -347,31 +347,6 @@ function useStartsOut(): ReadonlyMap<string, readonly StartSending[]> {
   }, [data]);
 }
 
-const refusedStartsKept = new Set<string>();
-
-export function useRefusedStartsKept(): void {
-  const data = useAppState(selectInboxStarts);
-  const refused = data?.refused;
-  const readerId = useReader()?.userId;
-
-  useEffect(() => {
-    if (readerId === undefined) return;
-
-    for (const { failure, ...start } of refused ?? []) {
-      const { key, attachments } = start;
-
-      if (refusedStartsKept.has(key)) continue;
-      refusedStartsKept.add(key);
-      keepUndelivered(readerId, {
-        ...start,
-        files: attachments.length,
-        why: refusedWords(failure),
-        startsThread: true,
-      });
-    }
-  }, [readerId, refused]);
-}
-
 const refusedMessagesKept = new Set<string>();
 
 export function useRefusedMessagesKept(): void {
@@ -388,7 +363,7 @@ export function useRefusedMessagesKept(): void {
     if (readerId === undefined) return;
 
     for (const send of refused ?? []) {
-      if (send.kind !== QUEUED_MESSAGE_SEND_KIND.INBOX_MESSAGE) continue;
+      if (send.kind !== MESSAGE_SEND_KIND.INBOX_MESSAGE) continue;
 
       if (refusedMessagesKept.has(send.key)) continue;
       refusedMessagesKept.add(send.key);
@@ -449,20 +424,18 @@ export function useUndeliveredShown(item: InboxItem): UndeliveredShown {
   const sending = useInboxSends(item.id, (held) => held.sending);
   const startOut = useInboxSends(item.id, (held) => held.startOut);
   const started = useStartsOut().get(item.id);
-  const { queued: queuedSends } = useUnsentSends();
 
   return useMemo(() => {
     const out = (key: string) =>
       sending.has(key) ||
       startOut === key ||
       started?.some((each) => each.key === key) === true ||
-      queuedSends.some((each) => each.key === key) ||
       (item.thread ?? []).some(({ id, clientKey }) => id === key || clientKey === key);
 
     const lines = undeliveredOn(all, item.id, out);
 
     return { item: withUndelivered(item, lines, reader), lines };
-  }, [item, all, sending, startOut, started, queuedSends, reader]);
+  }, [item, all, sending, startOut, started, reader]);
 }
 
 function tookBack(
@@ -519,6 +492,8 @@ export interface ThreadDraftShown {
 
 export interface ThreadAnswer {
   readonly item: InboxItem;
+  readonly workspaceId: string;
+  readonly readers: boolean;
   readonly shownWith: (draft: InboxDraft) => Omit<ThreadDraftShown, "draft">;
   readonly onDraft: (draft: InboxDraft | ((now: InboxDraft) => InboxDraft)) => void;
   readonly note: string | undefined;
@@ -546,6 +521,7 @@ export function useThreadAnswer(
 ): ThreadAnswer {
   const acts = useHostActs();
   const write = useWrite();
+  const told = useSendTold();
   const settled = useSettleUndo();
   const { item } = listed;
   const itemId = item.id;
@@ -627,20 +603,14 @@ export function useThreadAnswer(
   };
 
   const sendReply = (sent: ReplySent, key: string, at: number, onAccepted?: () => void) => {
-    replyPressed(key, sent.attachments.length > 0);
-    hold(item, (was) => ({
-      ...was,
-      note: undefined,
-      sending: new Map(was.sending).set(key, {
-        kind: INBOX_SENDING.REPLY,
-        key,
-        text: sent.text,
-        answers: sent.answers,
-        files: inboxSendingFiles(key, sent.attachments),
-        revision: sent.revision,
-        at,
-      }),
-    }));
+    const pressed = {
+      key,
+      place: itemId,
+      sendKind:
+        sent.answers === undefined ? PRODUCT_SEND_KIND.THREAD_POST : PRODUCT_SEND_KIND.INBOX_ANSWER,
+      pictures: sent.attachments.length > 0,
+      sentAt: at,
+    };
 
     const line = {
       key,
@@ -655,21 +625,36 @@ export function useThreadAnswer(
       at,
     };
 
-    void sendInboxReply({ acts, write, readerId }, line, {
-      refused: (words, heard) => {
-        replyLetGo(key);
-        hold(item, (was) => {
-          const sending = new Map(was.sending);
-          sending.delete(key);
+    void timedSend(told, pressed, () => {
+      hold(item, (was) => ({
+        ...was,
+        note: undefined,
+        sending: new Map(was.sending).set(key, {
+          kind: INBOX_SENDING.REPLY,
+          key,
+          text: sent.text,
+          answers: sent.answers,
+          files: inboxSendingFiles(key, sent.attachments),
+          revision: sent.revision,
+          at,
+        }),
+      }));
 
-          return { ...was, sending, note: heard ? words : was.note };
-        });
-      },
-      done: () => {
-        hold(item, (was) => ({ ...was, taken: new Set(was.taken).add(key) }));
-        donateThreadManager();
-        onAccepted?.();
-      },
+      return sendInboxReply({ acts, write, readerId }, line, {
+        refused: (words, heard) => {
+          hold(item, (was) => {
+            const sending = new Map(was.sending);
+            sending.delete(key);
+
+            return { ...was, sending, note: heard ? words : was.note };
+          });
+        },
+        done: () => {
+          hold(item, (was) => ({ ...was, taken: new Set(was.taken).add(key) }));
+          donateThreadManager();
+          onAccepted?.();
+        },
+      });
     });
   };
 
@@ -938,6 +923,8 @@ export function useThreadAnswer(
 
   return {
     item,
+    workspaceId,
+    readers,
     shownWith: (held) => ({
       answerReady:
         unreadableNumber(thread, held) !== undefined ||

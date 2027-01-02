@@ -1,3 +1,4 @@
+import { SENT_PLACE, type SentRow } from "@repo/wire/sent";
 import { describe, expect, it, vi } from "vitest";
 import { AGENT_CALL_FAILURE } from "./agent-view.js";
 import { AGENT_KIND } from "./agent-wire.js";
@@ -32,13 +33,7 @@ import {
 } from "./inbox-undelivered.js";
 import { INBOX_REPLY, INBOX_STATUS } from "./inbox-wire.js";
 import { LINK_DESTINATION } from "./link-grammar.js";
-import { SENT_PLACE, type SentRow } from "./sent-wire.js";
-import {
-  UNSENT_SEND_KIND,
-  UNSENT_SEND_STATE,
-  type UnsentSend,
-  unsentSendsOf,
-} from "./unsent-sends.js";
+import { UNSENT_SEND_KIND, type UnsentSend, unsentSendsOf } from "./unsent-sends.js";
 
 const AGENT_1 = "11111111-1111-4111-8111-111111111111";
 const AGENT_2 = "22222222-2222-4222-8222-222222222222";
@@ -522,10 +517,9 @@ describe("unsent sends helpers", () => {
   });
 
   it("formats unsent place titles, previews, status lines, and retry eligibility", () => {
-    const queuedInbox: UnsentSend = {
+    const failedInbox: UnsentSend = {
       kind: UNSENT_SEND_KIND.INBOX_MESSAGE,
-      key: "q-inbox",
-      state: UNSENT_SEND_STATE.QUEUED,
+      key: "f-inbox",
       itemId: "item-1",
       taskId: null,
       text: "",
@@ -543,7 +537,6 @@ describe("unsent sends helpers", () => {
     const failedFilesLost: UnsentSend = {
       kind: UNSENT_SEND_KIND.INBOX_MESSAGE,
       key: "f-files",
-      state: UNSENT_SEND_STATE.FAILED,
       itemId: "item-2",
       taskId: "task-1",
       text: "  ",
@@ -556,23 +549,21 @@ describe("unsent sends helpers", () => {
     const failedChat: UnsentSend = {
       kind: UNSENT_SEND_KIND.CHAT_SEND,
       key: "f-chat",
-      state: UNSENT_SEND_STATE.FAILED,
       agentId: AGENT_1,
       threadRoot: "root-1",
       text: "Check the deploy",
       at: 3000,
     };
 
-    expect(unsentPlaceTitle(queuedInbox, "Deploy approval")).toBe("Deploy approval");
-    expect(unsentPlaceTitle(queuedInbox)).toBe(DRAFTS_SENT_WORDS.REPLY);
+    expect(unsentPlaceTitle(failedInbox, "Deploy approval")).toBe("Deploy approval");
+    expect(unsentPlaceTitle(failedInbox)).toBe(DRAFTS_SENT_WORDS.REPLY);
     expect(unsentPlaceTitle(failedChat)).toBe(DRAFTS_SENT_WORDS.THREAD);
     expect(unsentPlaceTitle({ ...failedChat, threadRoot: undefined })).toBeUndefined();
 
-    expect(unsentPreviewText(queuedInbox)).toBe("Approve, 2 checked");
+    expect(unsentPreviewText(failedInbox)).toBe("Approve, 2 checked");
     expect(unsentPreviewText(failedFilesLost)).toBe("2 files");
     expect(unsentPreviewText(failedChat)).toBe("Check the deploy");
 
-    expect(unsentStatusLine(queuedInbox)).toBeUndefined();
     expect(unsentStatusLine(failedFilesLost)).toBe(UNDELIVERED_FILES_LOST);
     expect(unsentStatusLine(failedChat)).toBe(UNDELIVERED_WORDS.NOT_DELIVERED);
     expect(unsentStatusLine({ ...failedChat, why: "" })).toBe(UNDELIVERED_WORDS.NOT_DELIVERED);
@@ -580,13 +571,13 @@ describe("unsent sends helpers", () => {
       "You can't do this on this agent.",
     );
 
-    expect(unsentCanRetry(queuedInbox)).toBe(false);
+    expect(unsentCanRetry(failedInbox)).toBe(true);
     expect(unsentCanRetry(failedFilesLost)).toBe(false);
     expect(unsentCanRetry(failedChat)).toBe(true);
 
     expect(unsentAgentId(failedChat, AGENT_2)).toBe(AGENT_1);
-    expect(unsentAgentId(queuedInbox, AGENT_2)).toBe(AGENT_2);
-    expect(unsentAgentId(queuedInbox)).toBeUndefined();
+    expect(unsentAgentId(failedInbox, AGENT_2)).toBe(AGENT_2);
+    expect(unsentAgentId(failedInbox)).toBeUndefined();
   });
 
   it("filters unsent sends by workspace while keeping sends whose workspace is not yet known", () => {
@@ -594,7 +585,6 @@ describe("unsent sends helpers", () => {
       {
         kind: UNSENT_SEND_KIND.CHAT_SEND,
         key: "ws-1",
-        state: UNSENT_SEND_STATE.FAILED,
         agentId: AGENT_1,
         text: "Mine",
         at: 1000,
@@ -602,7 +592,6 @@ describe("unsent sends helpers", () => {
       {
         kind: UNSENT_SEND_KIND.CHAT_SEND,
         key: "ws-2",
-        state: UNSENT_SEND_STATE.FAILED,
         agentId: AGENT_2,
         text: "Other",
         at: 2000,
@@ -610,7 +599,6 @@ describe("unsent sends helpers", () => {
       {
         kind: UNSENT_SEND_KIND.INBOX_MESSAGE,
         key: "ws-unknown",
-        state: UNSENT_SEND_STATE.QUEUED,
         itemId: "item-unknown",
         taskId: null,
         text: "Unloaded",
@@ -639,7 +627,6 @@ describe("unsent sends helpers", () => {
     const send: UnsentSend = {
       kind: UNSENT_SEND_KIND.INBOX_MESSAGE,
       key: "kept",
-      state: UNSENT_SEND_STATE.FAILED,
       itemId: "item-1",
       taskId: "task-1",
       text: "Kept by an older build",
@@ -662,19 +649,18 @@ describe("unsent sends helpers", () => {
     expect(workspaceUnsentSends([send], "workspace-2", byAgent)).toEqual([send]);
   });
 
-  it("shows a queued, refused, or undelivered send only in the workspace it was sent in, with none of its rows held", () => {
-    const { all } = unsentSendsOf({
-      queued: [
+  it("shows a refused or undelivered send only in the workspace it was sent in, with none of its rows held", () => {
+    const unsent = unsentSendsOf({
+      refused: [
         {
           kind: UNSENT_SEND_KIND.CHAT_SEND,
-          key: "queued",
+          key: "refused-chat",
           agentId: AGENT_1,
           workspaceId: WORKSPACE_1,
-          text: "Queued",
+          text: "Refused in chat",
           at: 1000,
+          failure: AGENT_CALL_FAILURE.NOT_PERMITTED,
         },
-      ],
-      refused: [
         {
           kind: UNSENT_SEND_KIND.INBOX_MESSAGE,
           key: "refused",
@@ -705,13 +691,13 @@ describe("unsent sends helpers", () => {
     });
 
     const shownIn = (workspaceId: string) =>
-      workspaceUnsentSends(all, workspaceId, {
+      workspaceUnsentSends(unsent, workspaceId, {
         agentIdOf: () => undefined,
         agentWorkspaces: new Map(),
         taskWorkspaces: new Map(),
       }).map((send) => send.key);
 
-    expect(shownIn(WORKSPACE_1)).toEqual(["undelivered", "refused", "queued"]);
+    expect(shownIn(WORKSPACE_1)).toEqual(["undelivered", "refused", "refused-chat"]);
     expect(shownIn("workspace-2")).toEqual([]);
   });
 });

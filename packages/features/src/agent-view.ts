@@ -1,10 +1,14 @@
 import { literalsReadingUnknown, optionalReadingUnknown } from "@repo/wire";
 import {
+  billingRequiredDataSchema,
   MANAGER_PHOTO_REFUSAL,
   managerPhotoRequestSchema,
   managerPhotoUploadRequestSchema,
 } from "@repo/wire/agents";
+import { dictationRequestSchema } from "@repo/wire/dictation";
 import { attachmentUploadAnswerSchema, attachmentUploadRequestSchema } from "@repo/wire/messages";
+import { sentRequestSchema } from "@repo/wire/sent";
+import { slackMemberTokenRequestSchema } from "@repo/wire/slack-member-token";
 import { Schema as EffectSchema } from "effect";
 import { accountInboxAnswerSchema } from "./account-inbox-wire.js";
 import {
@@ -38,10 +42,8 @@ import {
   type MessageComment,
   refusedDeviceSchema,
 } from "./agent-wire.js";
-import { billingRequiredDataSchema } from "./billing-refusal-wire.js";
 import { hostsContract } from "./contract/hosts.js";
 import { operationsContract } from "./contract/operations.js";
-import { dictationRequestSchema } from "./dictation-wire.js";
 import { failureFactsSchema } from "./failure-facts.js";
 import { GITHUB_IMAGE_BOUNDS, GITHUB_IMAGE_TYPE } from "./github-image.js";
 import { githubTokenSaveRequestSchema } from "./github-token-wire.js";
@@ -54,6 +56,7 @@ import {
   inboxMessageRequestSchema,
   inboxMessageSchema,
   inboxReadAllRequestSchema,
+  inboxReadStateSchema,
   inboxStartRequestSchema,
   inboxTakeBackRequestSchema,
 } from "./inbox-wire.js";
@@ -83,7 +86,6 @@ import {
   geminiPlanLoginCodeRequestSchema,
   geminiPlanLoginRequestSchema,
   geminiPlanLoginStartRequestSchema,
-  modelApiProviderSchema,
   PROVIDER_KEY_PROVIDER,
   planUsageRefreshRequestSchema,
   providerKeyKindSchema,
@@ -103,7 +105,6 @@ import {
 } from "./push-device-wire.js";
 import { readMarkSchema } from "./read-mark.js";
 import { repositoryUnreachedSchema } from "./repository-reach-wire.js";
-import { sentRequestSchema } from "./sent-wire.js";
 import { countedNumber, HOSTED_API_ERROR, wireUuidSchema } from "./service-wire.js";
 import {
   slackConfigTokenRequestSchema,
@@ -114,7 +115,6 @@ import {
   slackManagerAppListRequestSchema,
   slackManagerAppRenameRequestSchema,
 } from "./slack-manager-app-wire.js";
-import { slackMemberTokenRequestSchema } from "./slack-member-token-wire.js";
 import {
   soundAddRequestSchema,
   soundChoiceRequestSchema,
@@ -366,16 +366,6 @@ export const agentDefaultAnswerViewSchema = EffectSchema.Union([
 ]);
 
 export type AgentDefaultAnswer = typeof agentDefaultAnswerViewSchema.Type;
-
-export const chaptersProviderAnswerViewSchema = EffectSchema.Union([
-  EffectSchema.Struct({
-    provider: modelProviderSchema,
-    txid: EffectSchema.optionalKey(EffectSchema.String),
-  }),
-  failed,
-]);
-
-export type ChaptersProviderAnswer = typeof chaptersProviderAnswerViewSchema.Type;
 
 const hostsAnswerViewSchema = answerView(hostsContract.list);
 
@@ -690,12 +680,6 @@ const allowedCommandsAnswerViewSchema = answerView(accountContract.allowedComman
 export type AllowedCommandsAnswerView = typeof allowedCommandsAnswerViewSchema.Type;
 
 export const agentDefaultWriteParamsSchema = modelChoiceSchema;
-
-export const chaptersProviderWriteParamsSchema = EffectSchema.Struct({
-  provider: modelApiProviderSchema,
-});
-
-export type ChaptersProviderWriteParams = typeof chaptersProviderWriteParamsSchema.Type;
 
 export const agentListParamsSchema = EffectSchema.Struct({
   taskId: EffectSchema.NonEmptyString,
@@ -1340,7 +1324,7 @@ export const agentInboxMessagedViewSchema = factsUnheard(answerView(inboxContrac
 
 export type AgentInboxMessagedView = typeof agentInboxMessagedViewSchema.Type;
 
-export const agentInboxStartFromSchema = EffectSchema.Struct({
+const agentInboxStartFromSchema = EffectSchema.Struct({
   itemId: EffectSchema.NonEmptyString,
   workspaceId: EffectSchema.NonEmptyString,
   taskId: EffectSchema.optionalKey(EffectSchema.NullOr(EffectSchema.String)),
@@ -1380,9 +1364,14 @@ export const agentInboxRemindParamsSchema = EffectSchema.Struct({
 
 export type AgentInboxRemindParams = typeof agentInboxRemindParamsSchema.Type;
 
-export const agentInboxReadStateViewSchema = answerView(inboxContract.markItemRead, {
+const [, readStateFailed] = answerView(inboxContract.markItemRead, {
   as: AGENT_INBOX_WRITE_RENAMES,
-});
+}).members;
+
+export const agentInboxReadStateViewSchema = EffectSchema.Union([
+  inboxReadStateSchema,
+  readStateFailed,
+]);
 
 export type AgentInboxReadStateView = typeof agentInboxReadStateViewSchema.Type;
 

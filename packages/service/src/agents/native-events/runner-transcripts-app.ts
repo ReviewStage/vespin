@@ -10,15 +10,13 @@ import {
 } from "@repo/agent-runner/protocol";
 import type { DatabaseServices } from "@repo/database/core/query";
 import {
-  appendSessionEntries,
-  deleteSessionEntries,
-  listSessionEntrySessions,
-  listSessionEntrySubkeys,
-  loadSessionEntries,
-  loadSessionEntryPage,
-} from "@repo/database/models/claude-session-entries";
-import { FUNCTION_BODY_LIMIT_BYTES } from "@repo/features/request-body-limit";
+  deleteSession,
+  listSessionSubkeys,
+  listSessions,
+} from "@repo/database/models/claude-session-segments";
+import type { ConversationTarget } from "@repo/database/models/writer";
 import { HTTP_METHOD } from "@repo/wire";
+import { FUNCTION_BODY_LIMIT_BYTES } from "@repo/wire/media";
 import { Effect, Layer, Option, Schema } from "effect";
 import { HttpRouter, HttpServerRequest, type HttpServerResponse } from "effect/http";
 import { HOSTED_HTTP_STATUS } from "../../http/http.js";
@@ -34,9 +32,10 @@ import {
 } from "../../http/http-effect.js";
 import { ANY_METHOD, type WebRoutes } from "../../route.js";
 import {
-  restoredSessionEntries,
-  writtenSessionEntries,
-} from "../../storage/session-entry-blobs.js";
+  appendSessionEntries,
+  loadSessionEntries,
+  loadSessionEntryPage,
+} from "../../storage/session-segments.js";
 import { admitRunnerRequest } from "../workspace-mcp/bearer.js";
 
 export const RUNNER_TRANSCRIPTS_PATH = "/api/agents/runner-transcripts";
@@ -57,51 +56,40 @@ function keptWhereRestored(call: RunnerTranscriptCall): boolean {
 }
 
 const answerOf = Effect.fn("web/runnerTranscriptAnswer")(function* (
-  userId: string,
-  conversationId: string,
+  target: ConversationTarget,
   call: RunnerTranscriptCall,
 ) {
   switch (call.call) {
     case RUNNER_TRANSCRIPTS.CALL.APPEND:
-      yield* appendSessionEntries(
-        userId,
-        conversationId,
-        call.key,
-        yield* writtenSessionEntries(call.entries),
-      );
+      yield* appendSessionEntries(target, call.key, call.entries);
 
       return {};
     case RUNNER_TRANSCRIPTS.CALL.LOAD: {
-      const stored = yield* loadSessionEntries(userId, conversationId, call.key);
+      const entries = yield* loadSessionEntries(target, call.key);
 
-      const entries = Option.isNone(stored) ? null : yield* restoredSessionEntries(stored.value);
-
-      return { entries } satisfies RunnerTranscriptLoad;
+      return { entries: Option.getOrNull(entries) } satisfies RunnerTranscriptLoad;
     }
 
     case RUNNER_TRANSCRIPTS.CALL.LOAD_PAGE: {
-      const page = yield* loadSessionEntryPage(userId, conversationId, call.key, call.after, {
+      const page = yield* loadSessionEntryPage(target, call.key, call.after, {
         fromLatestCompaction: call.fromLatestCompaction === true,
       });
 
-      return {
-        entries: yield* restoredSessionEntries(page.entries),
-        next: page.next,
-      } satisfies RunnerTranscriptPage;
+      return page satisfies RunnerTranscriptPage;
     }
 
     case RUNNER_TRANSCRIPTS.CALL.LIST_SESSIONS: {
-      const sessions = yield* listSessionEntrySessions(userId, conversationId, call.projectKey);
+      const sessions = yield* listSessions(target, call.projectKey);
 
       return { sessions } satisfies RunnerTranscriptSessions;
     }
 
     case RUNNER_TRANSCRIPTS.CALL.DELETE:
-      yield* deleteSessionEntries(userId, conversationId, call.key);
+      yield* deleteSession(target, call.key);
 
       return {};
     case RUNNER_TRANSCRIPTS.CALL.LIST_SUBKEYS: {
-      const subkeys = yield* listSessionEntrySubkeys(userId, conversationId, call.key);
+      const subkeys = yield* listSessionSubkeys(target, call.key);
 
       return { subkeys } satisfies RunnerTranscriptSubkeys;
     }
@@ -129,9 +117,7 @@ const runnerTranscriptsEndpoint = /* @__PURE__ */ Effect.fn("web/runnerTranscrip
       return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
     }
 
-    const answer = yield* hostedStoreOrUnavailable(
-      answerOf(target.userId, target.conversationId, call.value),
-    );
+    const answer = yield* hostedStoreOrUnavailable(answerOf(target, call.value));
 
     return hostedJsonResponse(HOSTED_HTTP_STATUS.OK, answer);
   },

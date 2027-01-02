@@ -26,7 +26,6 @@ import { claimRuntimeSession } from "@repo/database/models/recorded-session";
 import type { ConversationTarget } from "@repo/database/models/writer";
 import { ORIGIN_KIND } from "@repo/database/origin-vocabulary";
 import { agentTable } from "@repo/database/schemas/agent";
-import { agentBootTable } from "@repo/database/schemas/agent-boot";
 import { AGENT_SANDBOX_STATE } from "@repo/database/schemas/agent-sandbox";
 import { automationRun, automation as automationTable } from "@repo/database/schemas/automation";
 import { origin as originTable } from "@repo/database/schemas/origin";
@@ -40,6 +39,7 @@ import {
   openAccount,
   openPrivateManager,
   openRunningTurn,
+  setAgentBoot,
   startTask,
 } from "@repo/database/testing";
 import { BOOT_PHASE } from "@repo/features/agent-boot";
@@ -874,20 +874,11 @@ it.layer(SUITE)("an automation's runs", (it) => {
         yield* Database.use((db) =>
           db.delete(turns).where(eq(turns.conversationId, runAgent.conversationId)),
         );
-        yield* Database.use((db) =>
-          db
-            .insert(agentBootTable)
-            .values({
-              agentId: runAgentId,
-              phase: BOOT_PHASE.STARTING,
-              phaseAt: new Date(now),
-              deadlineAt: new Date(now + 60_000),
-            })
-            .onConflictDoUpdate({
-              target: agentBootTable.agentId,
-              set: { phase: BOOT_PHASE.STARTING },
-            }),
-        );
+        yield* setAgentBoot(runAgentId, {
+          phase: BOOT_PHASE.STARTING,
+          phaseAt: new Date(now),
+          deadlineAt: new Date(now + 60_000),
+        });
         yield* Database.use((db) =>
           db
             .update(agentTable)

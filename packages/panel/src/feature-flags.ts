@@ -27,6 +27,8 @@ type FlagClientAbsence = (typeof FLAG_CLIENT_ABSENCE)[keyof typeof FLAG_CLIENT_A
 
 let client: FlagClient | undefined;
 
+let sharesUsageData: () => boolean = () => false;
+
 let absence: FlagClientAbsence = FLAG_CLIENT_ABSENCE.STARTING;
 
 const listeners = new Set<() => void>();
@@ -47,8 +49,12 @@ export function explainFlagClientAbsence(why: FlagClientAbsence): void {
   tell();
 }
 
-export function installFlagClient(posthog: FlagClient): () => void {
+export function installFlagClient(
+  posthog: FlagClient,
+  permitted: () => boolean = () => false,
+): () => void {
   client = posthog;
+  sharesUsageData = permitted;
   const stop = posthog.onFeatureFlags(tell);
   tell();
 
@@ -65,7 +71,7 @@ export function useFeatureFlag(
   flag: FeatureFlag | EarlyAccessFeature["flagKey"],
 ): boolean | undefined {
   return useSyncExternalStore(subscribe, () =>
-    flag === null ? undefined : client?.isFeatureEnabled(flag, { send_event: false }),
+    flag === null ? undefined : client?.isFeatureEnabled(flag, { send_event: sharesUsageData() }),
   );
 }
 

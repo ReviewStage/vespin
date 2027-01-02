@@ -1,7 +1,7 @@
+import { STATUS_TONE, type StatusTone } from "@repo/brand/status-tone";
 import type { ButtonHTMLAttributes, KeyboardEvent, MouseEvent, ReactNode, Ref } from "react";
 import { middleOpensTab, middlePressOf, preventFocusMove } from "../../middle-press.js";
 import { said } from "../../said.js";
-import { STATUS_TONE, type StatusTone } from "../../status-tone.js";
 import { CountFigure } from "../count-figure/count-figure.js";
 import { type ContextMenuProps, withContextMenu } from "../menu/context-menu.js";
 import { ClippedLine, ONE_LINE_ELEMENT, ONE_LINE_END } from "../one-line/clipped-line.js";

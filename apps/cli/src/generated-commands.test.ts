@@ -119,7 +119,7 @@ it.effect(
 
 it.effect("a generated command sends nothing its operation cannot read", () =>
   Effect.gen(function* () {
-    const { sent, exit } = yield* runGenerated("repo pin", ["--repository", "acme/app"]);
+    const { sent, exit } = yield* runGenerated("repo add", ["--repository", "acme/app"]);
 
     expect(sent).toEqual([]);
     expect(exit).toBe(CLI_EXIT.USAGE);

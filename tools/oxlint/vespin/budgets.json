@@ -1,7 +1,7 @@
 {
   "host-acts": {
     "counts": "acts and follows the host contract declares",
-    "count": 342,
+    "count": 335,
     "direction": "fall",
     "files": ["packages/host/src/contract/*.ts"],
     "except": ["**/*.test.*"],
@@ -17,13 +17,13 @@
   },
   "host-follow-files": {
     "counts": "packages/host/src/*-follow.ts files",
-    "count": 27,
+    "count": 26,
     "direction": "fall",
     "files": ["packages/host/src/*-follow.ts"]
   },
   "app-state-slices": {
     "counts": "server-state slices, the rows of HOST_READ_SLICE",
-    "count": 68,
+    "count": 65,
     "direction": "fall",
     "files": ["packages/host/src/app-state.ts"],
     "pattern": "^ {2}\\[LIVE_READ\\.[A-Z_]+\\]: \\{(?: keys:|$)"
@@ -54,7 +54,7 @@
   },
   "hosted-api-versions": {
     "counts": "constants naming a hosted API version, HOSTED_API_VERSION and HOSTED_API_FLOOR among them",
-    "count": 5,
+    "count": 3,
     "direction": "fall",
     "files": ["{apps,packages}/**/*.{ts,tsx}"],
     "except": ["**/*.test.*"],
@@ -62,7 +62,7 @@
   },
   "import-cycle-edges": {
     "counts": "import edges import-cycle-baseline.json names",
-    "count": 43,
+    "count": 25,
     "direction": "fall",
     "files": ["tools/oxlint/vespin/import-cycle-baseline.json"],
     "pattern": "\"[^\"]+\"(?=[,\\]\\n])"
@@ -93,7 +93,7 @@
   },
   "models-with-positional-scope": {
     "counts": "exported model functions positional-scope-baseline.json names, which take userId, organizationId, or agentId as a positional scope",
-    "count": 421,
+    "count": 397,
     "direction": "fall",
     "files": ["tools/oxlint/vespin/positional-scope-baseline.json"],
     "pattern": "\"[^\"]+\"(?=[,\\]\\n])"
@@ -128,7 +128,7 @@
   },
   "of-live-mappers": {
     "counts": "exported OfLive mappers, each shaping a live read's rows into the answer its held twin gives",
-    "count": 22,
+    "count": 21,
     "direction": "fall",
     "files": ["{apps,packages}/**/*.{ts,tsx}"],
     "except": ["**/*.test.*"],

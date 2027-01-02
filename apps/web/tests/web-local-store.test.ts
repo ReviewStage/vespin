@@ -7,7 +7,7 @@ import { accountDatabaseOf, accountStoreOver } from "@repo/host/account-store";
 import { DEVICE_KEPT_KINDS } from "@repo/host/device-stored";
 import {
   KEEPS_INBOX,
-  type LocalQueues,
+  type LocalDrafts,
   LocalStoreBackend,
   type LocalStoreBackendSeam,
 } from "@repo/host/effect";
@@ -16,13 +16,16 @@ import {
   HELD_KEPT_CHARACTERS_A_SWEEP,
   HELD_KEPT_CHARACTERS_EACH,
 } from "@repo/host/held-kept";
+import { type KeptOpening, KeptOpenings } from "@repo/host/kept-openings";
 import {
   keptCollectionsOver,
   keptSqliteStore,
   type SqlitePrimitives,
 } from "@repo/host/kept-sqlite";
+import { localCopy } from "@repo/host/local-copy";
 import { KEPT_KINDS } from "@repo/host/local-database";
 import { nodeSqlitePrimitives } from "@repo/host/node";
+import { recordingTelemetry } from "@repo/host/testing/recording-telemetry";
 import {
   type AccountMemory,
   type CollectionsDisk,
@@ -37,8 +40,18 @@ import {
   webStoreLayer,
 } from "@repo/host/web-store";
 import { temporaryDirectoryScoped } from "@repo/runtime/testing";
-import type { KeptAnswer, KeptLoad, QueuedEntry } from "@repo/sync";
-import { Context, Deferred, Effect, ErrorReporter, Exit, Fiber, Layer, Scope } from "effect";
+import type { KeptAnswer, KeptLoad } from "@repo/sync";
+import {
+  Context,
+  Deferred,
+  Effect,
+  ErrorReporter,
+  Exit,
+  Fiber,
+  Layer,
+  Predicate,
+  Scope,
+} from "effect";
 import { TestClock } from "effect/testing";
 import { IDBDatabase, IDBFactory, IDBIndex, IDBKeyRange } from "fake-indexeddb";
 import { afterEach, vi } from "vitest";
@@ -50,13 +63,6 @@ const TASK_LIST = { read: "taskList", kind: "task", workspace: "w1" } as const;
 
 const FIRST = { id: "t1", name: "First" };
 const SECOND = { id: "t2", name: "Second" };
-
-const RENAME: QueuedEntry = {
-  name: "tasks.rename",
-  key: "key-1",
-  input: { taskId: "t1" },
-  laidAt: 0,
-};
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -122,18 +128,23 @@ const tabOpened = (on: Browser, account = ACCOUNT) =>
       loaded: store.rows.loaded(TASK_LIST),
       loadedOf: store.rows.loaded,
       held: store.held,
-      queues: store.queues,
+      drafts: store.drafts,
       close: Scope.close(scope, Exit.void),
     };
   });
 
-const restored = (tab: { readonly queues: LocalQueues | undefined }) =>
-  tab.queues === undefined ? Effect.succeed([]) : tab.queues.outbox.restored;
+type TabDrafts = { readonly drafts: LocalDrafts | undefined };
+
+const restored = ({ drafts }: TabDrafts) =>
+  drafts === undefined ? Effect.succeed([]) : drafts.restored;
 
 const DRAFT = { id: "task-1", draft: "Mine.", base: "", current: "Theirs." };
 
-const queuesOf = (tab: { readonly queues: LocalQueues | undefined }) =>
-  tab.queues === undefined ? Effect.die("the tab keeps no queues") : Effect.succeed(tab.queues);
+const draftsOf = ({ drafts }: TabDrafts) =>
+  drafts === undefined ? Effect.die("the tab keeps no drafts") : Effect.succeed(drafts);
+
+const drafted = (tab: TabDrafts, draft = DRAFT) =>
+  Effect.flatMap(draftsOf(tab), (drafts) => drafts.kept(draft.id, JSON.stringify(draft)));
 
 const databaseNames = (on: Browser) =>
   Effect.promise(() => on.databases.databases()).pipe(
@@ -172,13 +183,12 @@ const metaWritten = (on: Browser, name: string, record: { key: string; value: st
       }),
   );
 
-it.effect("deletes the account's store, its waiting writes and its drafts at a sign-out", () =>
+it.effect("deletes the account's store, its held reads and its drafts at a sign-out", () =>
   Effect.gen(function* () {
     const on = browser();
     const tab = yield* tabOpened(on);
     yield* tab.answered(wholeAnswer([FIRST], "1"));
-    yield* (yield* queuesOf(tab)).outbox.added(RENAME);
-    yield* (yield* queuesOf(tab)).drafts.kept("task-1", JSON.stringify(DRAFT));
+    yield* drafted(tab);
     yield* tab.close;
 
     yield* webLocalStore(on).forget(ACCOUNT);
@@ -187,7 +197,6 @@ it.effect("deletes the account's store, its waiting writes and its drafts at a s
     const after = yield* tabOpened(on);
     assert.equal(yield* after.loaded, undefined);
     assert.deepEqual(yield* restored(after), []);
-    assert.deepEqual(yield* (yield* queuesOf(after)).drafts.restored, []);
   }),
 );
 
@@ -390,8 +399,8 @@ it.effect("closes the words store with the account when nothing was searched", (
 
     const disk: CollectionsDisk = {
       ...onDisk,
-      words: async (path) => {
-        const words = await onDisk.words?.(path);
+      words: async (path, telemetry) => {
+        const words = await onDisk.words?.(path, telemetry);
         assert.ok(words !== undefined);
         live += 1;
 
@@ -429,8 +438,8 @@ it.effect(
 
       const disk: CollectionsDisk = {
         ...onDisk,
-        open: (path) =>
-          onDisk.open(path).then(
+        open: (path, telemetry) =>
+          onDisk.open(path, telemetry).then(
             (database) => {
               setImmediate(() => Deferred.doneUnsafe(opened, Effect.void));
 
@@ -544,7 +553,7 @@ it.effect(
     Effect.gen(function* () {
       const on = browser();
       const first = yield* tabOpened(on);
-      yield* (yield* queuesOf(first)).outbox.added(RENAME);
+      yield* drafted(first);
       yield* first.close;
 
       const heldName = `vespin.local:${ACCOUNT}:held`;
@@ -568,7 +577,7 @@ it.effect(
 
       const reopened = yield* Fiber.join(opening);
       assert.deepEqual([...new Set(transactions.mock.calls.map(([, mode]) => mode))], ["readonly"]);
-      assert.deepEqual(yield* restored(reopened), [RENAME]);
+      assert.deepEqual(yield* restored(reopened), [DRAFT]);
     }),
 );
 
@@ -593,7 +602,7 @@ it.effect(
 );
 
 it.effect(
-  "lets the held reads and the waiting writes go with the rows' store when a build that keeps none deletes it at a sign-out, whether or not a tab stands open",
+  "lets the held reads and the drafts go with the rows' store when a build that keeps none deletes it at a sign-out, whether or not a tab stands open",
   () =>
     Effect.gen(function* () {
       const on = browser();
@@ -602,7 +611,7 @@ it.effect(
 
       const open = yield* tabOpened(on);
       yield* open.held.kept(chat, '{"messages":[]}', bound);
-      yield* (yield* queuesOf(open)).outbox.added(RENAME);
+      yield* drafted(open);
       const rowsStore = "vespin.local:user-dana";
       const otherStores = (yield* databaseNames(on)).filter((name) => name !== rowsStore);
       const otherDeletes = new Map<string, Deferred.Deferred<void, string>>();
@@ -633,13 +642,13 @@ it.effect(
 
       const closed = yield* tabOpened(on);
       yield* closed.held.kept(chat, '{"messages":[]}', bound);
-      yield* (yield* queuesOf(closed)).outbox.added(RENAME);
+      yield* drafted(closed);
       yield* closed.close;
       yield* deleted(on, "vespin.local:user-dana");
       const again = yield* tabOpened(on);
       assert.equal(yield* again.held.loaded(chat), undefined);
       assert.deepEqual(yield* restored(again), []);
-      yield* (yield* queuesOf(again)).outbox.added(RENAME);
+      yield* drafted(again);
       yield* again.close;
 
       yield* deleted(on, "vespin.local:user-dana");
@@ -654,40 +663,79 @@ it.effect(
 );
 
 it.effect(
-  "lays the writer tab's waiting writes, refused messages and drafts back after its reload, and never in a tab that reads beside it",
+  "lays the writer tab's drafts back after its reload, and never in a tab that reads beside it",
   () =>
     Effect.gen(function* () {
       const on = browser();
-      const refusedMessage = { agentId: "agent-1", text: "Ship it" };
       const writer = yield* tabOpened(on);
       const reader = yield* tabOpened(on);
-      const kept = yield* queuesOf(writer);
 
-      yield* kept.outbox.added(RENAME);
-      yield* kept.outbox.added(RENAME);
-      yield* kept.refused.keep([refusedMessage]);
-      assert.equal(yield* kept.drafts.kept("task-1", JSON.stringify(DRAFT)), true);
-
-      assert.equal(reader.queues, undefined);
+      assert.equal(yield* drafted(writer), true);
+      assert.equal(reader.drafts, undefined);
 
       yield* writer.close;
       const reloaded = yield* tabOpened(on);
-      const laidBack = yield* queuesOf(reloaded);
-      assert.deepEqual(yield* laidBack.outbox.restored, [RENAME]);
-      assert.deepEqual(yield* laidBack.refused.kept, [refusedMessage]);
-      assert.deepEqual(yield* laidBack.drafts.restored, [DRAFT]);
+      assert.deepEqual(yield* restored(reloaded), [DRAFT]);
       assert.deepEqual(yield* restored(yield* tabOpened(on)), []);
 
-      yield* laidBack.outbox.removed(RENAME);
+      yield* (yield* draftsOf(reloaded)).settled(DRAFT.id);
       yield* reloaded.close;
       yield* reader.close;
       const later = yield* tabOpened(on);
       assert.deepEqual(yield* restored(later), []);
 
-      yield* (yield* queuesOf(later)).outbox.added(RENAME);
+      yield* drafted(later);
       yield* later.close;
       yield* TestClock.adjust("8 days");
-      assert.deepEqual(yield* restored(yield* tabOpened(on)), [RENAME]);
+      assert.deepEqual(yield* restored(yield* tabOpened(on)), [DRAFT]);
+    }),
+);
+
+const outboxOf = (on: Browser, left: readonly object[] = []) =>
+  Effect.promise(
+    () =>
+      new Promise<number>((resolve, reject) => {
+        const opening = on.databases.open(`vespin.local:${ACCOUNT}:queues`);
+
+        opening.onerror = () => reject(opening.error);
+        opening.onsuccess = () => {
+          const database = opening.result;
+          const transaction = database.transaction(["outbox"], "readwrite");
+          const outbox = transaction.objectStore("outbox");
+
+          for (const write of left) outbox.put(write);
+          const counted = outbox.count();
+
+          transaction.oncomplete = () => {
+            database.close();
+            resolve(counted.result);
+          };
+
+          transaction.onerror = () => reject(transaction.error);
+        };
+      }),
+  );
+
+it.effect(
+  "a description edit an earlier build left unsent becomes its task's draft, and every other write it left is let go",
+  () =>
+    Effect.gen(function* () {
+      const on = browser();
+      yield* (yield* tabOpened(on)).close;
+      const edit = { taskId: "task-2", edit: { description: { base: "Plan.", value: "Plan B." } } };
+
+      const left = yield* outboxOf(on, [
+        { name: "tasks.rename", key: "k1", input: '{"taskId":"task-1","name":"Mine"}', at: 5 },
+        { name: "tasks.editDescription", key: "k2", input: JSON.stringify(edit), at: 6 },
+      ]);
+
+      assert.equal(left, 2);
+      const upgraded = yield* tabOpened(on);
+      assert.deepEqual(yield* restored(upgraded), [
+        { id: "task-2", draft: "Plan B.", base: "Plan.", current: "Plan." },
+      ]);
+      yield* upgraded.close;
+      assert.equal(yield* outboxOf(on), 0);
     }),
 );
 
@@ -743,31 +791,47 @@ const heldRoom = (on: Browser) =>
       }),
   );
 
-it.effect("stays within the held reads' room without sizing every kept answer at each write", () =>
-  Effect.gen(function* () {
-    const cursors = vi.spyOn(IDBIndex.prototype, "openKeyCursor");
-    const on = browser();
-    const { held } = yield* tabOpened(on);
-    const json = "x".repeat(HELD_KEPT_CHARACTERS_EACH);
-    const writes = (HELD_KEPT_CHARACTERS / HELD_KEPT_CHARACTERS_EACH) * 1.5;
-    const nameOf = (key: number) => ({ read: "pages", version: 1, key: String(key) });
+it.effect(
+  "stays within the held reads' room without sizing every kept answer at each write, and measures each sweep by counts alone",
+  () => {
+    const recording = recordingTelemetry();
 
-    for (let key = 0; key < writes; key += 1) {
-      yield* held.kept(nameOf(key), json, { entries: writes, characters: json.length });
-      const room = yield* heldRoom(on);
-      assert.ok(room <= HELD_KEPT_CHARACTERS, `${room} held`);
-    }
+    return Effect.gen(function* () {
+      const cursors = vi.spyOn(IDBIndex.prototype, "openKeyCursor");
+      const on = browser();
+      const { held } = yield* tabOpened(on);
+      const json = "x".repeat(HELD_KEPT_CHARACTERS_EACH);
+      const writes = (HELD_KEPT_CHARACTERS / HELD_KEPT_CHARACTERS_EACH) * 1.5;
+      const nameOf = (key: number) => ({ read: "pages", version: 1, key: String(key) });
 
-    assert.equal(yield* held.loaded(nameOf(0)), undefined, "the oldest goes");
-    assert.equal(yield* held.loaded(nameOf(writes - 1)), json, "the newest stands");
+      for (let key = 0; key < writes; key += 1) {
+        yield* held.kept(nameOf(key), json, { entries: writes, characters: json.length });
+        const room = yield* heldRoom(on);
+        assert.ok(room <= HELD_KEPT_CHARACTERS, `${room} held`);
+      }
 
-    const scans = cursors.mock.calls.filter(
-      ([range, direction]) => range === null && direction !== "prev",
-    ).length;
+      assert.equal(yield* held.loaded(nameOf(0)), undefined, "the oldest goes");
+      assert.equal(yield* held.loaded(nameOf(writes - 1)), json, "the newest stands");
 
-    const most = 1 + (writes * json.length) / HELD_KEPT_CHARACTERS_A_SWEEP;
-    assert.ok(scans > 0 && scans <= most, `${scans} scans over ${writes} writes`);
-  }),
+      const scans = cursors.mock.calls.filter(
+        ([range, direction]) => range === null && direction !== "prev",
+      ).length;
+
+      const most = 1 + (writes * json.length) / HELD_KEPT_CHARACTERS_A_SWEEP;
+      assert.ok(scans > 0 && scans <= most, `${scans} scans over ${writes} writes`);
+
+      const swept = recording.of("storage.held_read.sweep_characters");
+      const evicted = recording.of("storage.held_read.sweep_evicted");
+      assert.equal(recording.of("storage.held_read.sweep").length, scans);
+      assert.deepEqual(swept[0], { value: json.length, store: "tab" });
+      assert.deepEqual(evicted[0], { value: 0, store: "tab" });
+      assert.equal(
+        evicted.reduce((total, { value }) => total + value, 0),
+        writes - (yield* heldRoom(on)) / json.length,
+      );
+      assert.ok(!JSON.stringify(recording.metrics).includes(ACCOUNT));
+    }).pipe(Effect.provide(recording.layer));
+  },
 );
 
 it.effect(
@@ -775,18 +839,24 @@ it.effect(
   () =>
     Effect.gen(function* () {
       const on = browser();
-      const pins = { read: "sidebar.pins", kind: "repositoryPin", workspace: undefined } as const;
-      const pin = { repository: "acme/widgets", pinnedAt: 1 };
+
+      const former = {
+        read: "workspaceFormer",
+        kind: "workspaceFormer",
+        workspace: undefined,
+      } as const;
+
+      const member = { userId: "user-1", name: "Dana", image: null };
 
       const older = yield* tabOpened(on);
       yield* older.answered({
-        ...pins,
+        ...former,
         upserted: [
-          { key: pin.repository, row: pin },
+          { key: member.userId, row: member },
           { key: "gone/shape", row: {} },
         ],
         deleted: [],
-        held: { every: [pin.repository, "gone/shape"] },
+        held: { every: [member.userId, "gone/shape"] },
         cursor: { syncId: "s1" },
       });
       yield* older.close;
@@ -796,7 +866,7 @@ it.effect(
       });
 
       const later = yield* tabOpened(on);
-      assert.deepEqual(yield* later.loadedOf(pins), { rows: [pin], cursor: undefined });
+      assert.deepEqual(yield* later.loadedOf(former), { rows: [member], cursor: undefined });
     }),
 );
 
@@ -844,6 +914,84 @@ it.effect(
         },
       );
     }).pipe(Effect.provide(NodeFileSystem.layer)),
+);
+
+const openingsOf = (store: LocalStoreBackendSeam) =>
+  Effect.gen(function* () {
+    const openings: KeptOpening[] = [];
+    const local = yield* localCopy(store);
+
+    yield* local
+      .open(ACCOUNT)
+      .pipe(Effect.provideService(KeptOpenings, (opening) => void openings.push(opening)));
+
+    yield* local.store.settled ?? Effect.void;
+
+    return openings;
+  });
+
+it.effect("counts how a tab's kept store opened, and what kept its rows when it did not", () =>
+  Effect.gen(function* () {
+    const disk = diskIn(yield* temporaryDirectoryScoped("web-kept-"));
+    const on = browser();
+    const kept = KEPT_WITH_INBOX;
+    const failing = (cause: Error) => ({ ...disk, open: () => Promise.reject(cause) });
+
+    const inMemory = (failure_reason: string) => [
+      { kept_opened: "failed", failure_reason, fallback: "memory" },
+    ];
+
+    assert.deepEqual(yield* openingsOf(webLocalStore({ ...on, kept, disk })), [
+      { kept_opened: "opened" },
+    ]);
+
+    assert.deepEqual(
+      yield* openingsOf(webLocalStore({ ...on, kept, disk })),
+      inMemory("lock_held"),
+      "a second tab, while the first still holds the store",
+    );
+
+    for (const [cause, reason] of [
+      [new DOMException("timed out", "TimeoutError"), "timeout"],
+      [new DOMException("full", "QuotaExceededError"), "quota"],
+      [new Error("file is not a database"), "corrupt"],
+      [new Error("/vc/user-dana/c.sqlite"), "other"],
+    ] as const) {
+      const store = webLocalStore({ ...browser(), kept, disk: failing(cause) });
+      assert.deepEqual(yield* openingsOf(store), inMemory(reason));
+    }
+
+    assert.deepEqual(
+      yield* openingsOf(webLocalStore({ ...browser(), kept, disk: undefined })),
+      inMemory("other"),
+      "a browser that refuses OPFS",
+    );
+    assert.deepEqual(yield* openingsOf(webLocalStore({ ...browser(), disk })), []);
+  }).pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer)),
+);
+
+it.effect("counts the one database a tab could not open, then the tab's own stores", () =>
+  Effect.gen(function* () {
+    const directory = yield* temporaryDirectoryScoped("web-kept-");
+
+    const held = async (path: string) => {
+      if (path.endsWith("a.sqlite")) throw new Error("database is locked");
+    };
+
+    const openings = yield* openingsOf(
+      webLocalStore({
+        ...browser(),
+        kept: KEPT_WITH_INBOX,
+        disk: earlyDisk(rawDiskIn(directory, { held }), memoryOf().memory, FREE),
+        accountDatabase: true,
+      }),
+    );
+
+    assert.deepEqual(openings, [
+      { kept_opened: "failed", failure_reason: "lock_held" },
+      { kept_opened: "opened" },
+    ]);
+  }).pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer)),
 );
 
 it.effect("keeps the inbox whole in memory at once where the browser refuses OPFS", () =>
@@ -1071,82 +1219,77 @@ it.effect("waits on an early open its expiry is still closing before the store i
   }).pipe(Effect.provide(NodeFileSystem.layer)),
 );
 
-const queuesKept = ({ queues }: { readonly queues: LocalQueues | undefined }) =>
-  Effect.gen(function* () {
-    if (queues === undefined) return yield* Effect.die("the tab keeps no queues");
+const draftedIn = (opened: TabDrafts) =>
+  Effect.map(
+    Effect.flatMap(draftsOf(opened), (drafts) => drafts.restored),
+    (drafts) =>
+      drafts.map((draft) =>
+        Predicate.hasProperty(draft, "id") ? draft.id : assert.fail("a draft names no task"),
+      ),
+  );
 
-    return {
-      outbox: (yield* queues.outbox.restored).map(({ key }) => key),
-      refused: yield* queues.refused.kept,
-      drafts: yield* queues.drafts.restored,
-    };
-  });
+const SECOND_DRAFT = { ...DRAFT, id: "task-2" };
+const THIRD_DRAFT = { ...DRAFT, id: "task-3" };
 
-it.effect("moves a tab's stores into one database and back, losing and repeating no write", () =>
-  Effect.gen(function* () {
-    const { memory } = memoryOf();
-    const directory = yield* temporaryDirectoryScoped("web-kept-");
-    const on = browser();
+it.effect(
+  "moves a tab's stores into one database and back, losing no draft and bringing none back",
+  () =>
+    Effect.gen(function* () {
+      const { memory } = memoryOf();
+      const directory = yield* temporaryDirectoryScoped("web-kept-");
+      const on = browser();
 
-    const launch = (accountDatabase: boolean) =>
-      webLocalStore({
-        ...on,
-        kept: KEPT_WITH_INBOX,
-        disk: earlyDisk(rawDiskIn(directory), memory, FREE),
-        accountDatabase,
-      });
+      const launch = (accountDatabase: boolean) =>
+        webLocalStore({
+          ...on,
+          kept: KEPT_WITH_INBOX,
+          disk: earlyDisk(rawDiskIn(directory), memory, FREE),
+          accountDatabase,
+        });
 
-    const inTab = <A, Failure>(
-      accountDatabase: boolean,
-      step: (queues: LocalQueues) => Effect.Effect<A, Failure>,
-    ) =>
-      Effect.scoped(
-        Effect.gen(function* () {
-          const opened = yield* launch(accountDatabase).open(ACCOUNT);
-          yield* step(yield* queuesOf(opened));
+      const inTab = <A, Failure>(
+        accountDatabase: boolean,
+        step: (opened: TabDrafts) => Effect.Effect<A, Failure>,
+      ) =>
+        Effect.scoped(
+          Effect.gen(function* () {
+            const opened = yield* launch(accountDatabase).open(ACCOUNT);
+            yield* step(opened);
 
-          return yield* queuesKept(opened);
-        }),
+            return yield* draftedIn(opened);
+          }),
+        );
+
+      yield* keptTurns(launch(false), ACCOUNT, [{ id: "turn-1", text: "Ship it" }]);
+      yield* keptSaying(launch(false), ACCOUNT, true);
+
+      yield* inTab(false, (opened) =>
+        Effect.andThen(drafted(opened), drafted(opened, SECOND_DRAFT)),
       );
 
-    yield* keptTurns(launch(false), ACCOUNT, [{ id: "turn-1", text: "Ship it" }]);
-    yield* keptSaying(launch(false), ACCOUNT, true);
+      const moved = {
+        turns: yield* keptTurns(launch(true), ACCOUNT),
+        said: yield* keptSaying(launch(true), ACCOUNT, false),
+        drafts: yield* inTab(true, () => Effect.void),
+      };
 
-    yield* inTab(false, ({ outbox, refused, drafts }) =>
-      Effect.gen(function* () {
-        yield* outbox.added(RENAME);
-        yield* outbox.added({ ...RENAME, key: "key-2" });
-        yield* refused.keep([{ said: "no" }]);
-        yield* drafts.kept("task-1", JSON.stringify(DRAFT));
-      }),
-    );
+      assert.deepEqual(moved, {
+        turns: ["turn-1"],
+        said: [SAID.threadId],
+        drafts: ["task-1", "task-2"],
+      });
 
-    const moved = {
-      turns: yield* keptTurns(launch(true), ACCOUNT),
-      said: yield* keptSaying(launch(true), ACCOUNT, false),
-      queues: yield* inTab(true, () => Effect.void),
-    };
+      const settled = (id: string) => (opened: TabDrafts) =>
+        Effect.flatMap(draftsOf(opened), (drafts) => drafts.settled(id));
 
-    assert.deepEqual(moved, {
-      turns: ["turn-1"],
-      said: [SAID.threadId],
-      queues: { outbox: ["key-1", "key-2"], refused: [{ said: "no" }], drafts: [DRAFT] },
-    });
+      yield* inTab(true, (opened) =>
+        Effect.andThen(settled("task-1")(opened), drafted(opened, THIRD_DRAFT)),
+      );
 
-    yield* inTab(true, ({ outbox, refused, drafts }) =>
-      Effect.gen(function* () {
-        yield* outbox.removed(RENAME);
-        yield* outbox.added({ ...RENAME, key: "key-3" });
-        yield* refused.keep([]);
-        yield* drafts.settled("task-1");
-      }),
-    );
-
-    const back = { outbox: ["key-2", "key-3"], refused: [], drafts: [] };
-    assert.deepEqual(yield* inTab(false, () => Effect.void), back);
-    yield* inTab(false, ({ outbox }) => outbox.removed({ ...RENAME, key: "key-2" }));
-    assert.deepEqual(yield* inTab(true, () => Effect.void), { ...back, outbox: ["key-3"] });
-  }).pipe(Effect.provide(NodeFileSystem.layer)),
+      assert.deepEqual(yield* inTab(false, () => Effect.void), ["task-2", "task-3"]);
+      yield* inTab(false, settled("task-2"));
+      assert.deepEqual(yield* inTab(true, () => Effect.void), ["task-3"]);
+    }).pipe(Effect.provide(NodeFileSystem.layer)),
 );
 
 it.effect("opens the tab's own stores again only after a launch the one database failed", () =>
@@ -1157,7 +1300,7 @@ it.effect("opens the tab's own stores again only after a launch the one database
     const open = vi.spyOn(on.databases, "open");
     const refused = () => Promise.reject(new Error("the file would not open"));
 
-    const launch = (watch: RawWatch, added?: string) =>
+    const launch = (watch: RawWatch, added?: typeof DRAFT) =>
       Effect.scoped(
         Effect.gen(function* () {
           open.mockClear();
@@ -1169,30 +1312,29 @@ it.effect("opens the tab's own stores again only after a launch the one database
             accountDatabase: true,
           }).open(ACCOUNT);
 
-          if (added !== undefined)
-            yield* (yield* queuesOf(opened)).outbox.added({ ...RENAME, key: added });
+          if (added !== undefined) yield* drafted(opened, added);
 
-          return { outbox: (yield* queuesKept(opened)).outbox, opens: open.mock.calls.length };
+          return { drafts: yield* draftedIn(opened), opens: open.mock.calls.length };
         }),
       );
 
-    yield* launch({}, "key-1");
-    assert.deepEqual(yield* launch({}), { outbox: ["key-1"], opens: 0 });
+    yield* launch({}, DRAFT);
+    assert.deepEqual(yield* launch({}), { drafts: ["task-1"], opens: 0 });
 
-    yield* launch({ held: refused }, "key-2");
+    yield* launch({ held: refused }, SECOND_DRAFT);
     const marker = join(directory, "vc", ACCOUNT, "a.tab-queues-used");
     yield* Effect.promise(async () => {
       await rm(marker);
       await mkdir(join(marker, "undeletable"), { recursive: true });
     });
-    assert.deepEqual((yield* launch({})).outbox, ["key-1", "key-2"]);
+    assert.deepEqual((yield* launch({})).drafts, ["task-1", "task-2"]);
 
     yield* Effect.promise(async () => {
       await rm(marker, { recursive: true });
       await appendFile(marker, "");
     });
     const after = yield* launch({});
-    assert.deepEqual(after.outbox, ["key-1", "key-2"]);
+    assert.deepEqual(after.drafts, ["task-1", "task-2"]);
     assert.ok(after.opens > 0);
     assert.deepEqual(yield* launch({}), { ...after, opens: 0 });
   }).pipe(Effect.provide(NodeFileSystem.layer)),
@@ -1213,8 +1355,137 @@ it.effect("reads the tab's own stores in a second tab, which cannot open the one
     yield* webLocalStore(tab).open(ACCOUNT);
     const second = yield* webLocalStore(tab).open(ACCOUNT);
 
-    assert.equal(second.queues, undefined);
+    assert.equal(second.drafts, undefined);
     assert.equal(yield* second.collections, undefined);
     assert.equal(yield* second.rows.loaded(TASK_LIST), undefined);
   }).pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer)),
 );
+
+it.effect("times the tab's databases and its lock by store, never by account", () => {
+  const recording = recordingTelemetry();
+
+  return Effect.gen(function* () {
+    let now = 0;
+    vi.spyOn(performance, "now").mockImplementation(() => now);
+    const on = browser();
+
+    const locks: TabLocks = {
+      request: (name, options, granted) => {
+        now += 30;
+
+        return on.locks.request(name, options, granted);
+      },
+    };
+
+    const tab = yield* tabOpened({ ...on, locks });
+    yield* tab.answered(wholeAnswer([FIRST], "1"));
+
+    assert.deepEqual(recording.named("storage.lock.wait"), [
+      { name: "storage.lock.wait", value: 30, attributes: { ask: "writer" } },
+    ]);
+    assert.deepEqual(
+      recording
+        .named("storage.idb.open")
+        .map(({ attributes }) => attributes)
+        .sort((one, other) => String(one.store).localeCompare(String(other.store))),
+      ["held", "queues", "rows"].map((store) => ({ store, outcome: "ok" })),
+    );
+    assert.deepEqual(recording.named("storage.idb.transaction").at(-1)?.attributes, {
+      store: "rows",
+      mode: "readwrite",
+      outcome: "ok",
+    });
+    assert.deepEqual(recording.named("storage.idb.error"), []);
+    assert.ok(!JSON.stringify(recording.metrics).includes(ACCOUNT));
+  }).pipe(Effect.provide(recording.layer));
+});
+
+it.effect("counts a failed open and a failed transaction by the exception's known name", () => {
+  const recording = recordingTelemetry();
+
+  return Effect.gen(function* () {
+    const on = browser();
+    const tab = yield* tabOpened(on);
+
+    for (const name of ["QuotaExceededError", "user-dana's own error"]) {
+      vi.spyOn(IDBDatabase.prototype, "transaction").mockImplementationOnce(() => {
+        throw new DOMException("user-dana's row", name);
+      });
+      yield* tab.loaded;
+    }
+
+    vi.spyOn(IDBFactory.prototype, "open").mockImplementationOnce(() => {
+      throw new DOMException("user-dana's store", "VersionError");
+    });
+    yield* Effect.exit(Effect.scoped(webLocalStore(on).open(ACCOUNT)));
+
+    assert.deepEqual(
+      recording.named("storage.idb.error").map(({ value, attributes }) => [value, attributes]),
+      [
+        [1, { store: "rows", operation: "transaction", name: "QuotaExceededError" }],
+        [1, { store: "rows", operation: "transaction", name: "other" }],
+        [1, { store: "rows", operation: "open", name: "VersionError" }],
+      ],
+    );
+    assert.ok(!JSON.stringify(recording.metrics).includes(ACCOUNT));
+  }).pipe(Effect.provide(recording.layer));
+});
+
+it.effect(
+  "times the opens that look for an account's earlier stores, an absent one no error",
+  () => {
+    const recording = recordingTelemetry();
+
+    return Effect.gen(function* () {
+      const directory = yield* temporaryDirectoryScoped("web-kept-");
+
+      yield* webLocalStore({
+        ...browser(),
+        kept: KEPT_WITH_INBOX,
+        disk: earlyDisk(rawDiskIn(directory), memoryOf().memory, FREE),
+        accountDatabase: true,
+      }).open(ACCOUNT);
+
+      const opens = recording.named("storage.idb.open");
+      assert.ok(opens.length > 0);
+      assert.ok(
+        opens.every(({ attributes }) => attributes.store === "rows" && attributes.outcome === "ok"),
+      );
+      assert.deepEqual(recording.named("storage.idb.error"), []);
+    }).pipe(Effect.scoped, Effect.provide(Layer.merge(NodeFileSystem.layer, recording.layer)));
+  },
+);
+
+it.effect("times the lock look an early open waits on before the store stands", () => {
+  const recording = recordingTelemetry();
+
+  return Effect.gen(function* () {
+    const { databases, keyRange, locks } = browser();
+    const looked = Promise.withResolvers<void>();
+    const { memory } = memoryOf();
+    memory.setItem("app.kept.account", ACCOUNT);
+
+    const query = async () => {
+      looked.resolve();
+
+      return { held: [{ name: `vespin.local:${ACCOUNT}` }] };
+    };
+
+    vi.stubGlobal("indexedDB", databases);
+    vi.stubGlobal("IDBKeyRange", keyRange);
+    vi.stubGlobal("navigator", {
+      locks: { ...locks, query },
+      storage: { getDirectory: () => Promise.resolve({}) },
+    });
+
+    const built = yield* Layer.build(webStoreLayer(memory));
+    yield* Context.getUnsafe(built, LocalStoreBackend).keepsOnDisk;
+    yield* Effect.promise(() => looked.promise);
+    yield* Effect.promise(() => Promise.resolve());
+
+    assert.deepEqual(
+      recording.named("storage.lock.wait").map(({ attributes }) => attributes),
+      [{ ask: "early" }],
+    );
+  }).pipe(Effect.provide(recording.layer));
+});

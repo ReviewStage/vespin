@@ -95,7 +95,6 @@ import { agentName } from "@repo/features/model-label";
 import { pickedModelId, readModelChoice, speedRead } from "@repo/features/model-search";
 import type { ModelChoice } from "@repo/features/models-wire";
 import { matchesTokens, searchTokens } from "@repo/features/search-tokens";
-import type { WorkspaceSentry } from "@repo/features/sentry-install-wire";
 import type { AutomationProposal } from "@repo/features/setup-proposal-wire";
 import { dayAndTimeText, timeZoneNames } from "@repo/features/time-format";
 import { INTEGRATION_TRIGGER_FILTER, triggerEventFilters } from "@repo/features/trigger-catalog";
@@ -127,7 +126,6 @@ import {
   PickRows,
   PUSH_ROW_GOES,
   PushRow,
-  ROW_GROUND,
   SCREEN_GROUND,
   Screen,
   SettingsForm,
@@ -141,6 +139,7 @@ import {
   WORDS_LOOK,
   WordsField,
 } from "@repo/ui-native";
+import type { WorkspaceSentry } from "@repo/wire/workspace-sentry";
 
 import { setStringAsync } from "expo-clipboard";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
@@ -351,7 +350,7 @@ function ModelRows({
   const models = useMemo(() => (catalog === undefined ? [] : modelOptions(catalog)), [catalog]);
 
   if (catalog === undefined || shown === undefined) {
-    return <LoadingRow words={AUTOMATION_EDITOR_WORDS.DEFAULT_MODEL} ground={ROW_GROUND.RAISED} />;
+    return <LoadingRow words={AUTOMATION_EDITOR_WORDS.DEFAULT_MODEL} carded />;
   }
 
   const speeds = speedRead(catalog, shown.model);
@@ -1236,7 +1235,7 @@ function EditorForm({
                 onPick={(id) => edit(withRepository(draft, id === NO_REPOSITORY_ID ? null : id))}
               />
             ) : (
-              <LoadingRow words={loadingWords("the repositories")} ground={ROW_GROUND.RAISED} />
+              <LoadingRow words={loadingWords("the repositories")} carded />
             )}
             <MenuPickRow
               label={AUTOMATION_EDITOR_WORDS.RUNS_LAND_IN}

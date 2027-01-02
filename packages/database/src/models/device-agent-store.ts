@@ -42,6 +42,7 @@ import { agentTable } from "../schemas/agent.js";
 import { device } from "../schemas/device.js";
 import { deviceAgentLine, deviceAgentRequest } from "../schemas/device-agent.js";
 import { conversations } from "../schemas/storage.js";
+import { withLatestBeat } from "./device-presence.js";
 import { PRIMARY_REPOSITORY } from "./primary-repository.js";
 
 type DeviceAgentEffect<A> = Effect.Effect<A, StoreFailure, DatabaseServices>;
@@ -832,6 +833,25 @@ function lapsedLaunch(seenBefore: Date) {
   );
 }
 
+const findLaunchDevice = SqlSchema.findOneOption({
+  Request: Schema.Struct({ userId: Schema.String, id: Schema.String, seenBefore: Schema.Date }),
+  Result: Schema.Struct({ id: Schema.String, userId: Schema.String, lastSeenAt: Schema.Date }),
+  execute: ({ userId, id, seenBefore }) =>
+    Database.use((db) =>
+      db
+        .select({ id: device.id, userId: device.userId, lastSeenAt: device.lastSeenAt })
+        .from(deviceAgentLine)
+        .innerJoin(device, eq(device.id, deviceAgentLine.deviceId))
+        .where(
+          and(
+            eq(deviceAgentLine.id, id),
+            eq(deviceAgentLine.userId, userId),
+            lapsedLaunch(seenBefore),
+          ),
+        ),
+    ),
+});
+
 const writeLapsedSettled = SqlSchema.findAll({
   Request: Schema.Struct({
     userId: Schema.String,
@@ -1062,11 +1082,16 @@ export function settleLapsedDeviceAgentLine(
   id: string,
   seenBefore: Date,
 ): DeviceAgentEffect<Option.Option<{ readonly agentId: string }>> {
-  return Effect.flatMap(DateTime.nowAsDate, (now) =>
-    Effect.map(writeLapsedSettled({ userId, id, seenBefore, now }), (rows) =>
-      Option.fromNullishOr(rows[0]),
-    ),
-  );
+  return Effect.gen(function* () {
+    const launched = yield* findLaunchDevice({ userId, id, seenBefore });
+    const [seen] = yield* withLatestBeat(Option.toArray(launched));
+
+    if (seen === undefined || seen.lastSeenAt >= seenBefore) return Option.none();
+    const now = yield* DateTime.nowAsDate;
+    const [settled] = yield* writeLapsedSettled({ userId, id, seenBefore, now });
+
+    return Option.fromNullishOr(settled);
+  });
 }
 
 export function settleGoneDeviceAgentLaunches(

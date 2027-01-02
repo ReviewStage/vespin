@@ -5,9 +5,9 @@ import type { EffectPgQueryEffectHKT, EffectPgQueryResultHKT } from "drizzle-orm
 import * as PgDrizzle from "drizzle-orm/effect-postgres";
 import { QueryBuilder } from "drizzle-orm/pg-core";
 import type { PgEffectDatabase } from "drizzle-orm/pg-core/effect";
-import { Context, Data, Effect, Layer, Option, type Schema } from "effect";
+import { Cause, Context, Data, Effect, Layer, Option, Predicate, type Schema } from "effect";
 import * as SqlClient from "effect/sql/SqlClient";
-import type { SqlError } from "effect/sql/SqlError";
+import { isSqlError, type SqlError } from "effect/sql/SqlError";
 import type { Redis, RedisFailure } from "./redis.js";
 
 export type DatabaseClient = PgEffectDatabase<EffectPgQueryEffectHKT, EffectPgQueryResultHKT>;
@@ -26,9 +26,21 @@ export const readConcurrency: Effect.Effect<number, never, SqlClient.SqlClient> 
     ),
 );
 
+const ReadsJoined = Context.Reference<boolean>("@repo/database/ReadsJoined", {
+  defaultValue: () => false,
+});
+
+export const joiningReads = Effect.provideService(ReadsJoined, true);
+
+export const readsAtOnce = (alone: number): Effect.Effect<number | "unbounded"> =>
+  Effect.map(ReadsJoined, (joined) => (joined ? "unbounded" : alone));
+
+export const makeDatabase: Effect.Effect<DatabaseClient, never, PgClient.PgClient> =
+  PgDrizzle.makeWithDefaults();
+
 export const databaseOverPgClient: Layer.Layer<Database, never, PgClient.PgClient> = Layer.effect(
   Database,
-  PgDrizzle.makeWithDefaults(),
+  makeDatabase,
 );
 
 export const queryBuilder = new QueryBuilder({ codecs: PgDrizzle.effectPgCodecs });
@@ -36,6 +48,18 @@ export const queryBuilder = new QueryBuilder({ codecs: PgDrizzle.effectPgCodecs 
 export type DatabaseServices = Database | SqlClient.SqlClient | Redis;
 
 export type QueryError = SqlError | EffectDrizzleQueryError;
+
+export function violatesUnique(failure: EffectDrizzleQueryError, constraint: string): boolean {
+  if (!Cause.isCause(failure.cause)) return false;
+
+  return Option.exists(
+    Cause.findErrorOption(failure.cause),
+    (error) =>
+      isSqlError(error) &&
+      Predicate.isTagged(error.reason, "UniqueViolation") &&
+      error.reason.constraint === constraint,
+  );
+}
 
 export class MessagesUnreadable extends Data.TaggedError("MessagesUnreadable")<{
   readonly conversationId: string;

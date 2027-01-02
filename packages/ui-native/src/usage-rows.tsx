@@ -28,19 +28,13 @@ import {
 import type { AgentBrief, AgentContext } from "@repo/features/agent-wire";
 import { useState } from "react";
 import { useAccessibilitySize, useScaledSize } from "./accessibility.js";
-import { FOLD_HEARD, FoldCaret } from "./fold-caret.js";
+import { FoldCaret } from "./fold-caret.js";
 import { font } from "./font.js";
 import { GLYPH, glyphImage } from "./glyph.js";
 import { BUZZ, buzz } from "./haptics.js";
 import { HarnessMark } from "./marks.js";
-import {
-  PressedRow,
-  ROW_GROUND,
-  RowLead,
-  VALUE_INK,
-  ValueRow,
-  WordsAndEnd,
-} from "./settings-form.js";
+import { FOLD_HEARD } from "./row-look.js";
+import { PressedRow, RowLead, VALUE_INK, ValueRow, WordsAndEnd } from "./settings-form.js";
 import { Text } from "./text.js";
 import { type BrandColors, useColors } from "./tokens/colors.js";
 import { GLYPH_GAP, LEAD_COLUMN, MARK_SIZE, SPACE, SPACE_OFF_GRID } from "./tokens/space.js";
@@ -147,7 +141,6 @@ export function ContextRows({
   return (
     <>
       <PressedRow
-        ground={ROW_GROUND.SYSTEM}
         label={label}
         value={[total, open ? FOLD_HEARD.OPEN : FOLD_HEARD.SHUT]}
         onPress={() => {
@@ -173,12 +166,7 @@ export function ContextRows({
       {open ? rows.map((row) => <PartRow key={row.part} row={row} />) : null}
       {open
         ? contextStats(context, now).map((stat) => (
-            <ValueRow
-              key={stat.label}
-              ground={ROW_GROUND.SYSTEM}
-              label={stat.label}
-              value={stat.value}
-            />
+            <ValueRow key={stat.label} label={stat.label} value={stat.value} />
           ))
         : null}
     </>

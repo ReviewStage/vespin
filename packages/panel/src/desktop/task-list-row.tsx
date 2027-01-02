@@ -18,6 +18,7 @@ import {
 import { RENAME_FAILED_NOTE, type TaskNames } from "@repo/features/tasks-model";
 import { statusOf } from "@repo/features/tasks-page-model";
 import { taskKey } from "@repo/features/workspace-key";
+import { WARM_VIEW } from "@repo/host/warm-view";
 import {
   ANNOUNCE,
   BLOCKED_WORDS,
@@ -40,6 +41,7 @@ import type { VirtualRowPlace } from "@repo/ui/virtual-rows";
 import { useMutation } from "@tanstack/react-query";
 import { type ReactNode, useRef } from "react";
 import { renameWrite } from "../rename-write.js";
+import { useShortcutTargetOn } from "../shortcut-target.js";
 import { useNamedTask } from "../task-list-collections.js";
 import { PullRequestCard } from "../tasks/pull-request-card.js";
 import { PullRequestChip } from "../tasks/pull-request-chip.js";
@@ -53,6 +55,7 @@ import { useTaskPullRequests } from "../tasks/use-task-work.js";
 import { Time } from "../time.js";
 import { useAnnounceShown } from "../use-announce-shown.js";
 import { useRefocusAfterEdit } from "../use-refocus-after-edit.js";
+import { warmedOnIntent } from "../view-warming.js";
 import { type MenuEntry, rowMenu } from "./action-menu.js";
 import {
   type OpenedTask,
@@ -198,6 +201,8 @@ export function TaskListRow({
     opened,
   });
 
+  useShortcutTargetOn(actions.keysOn);
+
   const press = useRef<HTMLButtonElement | null>(null);
   const key = task.number === undefined ? undefined : taskKey(workspaceName, task.number);
 
@@ -301,6 +306,7 @@ export function TaskListRow({
       hint={card === undefined || rename.editing ? undefined : { Hint: RowHint, label: task.name }}
       disabled={actions.deletion.busy}
       onOpen={onOpen}
+      intent={warmedOnIntent({ kind: WARM_VIEW.TASK, taskId: task.id })}
       onOpenInTab={openTaskInTab(tasks.workspaces, task)}
       pressRef={press}
       depth={depth}

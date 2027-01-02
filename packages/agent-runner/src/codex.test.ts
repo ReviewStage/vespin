@@ -208,7 +208,6 @@ function launch(
   extra: {
     readonly http?: Layer.Layer<HttpClient.HttpClient>;
     readonly probe?: ReturnType<typeof fakeProbe>;
-    readonly changed?: boolean;
   } = {},
 ) {
   return Effect.gen(function* () {
@@ -232,7 +231,7 @@ function launch(
           extra.http ?? service.layer,
           claude.layer,
           probe.layer,
-          fakeCheckoutSnapshots(false, extra.changed === true).layer,
+          fakeCheckoutSnapshots().layer,
           Logger.layer([recorder]),
         ),
       ),

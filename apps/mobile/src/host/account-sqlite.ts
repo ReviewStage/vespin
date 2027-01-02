@@ -1,57 +1,81 @@
+import type { SqlStatement } from "@repo/host/account-sql";
+import { type Holding, inOneTransaction, inOneTurn, ranEach } from "@repo/host/account-sql";
+import { accountStoreOver } from "@repo/host/account-store";
 import {
-  type AccountSql,
-  accountSqlOver,
-  type Holding,
-  inOneTurn,
-  type SqlStatement,
-} from "@repo/host/account-sql";
-import type { SqliteRow, SqliteValue } from "@repo/host/kept-sqlite";
-import { type Parking, parked } from "@repo/host/local-database";
+  IOS_COLLECTIONS_BUDGET_BYTES,
+  keptCollectionsOver,
+  type SqliteRow,
+  type SqliteValue,
+} from "@repo/host/kept-sqlite";
+import { type AccountDatabase, type KeptReadNow, parked } from "@repo/host/local-database";
+import {
+  SQLITE_MIGRATION_NAME,
+  SQLITE_STORE,
+  type SqliteMigrationName,
+  type StorageTelemetry,
+  timed,
+} from "@repo/host/storage-telemetry";
+import { LAUNCH_PHASE, noteLaunchPhase } from "../launch-phases.js";
 import { META_TABLE, STORED_VERSIONS, schemaStatements } from "./account-schema.js";
 import {
+  asyncPrimitives,
+  bindValues,
   connectionsClosed,
-  type ExpoAsyncDatabase,
+  type KeptConnections,
   type OpenDatabaseAsync,
   OWN_CONNECTION,
   openedWith,
   placed,
   primitivesOver,
-} from "./expo-sqlite-driver.js";
-import type { ProtectedOpen } from "./file-protection.js";
+} from "./expo-connections.js";
+import { type FileBytes, keptFilesSized } from "./kept-files.js";
+import { keptInTables } from "./kept-tables.js";
+import { tablesCarriedOver } from "./tables-carried.js";
 
-const CONNECTION_PRAGMAS =
-  "PRAGMA busy_timeout = 5000; PRAGMA temp_store = MEMORY; PRAGMA cache_size = -16000;";
+const CONNECTION_PRAGMAS = "PRAGMA temp_store = MEMORY; PRAGMA cache_size = -16000;";
 
-const WRITER_PRAGMAS = `PRAGMA auto_vacuum = INCREMENTAL; ${CONNECTION_PRAGMAS} PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA foreign_keys = ON;`;
+const WRITER_PRAGMAS = `PRAGMA auto_vacuum = INCREMENTAL; PRAGMA busy_timeout = 5000; ${CONNECTION_PRAGMAS} PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA foreign_keys = ON;`;
 
-const READER_PRAGMAS = `${CONNECTION_PRAGMAS} PRAGMA query_only = ON;`;
+const READER_PRAGMAS = `PRAGMA busy_timeout = 50; ${CONNECTION_PRAGMAS} PRAGMA query_only = ON;`;
 
-export interface AccountSqlite extends Parking {
+export interface SyncedTables {
   readonly read: (sql: string, params?: readonly SqliteValue[]) => Promise<readonly SqliteRow[]>;
   readonly write: (statements: readonly SqlStatement[]) => Promise<void>;
   readonly writeOver: (
     held: readonly SqlStatement[],
     statements: readonly SqlStatement[],
   ) => Promise<readonly (readonly SqliteRow[])[]>;
-  readonly close: () => Promise<void>;
 }
 
-interface Connections {
-  readonly writer: ExpoAsyncDatabase;
-  readonly reader: ExpoAsyncDatabase;
+export interface AccountSqlite extends AccountDatabase {
+  readonly synced: () => Promise<SyncedTables>;
+}
+
+interface Connections extends KeptConnections {
   readonly inTurn: Holding;
 }
 
-async function schemaMade(sql: AccountSql): Promise<void> {
-  await sql.batch([{ sql: META_TABLE }]);
-  await sql.batch(schemaStatements(await sql.all(STORED_VERSIONS)));
-}
+export type Migrating = <A>(migration: SqliteMigrationName, step: () => Promise<A>) => Promise<A>;
 
-export function openAccountSqlite(
+const schemaMade = (holding: Holding, migrating: Migrating) =>
+  holding((held) =>
+    migrating(SQLITE_MIGRATION_NAME.SYNCED_TABLES, () =>
+      inOneTransaction(held, async () => {
+        await held.exec(META_TABLE);
+        await ranEach(held, schemaStatements(await held.all(STORED_VERSIONS, [])));
+      }),
+    ),
+  );
+
+export async function openAccountSqlite(
   openDatabaseAsync: OpenDatabaseAsync,
-  protectedOpen: ProtectedOpen,
   file: string,
+  telemetry?: StorageTelemetry,
+  bytesOf?: FileBytes,
 ): Promise<AccountSqlite> {
+  const migrating: Migrating = (migration, step) =>
+    timed(step, (timing) => telemetry?.migrated(SQLITE_STORE.ACCOUNT, migration, timing));
+
   const { name, folder } = placed(file);
 
   const opening = async (): Promise<Connections> => {
@@ -70,39 +94,62 @@ export function openAccountSqlite(
     }
   };
 
-  return protectedOpen(file, async () => {
-    const database = parked(await opening(), opening, ({ writer, reader }) =>
-      connectionsClosed({ writer, reader }),
-    );
+  const database = parked(await opening(), opening, connectionsClosed);
+  const inFront: Holding = (step) => database.use(({ inTurn }) => inTurn(step));
+  const evenAway: Holding = (step) => database.usedAway(({ inTurn }) => inTurn(step));
 
-    const sql = accountSqlOver((step) => database.usedAway(({ inTurn }) => inTurn(step)));
+  const readNow: KeptReadNow = (sql, parameters) =>
+    database.now()?.reader?.getAllSync(sql, bindValues(parameters));
 
-    try {
-      await schemaMade(sql);
-    } catch (cause) {
-      await database.close();
-      throw cause;
-    }
+  const account = await accountStoreOver(
+    asyncPrimitives(database, inFront),
+    { budgetBytes: IOS_COLLECTIONS_BUDGET_BYTES, filesSized: keptFilesSized(bytesOf, file) },
+    inFront,
+    evenAway,
+  );
 
-    return {
-      read: (query, params = []) =>
-        database.use(({ reader }) => primitivesOver(reader).all(query, params)),
-      write: (statements) => sql.batch(statements),
-      writeOver: (held, statements) =>
-        database.usedAway(({ inTurn }) =>
-          inTurn(async (writer) => {
-            const rows: (readonly SqliteRow[])[] = [];
+  const tablesOver = (holding: Holding): SyncedTables => ({
+    read: (sql, params = []) =>
+      database.use(({ reader, inTurn }) =>
+        reader === undefined
+          ? inTurn((writer) => writer.all(sql, params))
+          : primitivesOver(reader).all(sql, params),
+      ),
+    write: (statements) =>
+      holding((writer) => inOneTransaction(writer, () => ranEach(writer, statements))),
+    writeOver: (held, statements) =>
+      holding(async (writer) => {
+        const rows: (readonly SqliteRow[])[] = [];
 
-            for (const { sql: query, params = [] } of held)
-              rows.push(await writer.all(query, params));
-            await accountSqlOver((step) => step(writer)).batch(statements);
+        for (const { sql: query, params = [] } of held) rows.push(await writer.all(query, params));
+        await inOneTransaction(writer, () => ranEach(writer, statements));
 
-            return rows;
-          }),
-        ),
-      park: database.park,
-      resume: database.resume,
-      close: database.close,
-    };
+        return rows;
+      }),
   });
+
+  noteLaunchPhase(LAUNCH_PHASE.LOCAL);
+
+  return {
+    sql: { ...account.sql, readNow },
+    collections: async () => {
+      const store = await account.store();
+      noteLaunchPhase(LAUNCH_PHASE.KEPT);
+
+      return { ...keptCollectionsOver(store), readNow, parking: database };
+    },
+    tables: async (collectionsFile, uncarried) => {
+      await schemaMade(evenAway, migrating);
+      await tablesCarriedOver(account.sql, collectionsFile, migrating, uncarried);
+
+      return keptInTables(tablesOver(inFront), readNow);
+    },
+    synced: async () => {
+      await schemaMade(evenAway, migrating);
+
+      return tablesOver(evenAway);
+    },
+    parking: database,
+    close: account.close,
+  };
 }

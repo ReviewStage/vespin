@@ -1,8 +1,6 @@
-import { and, eq, isNotNull, sql } from "drizzle-orm";
+import { and, eq, isNotNull, isNull, sql } from "drizzle-orm";
 import { Effect } from "effect";
 import { Database } from "../core/query.js";
-import { agentTable } from "../schemas/agent.js";
-import { agentEnvironmentVariable } from "../schemas/agent-environment-variable.js";
 import { customMcpServer } from "../schemas/custom-mcp-server.js";
 import { slackConfigToken } from "../schemas/slack-config-token.js";
 import { slackInstallation, slackMember } from "../schemas/slack-installation.js";
@@ -49,7 +47,8 @@ export function listEveryWorkspaceVariable(): TaskStoreEffect<
         keyVersion: variable.keyVersion,
         sealedDataKey: variable.sealedDataKey,
       })
-      .from(variable),
+      .from(variable)
+      .where(isNull(variable.agentId)),
   );
 }
 
@@ -67,6 +66,7 @@ export function rewrapWorkspaceVariableRow(
         .where(
           and(
             eq(variable.organizationId, row.organizationId),
+            isNull(variable.agentId),
             eq(variable.name, row.name),
             eq(variable.sealedDataKey, row.sealedDataKey),
           ),
@@ -80,19 +80,19 @@ export function rewrapWorkspaceVariableRow(
 export function listEveryAgentVariable(): TaskStoreEffect<
   readonly WrappedRow<AgentVariableOwner>[]
 > {
-  const variable = agentEnvironmentVariable;
+  const variable = workspaceEnvironmentVariable;
 
   return Database.use((db) =>
     db
       .select({
-        organizationId: agentTable.organizationId,
-        agentId: variable.agentId,
+        organizationId: variable.organizationId,
+        agentId: sql<string>`${variable.agentId}`,
         name: variable.name,
         keyVersion: variable.keyVersion,
         sealedDataKey: variable.sealedDataKey,
       })
       .from(variable)
-      .innerJoin(agentTable, eq(agentTable.id, variable.agentId)),
+      .where(isNotNull(variable.agentId)),
   );
 }
 
@@ -100,7 +100,7 @@ export function rewrapAgentVariableRow(
   row: WrappedRow<AgentVariableOwner>,
   wrapped: WrappedDataKey,
 ): TaskStoreEffect<boolean> {
-  const variable = agentEnvironmentVariable;
+  const variable = workspaceEnvironmentVariable;
 
   return Effect.map(
     Database.use((db) =>

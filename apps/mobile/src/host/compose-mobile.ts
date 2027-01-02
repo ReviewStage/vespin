@@ -1,4 +1,4 @@
-import { createORPCClient } from "@orpc/client";
+import { type ClientLink, createORPCClient } from "@orpc/client";
 import { type AccountRenewalWindow, type AuthSession, authSessionConsent } from "@repo/credentials";
 import { SHARE_TOKEN_LIFETIME_MS } from "@repo/credentials/vault-tokens";
 import { GITHUB_INSTALL_LANDING } from "@repo/features";
@@ -8,9 +8,9 @@ import {
   type ProductLaunchedIn,
   type RecordSurfaceEvent,
 } from "@repo/features/analytics";
+import type { WatchAuth } from "@repo/features/auth-watch";
 import { INTEGRATION_LANDING } from "@repo/features/integration-wire";
 import { IOS_OAUTH_CALLBACK_URL } from "@repo/features/ios-sign-in-wire";
-import { LINK_ORIGIN } from "@repo/features/link-home";
 import type { OpenTerminalSocket } from "@repo/features/relay-socket";
 import type { TokenVault } from "@repo/host";
 import {
@@ -36,10 +36,8 @@ import {
 } from "@repo/host/act-port";
 import { AgentNoticeDoors } from "@repo/host/agent-notices";
 import { type AppInboxItems, RUN_PROFILE, type RunProfile } from "@repo/host/app-state";
-import type { AppBridge } from "@repo/host/bridge";
 import {
   AppStateStore,
-  createInProcessBridge,
   createOperatorClient,
   initialAppState,
   linkClientNotices,
@@ -69,6 +67,7 @@ import {
   type KeepIssuedToken,
   OAUTH_ACCOUNT_CLIENT,
   oauthVaultAccountSourceLayerFor,
+  PlatformAuthWatch,
   PlatformEventCapture,
   PlatformMemoryWarnings,
   PlatformRenewalWindow,
@@ -104,6 +103,7 @@ import * as HttpClient from "effect/http/HttpClient";
 import type * as FixtureHost from "./fixture-host.js";
 import { onLandTasksRead } from "./land-tasks-read-link.js";
 import type { FixtureScenario } from "./launch-arguments.js";
+import { SERVICE_ORIGIN } from "./service-origin.js";
 
 const LANDED_CHAT_EVERY = "10 seconds";
 
@@ -121,14 +121,12 @@ const FLIPPED_MARKS_EVERY = "3 seconds";
 
 const FLIPPED_MARKS = 40;
 
-export const SERVICE_ORIGIN = process.env.EXPO_PUBLIC_SERVICE_ORIGIN ?? LINK_ORIGIN;
-
 const APP_SCREENS = Symbol("app screens");
 
 type MobileSender = typeof APP_SCREENS;
 
 export interface MobileHost {
-  readonly bridge: AppBridge;
+  readonly state: AppStateStore;
   readonly count: RecordSurfaceEvent;
   readonly begin: Effect.Effect<void>;
   readonly opened: Effect.Effect<void>;
@@ -142,6 +140,7 @@ export class MobileHostTag extends Context.Service<MobileHostTag, MobileHost>()(
 ) {}
 
 export interface DeviceSeams {
+  readonly appBuild?: string | undefined;
   readonly captureEvent?: (event: ProductEvent) => void;
   readonly launchedIn?: ProductLaunchedIn;
   readonly fileSystem: Layer.Layer<FileSystem.FileSystem>;
@@ -156,6 +155,7 @@ export interface DeviceSeams {
   readonly onMemoryWarning?: (listener: () => void) => () => void;
   readonly tokenVault: TokenVault;
   readonly renewalWindow?: AccountRenewalWindow;
+  readonly watchAuth?: WatchAuth;
   readonly authSession: AuthSession;
   readonly keepShareToken: KeepIssuedToken;
   readonly setBadgeCount: (count: number) => void;
@@ -163,9 +163,14 @@ export interface DeviceSeams {
   readonly keepLine?: (message: string) => void;
 }
 
+type ActLink = ClientLink<Record<never, never>>;
+
+type WatchActs = (link: ActLink) => ActLink;
+
 export interface MobileHostOptions {
   readonly httpClient: Layer.Layer<HttpClient.HttpClient>;
   readonly watchServiceCalls?: WatchServiceCalls | undefined;
+  readonly watchActs?: WatchActs | undefined;
   readonly watchGate?: WatchGate | undefined;
   readonly firstDrawn?: Effect.Effect<void> | undefined;
   readonly fork: (effect: Effect.Effect<void>) => void;
@@ -178,7 +183,6 @@ export interface MobileHostOptions {
 
 interface ComposedMobile extends Omit<MobileHost, "begin" | "opened"> {
   readonly operator: OperatorClient;
-  readonly state: AppStateStore;
 }
 
 class ComposedMobileTag extends Context.Service<ComposedMobileTag, ComposedMobile>()(
@@ -195,6 +199,9 @@ function accountSeams(device: DeviceSeams) {
     device.renewalWindow === undefined
       ? Layer.empty
       : Layer.succeed(PlatformRenewalWindow, device.renewalWindow),
+    device.watchAuth === undefined
+      ? Layer.empty
+      : Layer.succeed(PlatformAuthWatch, device.watchAuth),
     Layer.succeed(SignInConsent, {
       open: authSessionConsent({
         callbackUrl: IOS_OAUTH_CALLBACK_URL,
@@ -224,6 +231,7 @@ function seamLayers(options: MobileHostOptions) {
     Layer.succeed(RunMode, runModeFor({ capture: false, fixture: fixture !== undefined })),
     Layer.succeed(AppIdentity, {
       appVersion,
+      appBuild: device.appBuild,
       packaged: true,
       platform: PRODUCT_PLATFORM.IOS,
       deviceZone: device.deviceZone,
@@ -310,6 +318,7 @@ const servedActPort = (
   shells: Pick<OperatorClient["host"], "terminalList" | "terminalResume">,
   services: Context.Context<never>,
   http: HttpClient.HttpClient,
+  watchActs: WatchActs = (link) => link,
 ) =>
   Effect.acquireRelease(
     Effect.sync(() => {
@@ -326,7 +335,7 @@ const servedActPort = (
         }),
       });
       channel.port2.start();
-      const link = sameProcessLink(channel.port1);
+      const link = watchActs(sameProcessLink(channel.port1));
       channel.port1.start();
 
       return { channel, acts: createORPCClient<ActPortClient>(link) };
@@ -516,22 +525,15 @@ const composedMobile = (options: MobileHostOptions) =>
         );
       };
 
-      const made = yield* createInProcessBridge({
-        state,
-        windowFacts: () => ({ fullScreen: false }),
-        reports: { notifyReady: () => undefined },
-        report,
-      });
-
       const acts = yield* servedActPort(
         portDependencies(operator, notices, device.createId(), device),
         operator.host,
         services,
         yield* HttpClient.HttpClient,
+        options.watchActs,
       );
 
       return {
-        bridge: made.bridge,
         count,
         acts,
         operator,
@@ -578,7 +580,7 @@ export function composeMobile(
         Layer.effect(
           MobileHostTag,
           Effect.map(HostOpeningTag, (opening) => ({
-            bridge: mobile.bridge,
+            state: mobile.state,
             count: mobile.count,
             begin: opening.begin,
             opened: opening.opened,

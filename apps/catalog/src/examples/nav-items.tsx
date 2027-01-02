@@ -161,7 +161,7 @@ function Steps(): React.JSX.Element {
 
   const step = (at: number) => ({
     variant: NAV_ITEM_VARIANT.STEP,
-    icon: <GLYPH.PULL_REQUEST_CHAPTERS />,
+    icon: <GLYPH.PULL_REQUEST_CHANGES />,
     current: shown === at ? NAV_CURRENT.PAGE : undefined,
     onClick: () => setShown(at),
   });

@@ -10,26 +10,12 @@ import type {
   TaskSectionWrite,
 } from "@repo/features/task-section-wire";
 import { applySectionWrite } from "@repo/features/task-section-writes";
-import type { RepositoryPin, RepositoryPinsWritten } from "@repo/features/task-wire";
-import {
-  type TasksPinRepositoryParams,
-  type TasksWriteSectionParams,
-  tasksPinRepositoryParamsSchema,
-  tasksWriteSectionParamsSchema,
-} from "@repo/features/tasks-view";
-import {
-  type EntityPool,
-  type FieldChange,
-  fieldKind,
-  type HeldRows,
-  ROW_GONE,
-  type RowKind,
-  type WriteDeclaration,
-} from "@repo/sync";
-import { Effect, Equal, Order, Schema, type Scope } from "effect";
+import type { TasksWriteSectionParams } from "@repo/features/tasks-view";
+import type { EntityPool, HeldRows, RowKind, WriteDeclaration } from "@repo/sync";
+import { Effect, Equal, Order, type Scope } from "effect";
 import { KEPT_LIST } from "./kept-lists.js";
 import { confirmationOf, type TxWait } from "./live-follow.js";
-import { callKey, TASK_QUEUED_WRITE, untaken, type WriteAnswers } from "./queued-writes.js";
+import { callKey, untaken, type WriteAnswers } from "./write-untaken.js";
 
 interface SectionsRow extends TaskSections {
   readonly ownerId: string;
@@ -46,8 +32,6 @@ const SECTIONS: RowKind<SectionsRow, SectionsChange> = {
     return Equal.equals(drawn, row) ? undefined : drawn;
   },
 };
-
-const REPOSITORY_PIN = fieldKind((pin: RepositoryPin) => pin.repository);
 
 function sectionsAfter(writes: readonly TaskSectionWrite[], at: number): SectionsChange {
   return (sections) =>
@@ -68,12 +52,6 @@ function sectionsInOrder({ sections, entries, agentEntries }: TaskSections): Tas
       (a: AgentSectionEntry, b) => a.addedAt - b.addedAt || Order.String(a.agentId, b.agentId),
     ),
   };
-}
-
-function pinsInOrder(pins: readonly RepositoryPin[]): readonly RepositoryPin[] {
-  return pins.toSorted(
-    (a, b) => b.pinnedAt - a.pinnedAt || Order.String(a.repository, b.repository),
-  );
 }
 
 export interface SidebarDependencies {
@@ -110,23 +88,15 @@ export function sidebarCollections(
       kept: KEPT_LIST.SIDEBAR_SECTIONS,
     });
 
-    const pins: HeldRows<RepositoryPin> = yield* pool.stand(REPOSITORY_PIN, {
-      redraw,
-      confirmation,
-      adopts: () => true,
-      kept: KEPT_LIST.SIDEBAR_PINS,
-    });
-
     const drawn = () => {
       if (!open) return;
       const [held] = sections.rows();
       dependencies.draw({
         taskSections: held === undefined ? NO_SECTIONS : sectionsInOrder(held),
-        repositoryPins: pinsInOrder(pins.rows()),
       });
     };
 
-    if (sections.loaded || pins.loaded || pins.rows().length > 0) drawn();
+    if (sections.loaded) drawn();
 
     const sectionsRows = (answered: TaskSections): readonly SectionsRow[] => {
       const ownerId = dependencies.ownerId();
@@ -138,11 +108,7 @@ export function sidebarCollections(
     };
 
     return {
-      answer: (rows) =>
-        Effect.andThen(
-          Effect.andThen(sections.answer(sectionsRows(rows)), pins.answer(rows.pins)),
-          redraw(),
-        ),
+      answer: (rows) => Effect.andThen(sections.answer(sectionsRows(rows)), redraw()),
       keep: (txid, kept) => {
         const wait = confirmation();
 
@@ -154,8 +120,6 @@ export function sidebarCollections(
   });
 }
 
-type RepositoryPinInput = TasksPinRepositoryParams & { readonly at: number };
-
 type SectionsInput = TasksWriteSectionParams & {
   readonly ownerId: string | undefined;
   readonly at: number;
@@ -164,12 +128,6 @@ type SectionsInput = TasksWriteSectionParams & {
 type SidebarWritten = boolean;
 
 export interface SidebarWrites {
-  readonly pinned: WriteDeclaration<
-    RepositoryPin,
-    FieldChange<RepositoryPin>,
-    RepositoryPinInput,
-    SidebarWritten
-  >;
   readonly sectionsWritten: WriteDeclaration<
     SectionsRow,
     SectionsChange,
@@ -180,11 +138,6 @@ export interface SidebarWrites {
 
 export interface SidebarWriteDependencies {
   readonly gate: () => boolean;
-  readonly pinRepository: (
-    repository: string,
-    pinned: boolean,
-    key: string | undefined,
-  ) => Effect.Effect<TaskCallResult<RepositoryPinsWritten, WriteUntaken>>;
   readonly writeSection: (
     write: TaskSectionWrite,
     key: string | undefined,
@@ -203,31 +156,6 @@ export function sidebarWrites(dependencies: SidebarWriteDependencies): SidebarWr
   const { gate } = dependencies;
 
   return {
-    pinned: {
-      kind: REPOSITORY_PIN,
-      keys: ({ repository }) => [repository],
-      change: ({ repository, pinned, at }) =>
-        pinned ? { made: { repository, pinnedAt: at } } : () => ROW_GONE,
-      send: ({ repository, pinned }, { key }) =>
-        gate()
-          ? Effect.map(dependencies.pinRepository(repository, pinned, key), (pinnedAs) => {
-              if (!pinnedAs.ok) return untaken(pinnedAs.failure, ANSWERS);
-              const answered = pinnedAs.answer;
-              const kept = answered.pins.find((pin) => pin.repository === repository);
-
-              return {
-                answer: true,
-                txid: answered.txid,
-                taken: kept === undefined ? () => ROW_GONE : { made: kept },
-              };
-            })
-          : Effect.succeed(REFUSED),
-      queue: {
-        name: TASK_QUEUED_WRITE.PIN_REPOSITORY,
-        input: Schema.Struct({ ...tasksPinRepositoryParamsSchema.fields, at: Schema.Number }),
-        queued: () => ANSWERS.kept,
-      },
-    },
     sectionsWritten: {
       kind: SECTIONS,
       keys: ({ ownerId }) => (ownerId === undefined ? [] : [ownerId]),
@@ -269,15 +197,6 @@ export function sidebarWrites(dependencies: SidebarWriteDependencies): SidebarWr
               return REFUSED;
             })
           : Effect.succeed(REFUSED),
-      queue: {
-        name: TASK_QUEUED_WRITE.WRITE_SECTION,
-        input: Schema.Struct({
-          ...tasksWriteSectionParamsSchema.fields,
-          ownerId: Schema.UndefinedOr(Schema.String),
-          at: Schema.Number,
-        }),
-        queued: () => ANSWERS.kept,
-      },
     },
   };
 }

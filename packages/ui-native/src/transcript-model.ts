@@ -147,7 +147,6 @@ import type { MessageReactionShown, MessageReactions } from "@repo/features/mess
 import { effortLabel, persistentStatusWords } from "@repo/features/model-effort";
 import { modelLabel, providerOf } from "@repo/features/model-label";
 import { type ModelChoice, type ModelProvider, NO_EFFORT } from "@repo/features/models-wire";
-import { PICTURE_TYPE } from "@repo/features/picture-wire";
 import { cardTitle } from "@repo/features/plain-words";
 import { type PullRequestMarkState, pullRequestMarkState } from "@repo/features/pull-request-model";
 import type { RecordingMark } from "@repo/features/recording-wire";
@@ -254,6 +253,7 @@ import {
   UNKNOWN_ACTION_STATUS,
   type WireValue,
 } from "@repo/wire";
+import { PICTURE_TYPE } from "@repo/wire/task-files";
 import {
   GOAL_EVENT,
   TOOL_PART_STATE,
@@ -284,6 +284,7 @@ export const TRANSCRIPT_ITEM = {
   END: "end",
   CALL_MARK: "call-mark",
   GAP: "gap",
+  INTRO: "intro",
 } as const;
 
 export const TRANSCRIPT_NOTICE = {
@@ -674,7 +675,13 @@ export type TranscriptItem = {
       readonly kind: typeof TRANSCRIPT_ITEM.GAP;
       readonly before: GapCursor;
     }
+  | ({ readonly kind: typeof TRANSCRIPT_ITEM.INTRO } & ChatIntro)
 );
+
+interface ChatIntro {
+  readonly name: string;
+  readonly chief: boolean;
+}
 
 export type GapCursor = string | number;
 
@@ -744,7 +751,7 @@ interface TranscriptReading {
 
 interface ChatReading extends Omit<TranscriptReading, "origin" | "brief" | "worker" | "gaps"> {
   readonly chatGaps?: readonly ChatGap[] | undefined;
-  readonly greeting?: string | undefined;
+  readonly intro?: ChatIntro | undefined;
   readonly heads?: Set<string> | undefined;
   readonly sending?: readonly ManagerChatSending[] | undefined;
   readonly managerName?: string | undefined;
@@ -2282,7 +2289,7 @@ export function withSending(
   ];
 }
 
-const GREETING_PLACE = linePlace("greeting", "greeting");
+const INTRO_PLACE = linePlace("intro", "intro");
 
 function workItems(
   parts: readonly AgentPart[],
@@ -2294,30 +2301,10 @@ function workItems(
   return rowItems(workRows(parts, moving), message, 1, reading, work);
 }
 
-function greetingItems(
-  greeting: string | undefined,
-  managerName: string | undefined,
-  at: number,
-): readonly TranscriptItem[] {
-  if (greeting === undefined) return [];
+function introItems(intro: ChatIntro | undefined): readonly TranscriptItem[] {
+  if (intro === undefined) return NO_ITEMS;
 
-  return [
-    {
-      place: GREETING_PLACE,
-      depth: 0,
-      kind: TRANSCRIPT_ITEM.SAID,
-      words: greeting,
-      sender: undefined,
-      received: true,
-      manager: true,
-      channel: { name: managerName ?? "", manager: true, userId: undefined },
-      by: undefined,
-      at,
-      stamp: undefined,
-      joinsAbove: false,
-      joinsBelow: false,
-    },
-  ];
+  return [{ place: INTRO_PLACE, depth: 0, kind: TRANSCRIPT_ITEM.INTRO, ...intro }];
 }
 
 const UNDER_WRITER: ReadonlySet<TranscriptItem["kind"]> = new Set([
@@ -3123,26 +3110,14 @@ export function managerChatItems(
   const going = sendingTo(reading.sending, undefined);
   const sending = chatSendingItems(going, view.sending.channel, reading);
 
-  const first = view.top[0];
-
-  const greeted =
-    reading.greeting !== undefined &&
-    first !== undefined &&
-    first !== fresh &&
-    !gaps.over.has(first.message.id) &&
-    first.message.slackMirrored !== true &&
-    first.message.authorKind === MANAGER_CHAT_AUTHOR.AGENT;
-
   const runs = new Map<string, ChatRunPlace>([
     ...view.top.map(
       (line) =>
         [
           line.message.id,
-          line === first && greeted
-            ? { ...line.place, opens: false }
-            : line === fresh || gaps.over.has(line.message.id)
-              ? { ...line.place, opens: true }
-              : line.place,
+          line === fresh || gaps.over.has(line.message.id)
+            ? { ...line.place, opens: true }
+            : line.place,
         ] as const,
     ),
     ...sending.map(
@@ -3155,21 +3130,12 @@ export function managerChatItems(
   ]);
 
   const drawn = inRuns(
-    [
-      ...greetingItems(
-        reading.greeting,
-        reading.managerName,
-        first?.message.createdAt ?? reading.now,
-      ),
-      ...items,
-      ...gaps.after,
-      ...sending.map(({ item }) => item),
-    ],
+    [...introItems(reading.intro), ...items, ...gaps.after, ...sending.map(({ item }) => item)],
     reading.now,
     runs,
   );
 
-  const last = going.at(-1)?.clientKey ?? newest?.id ?? GREETING_PLACE.message;
+  const last = going.at(-1)?.clientKey ?? newest?.id ?? INTRO_PLACE.message;
 
   return [...drawn, ...chatWorkingItems(view, last, reading, read)];
 }

@@ -38,10 +38,9 @@ import {
 import { createLiveQueryCollection } from "@tanstack/react-db";
 import { Effect, Schema, type Scope } from "effect";
 import { describe, expect } from "vitest";
-import { openAccountSqlite } from "./account-sqlite.js";
-import { protectedOpen } from "./file-protection.js";
 import { nodeOpenDatabaseAsync } from "./node-sqlite-stand-in.js";
 import { sqliteQueryEngine, sqliteRowStore } from "./sqlite-row-store.js";
+import { syncedAccountOpened } from "./synced-account.js";
 
 type PlanRow = TaskListLiveRows["tasks"][number];
 
@@ -348,19 +347,7 @@ const NO_COLUMNS = () => ({});
 const onDisk = Effect.gen(function* () {
   const root = yield* temporaryDirectoryScoped().pipe(Effect.provide(NodeFileSystem.layer));
 
-  const database = yield* Effect.acquireRelease(
-    Effect.promise(() =>
-      openAccountSqlite(
-        nodeOpenDatabaseAsync,
-        protectedOpen(
-          (paths) => paths.length,
-          (work) => work(),
-        ),
-        `${root}/account.sqlite`,
-      ),
-    ),
-    (account) => Effect.promise(account.close),
-  );
+  const database = yield* syncedAccountOpened(nodeOpenDatabaseAsync, `${root}/account.sqlite`);
 
   const store = sqliteRowStore<WindowRows>({
     database,

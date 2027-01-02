@@ -13,13 +13,6 @@ import {
 } from "@repo/database/models/installed-skill-store";
 import type { TaskStoreFailure } from "@repo/database/models/task-store";
 import { personalWorkspaceOf } from "@repo/database/models/workspace-store";
-import type {
-  InstalledSkillContent,
-  InstalledSkillCreateRequest,
-  InstalledSkillDraftRequest,
-  InstalledSkillImportRequest,
-  InstalledSkillSummary,
-} from "@repo/features/installed-skill-route-wire";
 import {
   INSTALLED_SKILL_SCOPE,
   type InstalledSkillScope,
@@ -27,6 +20,13 @@ import {
 import type { SkillForm } from "@repo/features/skill-form";
 import { parseSkillPaste } from "@repo/features/skill-paste";
 import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
+import type {
+  InstalledSkillContent,
+  InstalledSkillCreateRequest,
+  InstalledSkillDraftRequest,
+  InstalledSkillImportRequest,
+  InstalledSkillSummary,
+} from "@repo/wire/installed-skills";
 import { Data, Effect, Option, Result } from "effect";
 import { SqlClient } from "effect/sql";
 import { workspaceAs } from "../accounts/workspace-access.js";

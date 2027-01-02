@@ -38,9 +38,12 @@ export class DueCheckListener extends Context.Service<
   { readonly heard: (check: DueCheck) => Effect.Effect<void, never, DatabaseServices> }
 >()("DueCheckListener") {}
 
-class ArmedInTransaction extends Context.Service<ArmedInTransaction, DueCheck[]>()(
-  "@repo/database/ArmedInTransaction",
-) {}
+type AfterCommit = Effect.Effect<void, never, DatabaseServices>;
+
+class ArmedInTransaction extends Context.Service<
+  ArmedInTransaction,
+  { readonly checks: DueCheck[]; readonly afterCommit: AfterCommit[] }
+>()("@repo/database/ArmedInTransaction") {}
 
 const outsideBareTransaction = (caller: string) =>
   Effect.gen(function* () {
@@ -49,7 +52,7 @@ const outsideBareTransaction = (caller: string) =>
     if (Option.isSome(yield* Effect.serviceOption(client.transactionService))) {
       return yield* Effect.die(
         new Error(
-          `${caller} failed: due checks can only be armed inside transactionArmingDueChecks, not another open transaction`,
+          `${caller} failed: work can only wait for a commit inside transactionArmingDueChecks, not another open transaction`,
         ),
       );
     }
@@ -71,9 +74,18 @@ export const armDueCheck = (check: DueCheck): Effect.Effect<void, never, Databas
   Effect.gen(function* () {
     const armed = yield* Effect.serviceOption(ArmedInTransaction);
 
-    if (Option.isSome(armed)) return void armed.value.push(check);
+    if (Option.isSome(armed)) return void armed.value.checks.push(check);
     yield* outsideBareTransaction("armDueCheck");
     yield* told([check]);
+  });
+
+export const afterCommit = (work: AfterCommit): AfterCommit =>
+  Effect.gen(function* () {
+    const armed = yield* Effect.serviceOption(ArmedInTransaction);
+
+    if (Option.isSome(armed)) return void armed.value.afterCommit.push(work);
+    yield* outsideBareTransaction("afterCommit");
+    yield* work;
   });
 
 export const transactionArmingDueChecks = <A, E, R>(
@@ -82,7 +94,7 @@ export const transactionArmingDueChecks = <A, E, R>(
   Effect.gen(function* () {
     if (Option.isSome(yield* Effect.serviceOption(ArmedInTransaction))) return yield* write;
     const client = yield* outsideBareTransaction("transactionArmingDueChecks");
-    const armed: DueCheck[] = [];
+    const armed: ArmedInTransaction["Service"] = { checks: [], afterCommit: [] };
 
     const written = yield* client.withTransaction(
       Effect.provideService(write, ArmedInTransaction, armed),
@@ -90,10 +102,11 @@ export const transactionArmingDueChecks = <A, E, R>(
 
     yield* told(
       Arr.dedupeWith(
-        armed,
+        armed.checks,
         (one, other) => one.kind === other.kind && one.id === other.id && one.dueAt === other.dueAt,
       ),
     );
+    yield* Effect.all(armed.afterCommit, { discard: true });
 
     return written;
   });

@@ -12,7 +12,6 @@ import { DateTime, Effect, Option, Record } from "effect";
 import { upsertBrowserTab } from "../models/agent-browser-tabs.js";
 import { claimDeviceAgentRequest } from "../models/device-agent-store.js";
 import { registerDevice } from "../models/device-store.js";
-import { claimChapterGeneration } from "../models/pull-request-chapters-store.js";
 import { writePage } from "../models/task-pages.js";
 import { itemVisibleTo, taskReachableBy, workspaceReachableBy } from "../models/workspace-store.js";
 import { addWorkspaceTokenRepositories } from "../models/workspace-token-repository-store.js";
@@ -28,7 +27,6 @@ import { inboxItem } from "../schemas/inbox.js";
 import { inboxMessage } from "../schemas/inbox-message.js";
 import { laterItem } from "../schemas/later-item.js";
 import { memory } from "../schemas/memory.js";
-import { pullRequestChapters } from "../schemas/pull-request-chapters.js";
 import { conversations, turns } from "../schemas/storage.js";
 import { task } from "../schemas/task.js";
 import { taskPageVersion } from "../schemas/task-page.js";
@@ -715,14 +713,6 @@ it.layer(getTestDB())("a database handle scoped to its viewer", (it) => {
           ["acme/side"],
           now,
         );
-        yield* claimChapterGeneration(yield* memberDb(userId), {
-          organizationId: workspace,
-          repository: "acme/side",
-          pullRequestNumber: 7,
-          baseSha: "base",
-          headSha: "head",
-          now,
-        });
       }
 
       const seenBy = (viewer: Viewer) =>
@@ -730,10 +720,6 @@ it.layer(getTestDB())("a database handle scoped to its viewer", (it) => {
           const db = scopedDb(all).for(viewer);
 
           return {
-            chapters: yield* db.selectPullRequestChapters(
-              { id: pullRequestChapters.organizationId },
-              inArray(pullRequestChapters.organizationId, workspaces),
-            ),
             onTokens: yield* db.selectTokenRepositories(
               { id: workspaceTokenRepository.organizationId },
               inArray(workspaceTokenRepository.organizationId, workspaces),
@@ -751,10 +737,9 @@ it.layer(getTestDB())("a database handle scoped to its viewer", (it) => {
       });
 
       expect(yield* seenBy(member)).toEqual({
-        chapters: [{ id: own.workspace }],
         onTokens: [{ id: own.workspace }],
       });
-      expect(yield* seenBy(agent)).toEqual({ chapters: [], onTokens: [] });
+      expect(yield* seenBy(agent)).toEqual({ onTokens: [] });
 
       const db = scopedDb(all).for(member);
       const everywhere = inArray(workspaceTokenRepository.organizationId, workspaces);

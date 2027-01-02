@@ -8,6 +8,7 @@ import { AGENT_PERMISSION_MODE } from "@repo/features/agent-approval-wire";
 import { LINK_OPEN } from "@repo/features/link-open";
 import { MACHINE_COMMAND_MODE } from "@repo/features/machine-command-wire";
 import type { ModelsAnswer } from "@repo/features/models-wire";
+import { USAGE_DISPLAY_MODE } from "@repo/features/usage-display";
 import { LIVE_VOICE } from "@repo/features/voices";
 import { temporaryDirectoryScoped } from "@repo/runtime/testing";
 import {
@@ -218,6 +219,10 @@ const SAMPLE_VALUE = {
   githubWakesOff: '["comment"]',
   newAgentServersOff: '["posthog"]',
   workspaceOrder: '["workspace-b","workspace-a"]',
+  usageInSidebar: false,
+  usageDisplayMode: USAGE_DISPLAY_MODE.REMAINING,
+  pinnedUsageWindows: "[]",
+  usageProviderOrder: '["openai","anthropic"]',
   inbox: false,
   lineNumbers: false,
   wordWrap: false,

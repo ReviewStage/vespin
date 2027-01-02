@@ -47,8 +47,6 @@ interface PreviewForkScrubbed {
   readonly outcome: typeof PREVIEW_FORK_SCRUB_OUTCOME.SCRUBBED;
   readonly neonBranch: string;
   readonly turns: number;
-  readonly runnerLeases: number;
-  readonly sessionClaims: number;
   readonly queuedMessages: number;
   readonly pausedQueues: number;
   readonly wakeups: number;
@@ -75,22 +73,6 @@ const connectedNeonBranch = Effect.gen(function* () {
   return rows[0]?.branch?.trim() || undefined;
 });
 
-export const confirmProductionBranch = /* @__PURE__ */ Effect.fn("web/confirmProductionBranch")(
-  function* (
-    environment: Environment,
-  ): Effect.fn.Return<void, ProductionBranchMoved | SqlError, SqlClient.SqlClient> {
-    if (environment[PREVIEW_FORK_ENVIRONMENT.DEPLOYMENT] !== PRODUCTION_DEPLOYMENT) return;
-
-    const branch = yield* connectedNeonBranch;
-
-    if (branch === PRODUCTION_NEON_BRANCH) return;
-
-    return yield* new ProductionBranchMoved({
-      message: `production is on Neon branch ${branch ?? "unknown"}, not ${PRODUCTION_NEON_BRANCH}: update PRODUCTION_NEON_BRANCH, which keeps the Preview fork scrub off production`,
-    });
-  },
-);
-
 function refused(reason: PreviewForkScrubRefusal, message: string) {
   return Result.fail(new PreviewForkScrubRefused({ reason, message }));
 }
@@ -111,26 +93,54 @@ export function previewForkBranch(
   if (environment[PREVIEW_FORK_ENVIRONMENT.GIT_REF]?.trim() === PRODUCTION_GIT_REF) {
     return refused(
       PREVIEW_FORK_SCRUB_REFUSAL.PRODUCTION_BRANCH,
-      `the Preview fork scrub never runs on a deployment of ${PRODUCTION_GIT_REF}`,
+      `a Preview deployment of ${PRODUCTION_GIT_REF} never migrates or scrubs its database`,
     );
   }
 
   if (!neonBranch) {
     return refused(
       PREVIEW_FORK_SCRUB_REFUSAL.NO_NEON_BRANCH,
-      `the database reports no ${NEON_BRANCH_SETTING}, so the Preview fork scrub cannot tell it is a fork`,
+      `the database reports no ${NEON_BRANCH_SETTING}, so a Preview cannot tell it is a fork to migrate and scrub`,
     );
   }
 
   if (neonBranch === PRODUCTION_NEON_BRANCH) {
     return refused(
       PREVIEW_FORK_SCRUB_REFUSAL.PRODUCTION_DATABASE,
-      "the Preview fork scrub never runs on the production database",
+      "a Preview never migrates or scrubs the production database",
     );
   }
 
   return Result.succeed(neonBranch);
 }
+
+export const confirmDeploymentBranch = /* @__PURE__ */ Effect.fn("web/confirmDeploymentBranch")(
+  function* (
+    environment: Environment,
+  ): Effect.fn.Return<
+    void,
+    ProductionBranchMoved | PreviewForkScrubRefused | SqlError,
+    SqlClient.SqlClient
+  > {
+    const deployment = environment[PREVIEW_FORK_ENVIRONMENT.DEPLOYMENT];
+
+    if (deployment !== PRODUCTION_DEPLOYMENT && deployment !== PREVIEW_DEPLOYMENT) return;
+
+    const branch = yield* connectedNeonBranch;
+
+    if (deployment === PREVIEW_DEPLOYMENT) {
+      yield* Effect.fromResult(previewForkBranch(environment, branch));
+
+      return;
+    }
+
+    if (branch === PRODUCTION_NEON_BRANCH) return;
+
+    return yield* new ProductionBranchMoved({
+      message: `production is on Neon branch ${branch ?? "unknown"}, not ${PRODUCTION_NEON_BRANCH}: update PRODUCTION_NEON_BRANCH, which keeps Preview migrations and the fork scrub off production`,
+    });
+  },
+);
 
 const databaseComment = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
@@ -199,20 +209,6 @@ const scrub = (environment: Environment) =>
       `,
     );
 
-    const runnerLeases = counted(
-      yield* sql<CountRow>`
-        with gone as (delete from agent_runner_lease returning 1)
-        select count(*) as count from gone
-      `,
-    );
-
-    const sessionClaims = counted(
-      yield* sql<CountRow>`
-        with gone as (delete from session_claim returning 1)
-        select count(*) as count from gone
-      `,
-    );
-
     const queuedMessages = counted(
       yield* sql<CountRow>`
         with gone as (delete from queued_message returning 1)
@@ -223,8 +219,8 @@ const scrub = (environment: Environment) =>
     const pausedQueues = counted(
       yield* sql<CountRow>`
         with resumed as (
-          update agent_queue set paused_because = null, paused_refusal = null
-          where paused_because is not null or paused_refusal is not null
+          update agent set queue_paused_because = null, queue_paused_refusal = null
+          where queue_paused_because is not null or queue_paused_refusal is not null
           returning 1
         )
         select count(*) as count from resumed
@@ -233,8 +229,12 @@ const scrub = (environment: Environment) =>
 
     const wakeups = counted(
       yield* sql<CountRow>`
-        with gone as (delete from agent_wakeup returning 1)
-        select count(*) as count from gone
+        with canceled as (
+          update agent set wakeup_due_at = null, wakeup_state = null
+          where wakeup_due_at is not null
+          returning 1
+        )
+        select count(*) as count from canceled
       `,
     );
 
@@ -263,12 +263,12 @@ const scrub = (environment: Environment) =>
       `,
     );
 
+    yield* sql`truncate claude_session_segment, claude_session_blob, attachment_blob_tombstone`;
+
     return {
       outcome: PREVIEW_FORK_SCRUB_OUTCOME.SCRUBBED,
       neonBranch,
       turns,
-      runnerLeases,
-      sessionClaims,
       queuedMessages,
       pausedQueues,
       wakeups,

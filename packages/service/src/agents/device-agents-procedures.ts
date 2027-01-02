@@ -61,6 +61,7 @@ import {
   type UserIdResolver,
 } from "../http/http-effect.js";
 import { createRateBrake } from "../http/rate-brake.js";
+import { RATE_LIMIT_SCOPE } from "../observability/rejections.js";
 import {
   bearerOnlyMiddleware,
   deviceMiddleware,
@@ -99,6 +100,7 @@ const ADDRESS_HEADER = {
 const UNNAMED_ADDRESS = "unnamed";
 
 const PAIRING_START_BRAKE = {
+  scope: RATE_LIMIT_SCOPE.DEVICE_PAIRING,
   windowMs: 10 * 60 * 1_000,
   maxRequestsPerWindow: 10,
   maxTrackedUsers: 10_000,
@@ -237,7 +239,7 @@ const hostWrite = <A, E, R, S = never>(
 function newerReleaseFor(request: Request): DeviceAgentRelease | undefined {
   const version = presentedHostVersion(request);
 
-  if (HOST_RELEASE === undefined || version === undefined) return undefined;
+  if (version === undefined) return undefined;
 
   if (hostVersionMeets(version, HOST_RELEASE.VERSION)) return undefined;
 

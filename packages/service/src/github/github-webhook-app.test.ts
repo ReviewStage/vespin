@@ -34,7 +34,6 @@ import {
 } from "@repo/database/models/workspace-token-repository-store";
 import { storeWriter } from "@repo/database/models/writer";
 import { agentTable } from "@repo/database/schemas/agent";
-import { agentBootTable } from "@repo/database/schemas/agent-boot";
 import { account, user } from "@repo/database/schemas/auth";
 import { githubPullRequestMove } from "@repo/database/schemas/github-pull-request-move";
 import { githubRepository } from "@repo/database/schemas/github-repository";
@@ -47,6 +46,7 @@ import {
   openManagerAgent,
   openRunningTurn,
   openWorkspace,
+  setAgentBoot,
   startTask,
   updateTask,
 } from "@repo/database/testing";
@@ -71,7 +71,7 @@ import { TASK_LIST_READ } from "@repo/features/task-list-live";
 import { memorySandbox } from "@repo/sandbox/testing";
 import { GITHUB_LINE_EVENT, MESSAGE_CHANNEL, type WireBoundaryInput } from "@repo/wire";
 import { and, eq } from "drizzle-orm";
-import { Clock, Effect, Exit, Layer, Option, Redacted, Schema } from "effect";
+import { Clock, DateTime, Effect, Exit, Layer, Option, Redacted, Schema } from "effect";
 import { HttpRouter } from "effect/http";
 import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
@@ -96,6 +96,8 @@ import {
 } from "../testing/github-app-fake.js";
 import { noHostedEnvironment } from "../testing/hosted-environment.js";
 import { recordingHarness } from "../testing/native-harness-fake.js";
+import { countedWebhooks, timedWebhooks } from "../testing/sent-metrics.js";
+import { recordingSentry } from "../testing/sentry-transport.js";
 import {
   agentWakeOf,
   checksCompletedWakeOf,
@@ -526,13 +528,25 @@ it.layer(SUITE)("the GitHub App's webhook", (it) => {
 
       const deliveryId = randomUUID();
 
-      const send = () =>
-        answer(github, SECRET, delivery("issues", opened, { secret: SECRET }, deliveryId));
+      const send = (secret = SECRET) =>
+        answer(github, SECRET, delivery("issues", opened, { secret }, deliveryId));
+
+      const sentry = recordingSentry();
+
+      const answers = yield* Effect.all([send(), send(), send("not-the-secret")]).pipe(
+        Effect.provide(sentry.layer),
+      );
 
       assert.deepEqual(
-        [(yield* send()).status, (yield* send()).status],
-        [HOSTED_HTTP_STATUS.OK, HOSTED_HTTP_STATUS.OK],
+        answers.map(({ status }) => status),
+        [HOSTED_HTTP_STATUS.OK, HOSTED_HTTP_STATUS.OK, HOSTED_HTTP_STATUS.UNAUTHORIZED],
       );
+      assert.deepEqual(countedWebhooks(sentry), [
+        ["github", "ok"],
+        ["github", "ok"],
+        ["github", "invalid_signature"],
+      ]);
+      assert.deepEqual(timedWebhooks(sentry), Array(3).fill("github"));
       assert.equal((yield* listAutomationRuns(yield* memberDb(owner), automation.id)).length, 1);
     }),
   );
@@ -975,12 +989,12 @@ it.layer(SUITE)("the GitHub App's webhook", (it) => {
         assert.equal(yield* reviewed(5_001), 1);
         assert.equal((yield* agentQueueNow(agent.id)).messages.length, 1);
 
-        yield* Database.use((db) =>
-          db
-            .update(agentBootTable)
-            .set({ phase: BOOT_PHASE.HANDING_OFF })
-            .where(eq(agentBootTable.agentId, agent.id)),
-        );
+        const handingOffAt = yield* DateTime.nowAsDate;
+        yield* setAgentBoot(agent.id, {
+          phase: BOOT_PHASE.HANDING_OFF,
+          phaseAt: handingOffAt,
+          deadlineAt: new Date(handingOffAt.getTime() + 60_000),
+        });
         yield* openRunningTurn(agent, []);
 
         assert.equal(yield* reviewed(5_002), 0);
@@ -2011,7 +2025,6 @@ it.layer(SUITE)("the GitHub App's webhook", (it) => {
           organizationId: agent.organizationId,
           repository: RELAY_FULL_NAME.toLowerCase(),
           number: prNumber,
-          managerAgentId: manager.id,
           at: new Date(now),
         };
 

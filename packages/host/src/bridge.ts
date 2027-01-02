@@ -1,15 +1,11 @@
 import type { UnparsedWireValue } from "@repo/wire";
 import { wireResult as result, type WireGuard } from "@repo/wire/wire-guard";
 import { Array as Arr, Predicate, Schema } from "effect";
-import {
-  type AppStateRead,
-  isAppStateSnapshot,
-  type TaskListRowsWanted,
-  taskListRowsWantedSchema,
-} from "./app-state.js";
+import { type AppStateRead, isAppStateSnapshot } from "./app-state.js";
 import {
   BRIDGE_CHANNEL,
   type BridgeMethod,
+  type InvokeChannel,
   type PRELOAD_OWN_METHODS,
   type WindowLineMethod,
 } from "./bridge-channels.js";
@@ -68,9 +64,7 @@ const droppedFileArgs = args<[file: string]>(
   (values) => values.length === 1 && Predicate.isString(values[0]) && values[0] !== "",
 );
 
-const isRowsWanted = Schema.is(taskListRowsWantedSchema);
-
-const isAsk = Schema.is(Schema.Int.check(Schema.isGreaterThan(0)));
+const isDuration = Schema.is(Schema.Finite.check(Schema.isGreaterThanOrEqualTo(0)));
 
 const readsAppState = result<AppStateRead>(isAppStateSnapshot);
 
@@ -81,16 +75,6 @@ export const BRIDGE = {
     result: readsAppState,
   }),
   notifyReady: entry({ ...BRIDGE_CHANNEL.notifyReady, args: noArgs }),
-  pageTaskList: entry({
-    ...BRIDGE_CHANNEL.pageTaskList,
-    args: args<[ask: number]>((v) => v.length === 1 && isAsk(v[0])),
-  }),
-  wantTaskListRows: entry({
-    ...BRIDGE_CHANNEL.wantTaskListRows,
-    args: args<[ask: number, wanted: TaskListRowsWanted]>(
-      (v) => v.length === 2 && isAsk(v[0]) && isRowsWanted(v[1]),
-    ),
-  }),
   reportOnline: entry({
     ...BRIDGE_CHANNEL.reportOnline,
     args: args<[online: boolean]>((v) => v.length === 1 && Predicate.isBoolean(v[0])),
@@ -103,6 +87,16 @@ export const BRIDGE = {
     ...BRIDGE_CHANNEL.readDroppedFile,
     args: droppedFileArgs,
     result: result<Uint8Array | undefined>(isDroppedFileBytes),
+  }),
+  reportInvoke: entry({
+    ...BRIDGE_CHANNEL.reportInvoke,
+    args: args<[channel: InvokeChannel, roundTripMs: number, workMs: number]>(
+      (v) =>
+        v.length === 3 &&
+        v[0] === BRIDGE_CHANNEL.readDroppedFile.channel &&
+        isDuration(v[1]) &&
+        isDuration(v[2]),
+    ),
   }),
 } as const;
 

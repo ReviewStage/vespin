@@ -5,6 +5,7 @@ import { isUuid } from "@repo/wire";
 import { Effect, Option, Schema } from "effect";
 import { HOSTED_REFUSAL, hostedStoreOrUnavailable } from "../../http/http-effect.js";
 import { inboxThreadOlderPage, inboxThreadStatements } from "../../inbox/inbox-store.js";
+import { inboxMarkTopics } from "../../sync/reader-topics.js";
 import { bindLiveRead } from "../live-read-binding.js";
 import { LIVE_SCOPE } from "../live-scope.js";
 import { INBOX_THREAD_TABLES } from "./scope-inbox.js";
@@ -24,7 +25,7 @@ function keysOf(pageKeys: string): readonly string[] | undefined {
 export const inboxThreadRead = bindLiveRead(INBOX_THREAD_READ, {
   scope: { of: LIVE_SCOPE.ITEMS, within: { of: LIVE_SCOPE.ITEM, id: "id" } },
   reads: INBOX_THREAD_TABLES,
-  topics: ({ userId }) => [[TOPIC.ACCOUNT, userId]],
+  topics: ({ userId }) => [[TOPIC.ACCOUNT, userId], ...inboxMarkTopics(userId)],
   statements: ({ userId, id, pageKeys }, reached) =>
     inboxThreadStatements({ userId }, id, keysOf(pageKeys), reached),
   serve: ({ userId, id, before }) =>

@@ -14,7 +14,7 @@ import {
   sandboxNameOf,
 } from "./vocabulary.js";
 
-export interface SandboxRecord {
+interface SandboxRecord {
   readonly provider: string;
   readonly namespace: string;
   readonly kind: SandboxRecordKind;

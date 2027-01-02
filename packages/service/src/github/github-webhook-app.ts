@@ -16,10 +16,10 @@ import {
   type RepositorySighting,
 } from "@repo/database/models/github-repositories";
 import { checkGrantedAppRepositories } from "@repo/database/models/workspace-repositories";
-import { FUNCTION_BODY_LIMIT_BYTES } from "@repo/features/request-body-limit";
 import { causeKind } from "@repo/runtime/effect";
 import type { SandboxRegistry } from "@repo/sandbox";
 import { type UnparsedWireValue, WireValueSchema } from "@repo/wire";
+import { FUNCTION_BODY_LIMIT_BYTES } from "@repo/wire/media";
 import { send } from "@vercel/queue";
 import {
   Cache,
@@ -57,7 +57,8 @@ import {
   hostedStoreOrUnavailable,
 } from "../http/http-effect.js";
 import { type WebhookCredential, webhookIngress } from "../intake/webhook-ingress.js";
-import { QUEUE_ACKNOWLEDGED, queueConsumer } from "../queues/queue-consumer.js";
+import { WEBHOOK_PROVIDER } from "../intake/webhook-metrics.js";
+import { QUEUE_ACKNOWLEDGED, QUEUE_UNDECODABLE, queueConsumer } from "../queues/queue-consumer.js";
 import { ANY_METHOD, type WebRoutes } from "../route.js";
 import {
   type HmacSignature,
@@ -87,7 +88,7 @@ const DELIVERY_HEADER = {
 } as const;
 
 const GITHUB_SIGNATURE: HmacSignature = {
-  source: "github",
+  source: WEBHOOK_PROVIDER.GITHUB,
   header: DELIVERY_HEADER.SIGNATURE,
   encoding: "hex",
   prefix: "sha256=",
@@ -544,7 +545,7 @@ export function githubDeliveryReadsHandler(
         if (Option.isNone(decoded)) {
           yield* Effect.logError("a github-delivery-reads message did not decode; it is dropped");
 
-          return QUEUE_ACKNOWLEDGED;
+          return QUEUE_UNDECODABLE;
         }
 
         yield* deliveryReads(decoded.value).pipe(

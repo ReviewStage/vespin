@@ -18,8 +18,8 @@ import {
 } from "@repo/database/testing";
 import { descriptionAttachmentOf } from "@repo/features/description-attachment-link";
 import { descriptionSections } from "@repo/features/description-sections";
-import { PICTURE_TYPE } from "@repo/features/picture-wire";
 import { unparsedWire } from "@repo/wire";
+import { PICTURE_TYPE } from "@repo/wire/task-files";
 import { m4aBytes, mp4Padded } from "@repo/wire/testing";
 import { Effect, Layer, Option } from "effect";
 import { Base64 } from "effect/encoding";

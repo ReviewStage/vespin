@@ -3,10 +3,10 @@ import { expect, it } from "@effect/vitest";
 import type { LiveStatement } from "@repo/database/core/live-statement";
 import { Database, queryBuilder } from "@repo/database/core/query";
 import { selfScope } from "@repo/database/core/scope";
-import { memberQueries } from "@repo/database/core/scoped-db";
+import { memberDb, memberQueries } from "@repo/database/core/scoped-db";
 import { attachmentReadableBy } from "@repo/database/models/attachment-reach";
 import { writePage } from "@repo/database/models/task-pages";
-import { taskReachableBy } from "@repo/database/models/workspace-store";
+import { readViewerReach, taskReachableBy } from "@repo/database/models/workspace-store";
 import { attachment } from "@repo/database/schemas/attachment";
 import { laterItem } from "@repo/database/schemas/later-item";
 import { task } from "@repo/database/schemas/task";
@@ -17,6 +17,7 @@ import {
   managerMemberSync,
   memberSync,
   taskSync,
+  userSync,
 } from "@repo/database/sync/tables";
 import {
   getTestDB,
@@ -187,7 +188,7 @@ it("a workspace read is admitted by membership alone and never lost by a moved r
 });
 
 it.each([
-  [viewChoicesRead, [memberSync]],
+  [viewChoicesRead, [memberSync, userSync]],
   [sidebarRead, TASK_ADMISSION_TABLES],
 ] as const)(
   "$0.name asks no admission and is answered whole as its own rows' gates move",
@@ -311,6 +312,13 @@ it.layer(getTestDB())("a live read's scope", (it) => {
         const reachedBy = (userId: string) =>
           scope.reached(Viewer.cases.Member.make({ userId }), id);
 
+        const foldedFor = (userId: string) =>
+          Effect.map(Effect.flatMap(memberDb(userId), readViewerReach), (reach) =>
+            scope.reached(Viewer.cases.Member.make({ userId }), id, reach),
+          );
+
+        expect(yield* rowsLost(lostStatement(id, yield* foldedFor(owner)))).toBe(0);
+        expect(yield* rowsLost(lostStatement(id, yield* foldedFor(stranger)))).toBe(1);
         expect(Exit.isSuccess(yield* Effect.exit(admitted(reachedBy(owner))))).toBe(true);
         expect(yield* rowsLost(lostStatement(id, reachedBy(owner)))).toBe(0);
         expect(Exit.isSuccess(yield* Effect.exit(admitted(reachedBy(stranger))))).toBe(false);

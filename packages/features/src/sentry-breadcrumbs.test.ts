@@ -4,8 +4,10 @@ import { Predicate } from "effect";
 import { expect, test } from "vitest";
 import {
   eventWithoutAccessTokens,
+  requestWithoutSecrets,
   SPANS_NAMING_ACCESS_TOKENS,
   spanWithoutAccessTokens,
+  transactionWithoutAccessTokens,
   withoutAccessTokens,
   withoutForeignMinidump,
 } from "./sentry-breadcrumbs.js";
@@ -60,6 +62,112 @@ test("a breadcrumb carrying no token is kept as it was", () => {
   };
 
   assert.equal(withoutAccessTokens(breadcrumb), breadcrumb);
+});
+
+const REQUEST_SECRETS = {
+  bearer: "fixture-bearer",
+  cookie: "fixture-cookie",
+  ticket: "fixture-ticket",
+  code: "fixture-code",
+  signature: "fixture-signature",
+  credential: "fixture-credential",
+  fragment: "fixture-fragment",
+  password: "fixture-password",
+  words: "fixture-words",
+  body: "fixture-body",
+} as const;
+
+const REQUEST_QUERY = `token=${TOKEN}&ticket=${REQUEST_SECRETS.ticket}&code=${REQUEST_SECRETS.code}&q=${REQUEST_SECRETS.words}&X-Amz-Signature=${REQUEST_SECRETS.signature}&X-Amz-Credential=${REQUEST_SECRETS.credential}`;
+
+test.each([
+  { category: "fetch", type: "http" },
+  { category: "xhr", type: "http" },
+  { category: "http", type: "http" },
+  { category: "fetch" },
+  { category: "other", type: "http" },
+])(
+  "a request's breadcrumb ($category, $type) keeps its method, status, and bare address alone",
+  (kind) => {
+    const headers = {
+      Authorization: `Bearer ${REQUEST_SECRETS.bearer}`,
+      Cookie: REQUEST_SECRETS.cookie,
+      "Set-Cookie": REQUEST_SECRETS.cookie,
+    };
+
+    const sent = requestWithoutSecrets({
+      ...kind,
+      timestamp: 1,
+      level: "error" as const,
+      message: `GET failed with Bearer ${REQUEST_SECRETS.bearer}`,
+      data: {
+        method: "GET",
+        status_code: 401,
+        url: `https://fixture-user:${REQUEST_SECRETS.password}@app.example.test/api/live/tasks?${REQUEST_QUERY}#${REQUEST_SECRETS.fragment}`,
+        "http.query": REQUEST_QUERY,
+        "http.fragment": REQUEST_SECRETS.fragment,
+        headers,
+        request_headers: headers,
+        request: { headers, body: REQUEST_SECRETS.body },
+        response: { headers, body: REQUEST_SECRETS.body },
+        body: REQUEST_SECRETS.body,
+      },
+    });
+
+    assert.deepEqual(sent, {
+      ...kind,
+      timestamp: 1,
+      level: "error",
+      message: undefined,
+      data: { method: "GET", status_code: 401, url: "https://app.example.test/api/live/tasks" },
+    });
+    const text = JSON.stringify(sent);
+
+    for (const secret of [TOKEN, ...Object.values(REQUEST_SECRETS)]) {
+      assert.equal(text.includes(secret), false, secret);
+    }
+  },
+);
+
+test.each([
+  ["a JWT", `/join/${TOKEN}`, "/join/[redacted]"],
+  ["a long opaque key", `/files/${"0f".repeat(20)}/raw`, "/files/[redacted]/raw"],
+  ["an encoded bearer", "/echo/Bearer%20fixture-bearer", "/echo/[redacted]"],
+  ["an encoded query", "/echo/a%3Fticket%3Dfixture", "/echo/[redacted]"],
+  ["a file's name in words", "/files/Fixture roadmap.pdf", "/files/[redacted]"],
+  [
+    "only an id",
+    "/api/agents/060c3e22-bf68-4039-9475-8bed8a0d03f4/warm",
+    "/api/agents/060c3e22-bf68-4039-9475-8bed8a0d03f4/warm",
+  ],
+])("a request whose path holds %s is sent as it may be read", (_what, path, sent) => {
+  const breadcrumb = { category: "fetch", data: { url: `https://app.example.test${path}` } };
+
+  assert.deepEqual(requestWithoutSecrets(breadcrumb), {
+    category: "fetch",
+    message: undefined,
+    data: { url: `https://app.example.test${sent}` },
+  });
+});
+
+test.each([
+  "data:text/plain,fixture-body",
+  "blob:https://app.example.test/fixture",
+  "file:///fixture/Documents/draft.txt",
+  "wss://app.example.test/live?ticket=fixture-ticket",
+  "/api/live/tasks?ticket=fixture-ticket",
+  undefined,
+])("a request to %s, no http address, is dropped", (url) => {
+  assert.equal(requestWithoutSecrets({ category: "fetch", type: "http", data: { url } }), null);
+});
+
+test("a breadcrumb of no request is kept as it was", () => {
+  const breadcrumb: Sentry.Breadcrumb = {
+    category: "app.lifecycle",
+    type: "navigation",
+    data: { state: "active" },
+  };
+
+  assert.equal(requestWithoutSecrets(breadcrumb), breadcrumb);
 });
 
 const PRESSED_ELEMENT = `ul.rows > button.w-[10px][type="button"][aria-label="Fix ["draft"] > Quarterly
@@ -467,4 +575,37 @@ test("minidumps from Electron processes and renderer-gone events are kept", asyn
   );
 
   expect(envelopes).toHaveLength(3);
+});
+
+test("a traced request in a transaction keeps its address without the words of its query", () => {
+  const address = "https://app.example.test/api/live/task-search";
+  const query = `q=fixture-words&access_token=${TOKEN}`;
+
+  const sent = transactionWithoutAccessTokens({
+    contexts: { trace: { trace_id: "trace", data: { "url.full": `${address}?${query}` } } },
+    spans: [
+      {
+        span_id: "span",
+        description: `GET ${address}?q=fixture-words`,
+        data: { url: `${address}?${query}`, "http.query": `?${query}`, "http.method": "GET" },
+      },
+    ],
+  });
+
+  const scrubbed = `${address}?q=[redacted]&access_token=[redacted]`;
+
+  assert.deepEqual(sent, {
+    contexts: { trace: { trace_id: "trace", data: { "url.full": scrubbed } } },
+    spans: [
+      {
+        span_id: "span",
+        description: `GET ${address}?q=[redacted]`,
+        data: {
+          url: scrubbed,
+          "http.query": "?q=[redacted]&access_token=[redacted]",
+          "http.method": "GET",
+        },
+      },
+    ],
+  });
 });

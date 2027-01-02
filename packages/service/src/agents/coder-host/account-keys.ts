@@ -24,7 +24,7 @@ function openedRow(
   return Result.isFailure(opened) ? undefined : opened.success;
 }
 
-export function ownKeysOf(
+function ownKeysOf(
   userId: string,
   workspaceId: string,
   preferred: ModelApiProvider,

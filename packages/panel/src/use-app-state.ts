@@ -4,16 +4,18 @@ import {
   type AppStateBeside,
   type AppStateBridgeReads,
   followAppStateOver,
+  selectAccountId,
   shareAppState,
+  taskListPending,
 } from "@repo/host/app-state-reads";
 import { type AppStateSource, appStateSlices } from "@repo/host/app-state-slices";
 import type { AppStateReads } from "@repo/host/react";
 import {
   CODE_UNIT_INDEX,
-  type TaskListAsks,
   type TaskListCollections,
   taskListFollowing,
 } from "@repo/host/task-list-following";
+import { DELIVERY_PHASE, deliveryTimed } from "@repo/sync";
 import {
   type QueryClient,
   QueryObserver,
@@ -25,6 +27,8 @@ import { useLayoutEffect, useRef } from "react";
 import { appBridge } from "./app-bridge.js";
 import { QUERY_ROOT } from "./query-keys.js";
 import { rendererPromise } from "./renderer-runtime.js";
+import { switches } from "./switch-watch.js";
+import { syncTelemetry } from "./sync-telemetry.js";
 import { onFixtureMoved } from "./tasks/fixture-moves.js";
 import {
   handFixtureClient,
@@ -51,7 +55,6 @@ export {
   selectManagerChatAsks,
   selectMessageSlice,
   selectMirrors,
-  selectNetwork,
   selectNotifications,
   selectPendingTasks,
   selectPermissionCoach,
@@ -89,7 +92,7 @@ const firstRead: Effect.Effect<AppStateSnapshot, AppStateUnread> = Effect.flatMa
     try: () => appBridge().requestAppState(),
     catch: (cause) => new AppStateUnread({ cause }),
   }),
-  ({ taskList: _lists, taskListMore: _more, taskListAnswered: _answered, ...read }) =>
+  ({ taskList: _lists, ...read }) =>
     read.run.fixtureMode ? Effect.promise(() => staged(read)) : Effect.succeed(read),
 );
 
@@ -102,7 +105,8 @@ export const appStateQuery = queryOptions({
       return held !== undefined && held.version >= read.version ? held : read;
     }),
   staleTime: Infinity,
-  structuralSharing: shareAppState,
+  structuralSharing: (held, next) =>
+    deliveryTimed(syncTelemetry(), DELIVERY_PHASE.SHARE_APP_STATE, () => shareAppState(held, next)),
   retry: false,
 });
 
@@ -137,31 +141,10 @@ export interface AppStateFollowing {
   readonly stop: () => void;
 }
 
-function afterPaint(then: () => void): () => void {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-
-  const frame = requestAnimationFrame(() => {
-    timer = setTimeout(then, 0);
-  });
-
-  return () => {
-    cancelAnimationFrame(frame);
-    clearTimeout(timer);
-  };
-}
-
-function taskListAsks(): TaskListAsks {
-  return {
-    page: (ask) => appBridge().pageTaskList(ask),
-    want: (ask, wanted) => appBridge().wantTaskListRows(ask, wanted),
-    afterPaint,
-  };
-}
-
 export function followAppState(client: QueryClient): AppStateFollowing {
   let following = true;
   let staging: Promise<void> | undefined;
-  const taskList = taskListFollowing(taskListAsks());
+  const taskList = taskListFollowing();
   taskList.collections.agents.createIndex((agent) => agent.createdAt, CODE_UNIT_INDEX);
   let fixtureRun: boolean | undefined;
   let rowsHeard: TaskListDelivery[] = [];
@@ -180,20 +163,21 @@ export function followAppState(client: QueryClient): AppStateFollowing {
   };
 
   const shown = (state: AppStateSnapshot): void => {
+    switches.accountHeard(selectAccountId(state));
     writeAppState(client, state);
-    taskList.loaded(state.tasks.listStatus === TASKS_READ.READY);
 
     const staged = loadedTasksFixture()?.fixtureTasksView(state.run);
 
-    if (staged !== undefined) taskList.write(state.version, staged);
+    if (staged === undefined) taskList.loaded(!taskListPending(state.tasks.listStatus));
+    else taskList.write(state.version, staged);
   };
 
   const write = (state: AppStateSnapshot): Promise<void> | undefined => {
     if (fixtureRun === undefined) heardRun(state.run.fixtureMode);
 
     if (!state.run.fixtureMode && staging === undefined) {
-      shown(state);
       takeRowsHeard();
+      shown(state);
 
       return undefined;
     }
@@ -228,10 +212,10 @@ export function followAppState(client: QueryClient): AppStateFollowing {
       if (fixtureRun === undefined) rowsHeard.push(rows);
       else if (!fixtureRun) taskList.deliver(rows);
     },
-    read: (read, lists, pages) => {
+    read: (read, lists) => {
       if (fixtureRun === undefined) heardRun(read.run.fixtureMode);
 
-      if (!fixtureRun) taskList.write(read.version, lists, pages);
+      if (!fixtureRun) taskList.write(read.version, lists, false);
     },
   };
 

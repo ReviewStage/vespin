@@ -1,7 +1,6 @@
 import { PRODUCT_KEPT_OPENED, type ProductKeptOpened } from "@repo/features/analytics";
 import type { LocalDatabaseDriverSeam } from "@repo/host/local-database";
-
-const SIDECARS = ["", "-wal", "-shm"] as const;
+import { KEPT_FILE_SUFFIX } from "./kept-files.js";
 
 type ProtectUntilFirstUnlock = (paths: readonly string[]) => number;
 
@@ -12,21 +11,7 @@ type KeptOpenTold = (file: string) => (opened: ProductKeptOpened) => void;
 function placeOf(file: string): readonly string[] {
   const folder = file.slice(0, file.lastIndexOf("/"));
 
-  return [folder, ...SIDECARS.map((suffix) => `${file}${suffix}`)];
-}
-
-export type ProtectedOpen = <Opened>(
-  file: string,
-  opening: () => Promise<Opened>,
-) => Promise<Opened>;
-
-export function protectedOpen(protect: ProtectUntilFirstUnlock, whenIdle: WhenIdle): ProtectedOpen {
-  return async (file, opening) => {
-    const database = await opening();
-    whenIdle(() => protect(placeOf(file)));
-
-    return database;
-  };
+  return [folder, ...Object.values(KEPT_FILE_SUFFIX).map((suffix) => `${file}${suffix}`)];
 }
 
 export function keptFilesProtected(
@@ -35,7 +20,12 @@ export function keptFilesProtected(
   told: KeptOpenTold,
   whenIdle: WhenIdle,
 ): LocalDatabaseDriverSeam {
-  const opened = protectedOpen(protect, whenIdle);
+  const opened = async <Opened>(file: string, opening: () => Promise<Opened>) => {
+    const database = await opening();
+    whenIdle(() => protect(placeOf(file)));
+
+    return database;
+  };
 
   const keptOpened = async <Opened>(file: string, opening: () => Promise<Opened>) => {
     const settled = told(file);

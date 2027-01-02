@@ -7,11 +7,11 @@ import { AWAITING_LINE_METADATA, literalsOrNullReadingUnknown } from "@repo/wire
 import { and, asc, count, eq, exists, isNotNull, isNull, lte, max, or, sql } from "drizzle-orm";
 import { DateTime, Effect, Option, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
-import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
+import { Database, type DatabaseServices, readsAtOnce, type StoreFailure } from "../core/query.js";
 import { findRows, type RowOf } from "../core/rows.js";
 import { agentTable } from "../schemas/agent.js";
-import { agentBootTable } from "../schemas/agent-boot.js";
-import { agentQueue, queuedMessage } from "../schemas/agent-queue.js";
+import { queuedMessage } from "../schemas/agent-queue.js";
+import { AGENT_BOOT } from "./agent-boot-columns.js";
 import type { HandedFile } from "./attached-file-parts.js";
 import { StoredAttachmentSchema } from "./attachment-body.js";
 import { LineSenderSchema } from "./line-sender.js";
@@ -157,12 +157,12 @@ const findQueueRow = SqlSchema.findAll({
     Database.use((db) =>
       db
         .select({
-          revision: agentQueue.revision,
-          pausedBecause: agentQueue.pausedBecause,
-          pausedRefusal: agentQueue.pausedRefusal,
+          revision: agentTable.queueRevision,
+          pausedBecause: agentTable.queuePausedBecause,
+          pausedRefusal: agentTable.queuePausedRefusal,
         })
-        .from(agentQueue)
-        .where(eq(agentQueue.agentId, agentId)),
+        .from(agentTable)
+        .where(eq(agentTable.id, agentId)),
     ),
 });
 
@@ -212,9 +212,9 @@ const findBootPhase = SqlSchema.findAll({
   execute: ({ agentId }) =>
     Database.use((db) =>
       db
-        .select({ phase: agentBootTable.phase })
-        .from(agentBootTable)
-        .where(eq(agentBootTable.agentId, agentId)),
+        .select({ phase: AGENT_BOOT.PHASE })
+        .from(agentTable)
+        .where(and(eq(agentTable.id, agentId), isNotNull(agentTable.bootState))),
     ),
 });
 
@@ -408,11 +408,12 @@ const deletePauseIfEmpty = SqlSchema.void({
   execute: ({ agentId }) =>
     Database.use((db) =>
       db
-        .update(agentQueue)
-        .set({ pausedBecause: null, pausedRefusal: null })
+        .update(agentTable)
+        .set({ queuePausedBecause: null, queuePausedRefusal: null })
         .where(
           and(
-            eq(agentQueue.agentId, agentId),
+            eq(agentTable.id, agentId),
+            isNotNull(agentTable.queuePausedBecause),
             sql`not ${exists(
               db
                 .select({ id: queuedMessage.id })
@@ -430,10 +431,10 @@ const deletePause = SqlSchema.findAll({
   execute: ({ agentId }) =>
     Database.use((db) =>
       db
-        .update(agentQueue)
-        .set({ pausedBecause: null, pausedRefusal: null })
-        .where(and(eq(agentQueue.agentId, agentId), isNotNull(agentQueue.pausedBecause)))
-        .returning({ agentId: agentQueue.agentId }),
+        .update(agentTable)
+        .set({ queuePausedBecause: null, queuePausedRefusal: null })
+        .where(and(eq(agentTable.id, agentId), isNotNull(agentTable.queuePausedBecause)))
+        .returning({ agentId: agentTable.id }),
     ),
 });
 
@@ -447,12 +448,12 @@ const insertPause = SqlSchema.findAll({
   execute: ({ agentId, because, refusal }) =>
     Database.use((db) =>
       db
-        .update(agentQueue)
-        .set({ pausedBecause: because, pausedRefusal: refusal })
+        .update(agentTable)
+        .set({ queuePausedBecause: because, queuePausedRefusal: refusal })
         .where(
           and(
-            eq(agentQueue.agentId, agentId),
-            isNull(agentQueue.pausedBecause),
+            eq(agentTable.id, agentId),
+            isNull(agentTable.queuePausedBecause),
             exists(
               db
                 .select({ id: queuedMessage.id })
@@ -461,7 +462,7 @@ const insertPause = SqlSchema.findAll({
             ),
           ),
         )
-        .returning({ agentId: agentQueue.agentId }),
+        .returning({ agentId: agentTable.id }),
     ),
 });
 
@@ -470,12 +471,9 @@ const bumpRevision = SqlSchema.void({
   execute: ({ agentId }) =>
     Database.use((db) =>
       db
-        .insert(agentQueue)
-        .values({ agentId, revision: 1 })
-        .onConflictDoUpdate({
-          target: agentQueue.agentId,
-          set: { revision: sql`${agentQueue.revision} + 1` },
-        }),
+        .update(agentTable)
+        .set({ queueRevision: sql`${agentTable.queueRevision} + 1` })
+        .where(eq(agentTable.id, agentId)),
     ),
 });
 
@@ -485,8 +483,12 @@ function reaches(userId: string, agentId: string): AgentQueueEffect<boolean> {
 
 export function agentQueueNow(agentId: string): AgentQueueEffect<AgentQueueRead> {
   return Effect.gen(function* () {
-    const [row] = yield* findQueueRow({ agentId });
-    const rows = yield* findMessages({ agentId });
+    const [[row], rows] = yield* Effect.all(
+      [findQueueRow({ agentId }), findMessages({ agentId })],
+      {
+        concurrency: yield* readsAtOnce(1),
+      },
+    );
 
     return {
       messages: rows.map(messageOf),

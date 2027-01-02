@@ -14,6 +14,7 @@ import {
   rectWithin,
   settingsListPane,
 } from "@repo/settings/permission-guide-placement";
+import { Record as EffectRecord } from "effect";
 import {
   BrowserWindow,
   type NativeImage,
@@ -23,6 +24,7 @@ import {
 } from "electron";
 import type { PermissionGuideHelper, SettingsWindow } from "../native/permission-guide-helper";
 import { refuseForeignNavigation, sidePanelOptions } from "./hardened-window";
+import { type ReportRendererGone, rendererGone, WINDOW_KIND } from "./renderer-gone";
 
 const GUIDE_WIDTH = 400;
 const GUIDE_HEIGHTS = { first: 560, least: 320, most: 860 } as const;
@@ -41,6 +43,7 @@ export interface PermissionArt {
 }
 
 export interface PermissionGuideOptions {
+  reportRendererGone: ReportRendererGone;
   runMode: RunMode;
   preloadPath: string;
   rendererHtmlPath: string;
@@ -187,14 +190,11 @@ export class PermissionGuideWindow {
     const drawn = await this.#options.helper.symbols(SYMBOL_EDGE, names);
     const appIcon = this.#options.appIcon().resize({ width: APP_ICON_EDGE, height: APP_ICON_EDGE });
 
-    // SAFETY: the entries hold one key for every MAC_PERMISSION, which is the record's whole key set.
-    const symbols = Object.fromEntries(
-      permissions.map((permission) => {
-        const png = drawn[MAC_PERMISSION_SYMBOL[permission]];
+    const symbols = EffectRecord.map(MAC_PERMISSION_SYMBOL, (symbol) => {
+      const png = drawn[symbol];
 
-        return [permission, png === undefined ? "" : `data:image/png;base64,${png}`];
-      }),
-    ) as Record<MacPermission, string>;
+      return png === undefined ? "" : `data:image/png;base64,${png}`;
+    });
 
     return { appIcon: appIcon.isEmpty() ? "" : appIcon.toDataURL(), symbols };
   }
@@ -347,8 +347,12 @@ export class PermissionGuideWindow {
     window.on("moved", () => {
       if (this.#placed !== undefined) this.#settleThenCoach();
     });
-    window.webContents.on("render-process-gone", () => {
-      if (window === this.#window) this.close();
+    window.webContents.on("render-process-gone", (_event, details) => {
+      if (window !== this.#window) return;
+      this.#options.reportRendererGone(
+        rendererGone(WINDOW_KIND.PERMISSION_GUIDE, window.webContents, details),
+      );
+      this.close();
     });
     void window.loadFile(this.#options.rendererHtmlPath);
 

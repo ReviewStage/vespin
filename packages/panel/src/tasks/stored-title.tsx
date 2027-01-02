@@ -22,7 +22,7 @@ import { chatFileChips } from "./chat-file-chips.js";
 import { WordFileChip } from "./file-chips.js";
 import { linkChip, type MentionDoors } from "./mention-chip.js";
 import { QuoteHolder } from "./message-preview-read.js";
-import { useMentionDoors } from "./task-mentions.js";
+import { useMentionDoors } from "./task-mentions-context.js";
 import { usePlainLinkNames } from "./use-link-standing.js";
 
 export interface DrawnTitle {

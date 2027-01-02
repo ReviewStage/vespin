@@ -399,7 +399,7 @@ test("a Manager's face in General opens the face picker, and a pick is saved and
 const PHOTO = {
   kind: MANAGER_BACKGROUND_KIND.PHOTO,
   dark: "0197f3a0-0000-7000-8000-00000000000d",
-  light: "0197f3a0-0000-7000-8000-00000000000e",
+  light: "0197f3a0-0000-7000-8000-00000000000d",
 } as const;
 
 const PRESIGNED = { upload: "signed", url: "https://storage.test/original", headers: {} };
@@ -539,6 +539,8 @@ test("a manager's photo is previewed from its own route and deleted only once co
       "data:image/webp;base64,AAAA",
     ),
   );
+  expect(document.querySelector<HTMLElement>(".ph-mask img")?.style.filter).toBe("");
+  expect(document.querySelector(".ph-mask")?.parentElement?.children).toHaveLength(1);
   expect(sent).toEqual([
     {
       kind: ACT_KIND.AGENTS_PICTURE,

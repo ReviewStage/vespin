@@ -1,7 +1,6 @@
 import type { DatabaseServices } from "@repo/database/core/query";
 import { type Agent, readAgent, readAgentStarter } from "@repo/database/models/agent-store";
 import { AGENT_MACHINE } from "@repo/features/agent-wire";
-import type { ListeningPortsAnswer } from "@repo/features/listening-ports-wire";
 import { offersRunActions } from "@repo/features/run-actions-model";
 import {
   SANDBOX_STATE,
@@ -19,6 +18,7 @@ import {
   type SandboxService,
   SandboxUnavailable,
 } from "@repo/sandbox";
+import type { ListeningPortsAnswer } from "@repo/wire/agent-ports";
 import { Context, Duration, Effect, Layer, Option, Result, Schema } from "effect";
 import { HostedEnvironment } from "../../environment.js";
 import { FAN_OUT } from "../../fan-out.js";

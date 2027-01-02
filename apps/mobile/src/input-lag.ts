@@ -1,5 +1,7 @@
 import {
+  PRODUCT_CONTROL,
   PRODUCT_SURFACE_EVENT,
+  PRODUCT_TASK_AFTER,
   type ProductKeySurface,
   type ProductLagMilliseconds,
   productLagMilliseconds,
@@ -11,12 +13,17 @@ import { AppState } from "react-native";
 import { type HostCount, useHostCount } from "./host/host-provider.js";
 import { launchBusyAccount } from "./host/launch-arguments.js";
 import { APP_BUILD, OTA_UPDATE_ID } from "./installed-build.js";
+import { keyboardOpens } from "./keyboard-opens.js";
 import { LAUNCH_PHASE, type LaunchPhase, launchPhaseMs, sinceLaunch } from "./launch-phases.js";
 import { hearInputs } from "./native-interactions-module.js";
+import { noteTapAnswered, repeatTaps, type TapPoint } from "./repeat-taps.js";
 import { RIG_FILE, writeRigFile } from "./rig-files.js";
 import { hearTypedKey, hearTypingHold, typingHold, typingHoldMs } from "./rig-typing-hold.js";
 import { sessionContext } from "./session-context.js";
-import { keepTapEnd, TOUCH_ENDS } from "./taps.js";
+import { placeShownAt } from "./shown-screen.js";
+import { tapControl } from "./tap-control.js";
+import { keepTapEnd, touchPaints } from "./taps.js";
+import { noteTaskStep } from "./task-steps.js";
 
 const STRETCH_GAP_MS = 2000;
 
@@ -55,7 +62,20 @@ interface EventTimingInit extends PerformanceObserverInit {
 type HeardCount =
   | {
       readonly name: typeof PRODUCT_SURFACE_EVENT.TAP_LAG;
+      readonly at: number;
       readonly lag: number;
+      readonly uptime: number | undefined;
+    }
+  | {
+      readonly name: typeof PRODUCT_SURFACE_EVENT.TAP_PAINT;
+      readonly at: number;
+      readonly paint: number;
+      readonly uptime: number | undefined;
+    }
+  | {
+      readonly name: typeof PRODUCT_SURFACE_EVENT.TAP_REPEAT;
+      readonly at: number;
+      readonly taps: number;
       readonly uptime: number | undefined;
     }
   | {
@@ -66,7 +86,18 @@ type HeardCount =
       readonly surface: ProductKeySurface | undefined;
       readonly uptime: number | undefined;
     }
-  | { readonly name: typeof PRODUCT_SURFACE_EVENT.MENU_SHOWN; readonly ms: number };
+  | {
+      readonly name: typeof PRODUCT_SURFACE_EVENT.MENU_SHOWN;
+      readonly at: number;
+      readonly ms: number;
+    }
+  | {
+      readonly name: typeof PRODUCT_SURFACE_EVENT.KEYBOARD_SHOWN;
+      readonly at: number;
+      readonly ms: number;
+      readonly surface: ProductKeySurface | undefined;
+      readonly uptime: number | undefined;
+    };
 
 interface RigMarks {
   tap_lag: ProductLagMilliseconds[];
@@ -136,6 +167,24 @@ function handToHost(): void {
     if (heard.name === PRODUCT_SURFACE_EVENT.TAP_LAG) {
       count(heard.name, {
         lag_ms: productLagMilliseconds(heard.lag),
+        ...placeShownAt(heard.at),
+        ...tapControl(heard.at),
+        ...sessionContext(OTA_UPDATE_ID, heard.uptime),
+        ...APP_BUILD,
+      });
+    } else if (heard.name === PRODUCT_SURFACE_EVENT.TAP_PAINT) {
+      count(heard.name, {
+        paint_ms: productLagMilliseconds(heard.paint),
+        ...placeShownAt(heard.at),
+        ...tapControl(heard.at),
+        ...sessionContext(OTA_UPDATE_ID, heard.uptime),
+        ...APP_BUILD,
+      });
+    } else if (heard.name === PRODUCT_SURFACE_EVENT.TAP_REPEAT) {
+      count(heard.name, {
+        taps: productLoadCount(heard.taps),
+        ...placeShownAt(heard.at),
+        ...tapControl(heard.at),
         ...sessionContext(OTA_UPDATE_ID, heard.uptime),
         ...APP_BUILD,
       });
@@ -148,8 +197,21 @@ function handToHost(): void {
         ...sessionContext(OTA_UPDATE_ID, heard.uptime),
         ...APP_BUILD,
       });
+    } else if (heard.name === PRODUCT_SURFACE_EVENT.KEYBOARD_SHOWN) {
+      count(heard.name, {
+        keyboard_ms: productLagMilliseconds(heard.ms),
+        ...(heard.surface === undefined ? undefined : { key_surface: heard.surface }),
+        ...placeShownAt(heard.at),
+        ...sessionContext(OTA_UPDATE_ID, heard.uptime),
+        ...APP_BUILD,
+      });
     } else {
-      count(heard.name, { menu_ms: productLagMilliseconds(heard.ms), ...APP_BUILD });
+      count(heard.name, {
+        menu_ms: productLagMilliseconds(heard.ms),
+        ...placeShownAt(heard.at),
+        control: PRODUCT_CONTROL.MENU,
+        ...APP_BUILD,
+      });
     }
   }
 }
@@ -248,11 +310,17 @@ function watchStretchEnd(): void {
   );
 }
 
-function tapHeard(at: number): void {
+const noteRepeatTap = repeatTaps(({ at, taps }) =>
+  keep({ name: PRODUCT_SURFACE_EVENT.TAP_REPEAT, at, taps, uptime: sinceLaunch() }),
+);
+
+function tapHeard(at: number, point: TapPoint): void {
   const heardAt = performance.now();
   const lag = heardAt - at;
   keepTapEnd(at);
-  keep({ name: PRODUCT_SURFACE_EVENT.TAP_LAG, lag, uptime: sinceLaunch() });
+  noteRepeatTap(at, point);
+  noteTaskStep(PRODUCT_TASK_AFTER.TAP, heardAt);
+  keep({ name: PRODUCT_SURFACE_EVENT.TAP_LAG, at, lag, uptime: sinceLaunch() });
   rig?.tap_lag.push(productLagMilliseconds(lag));
   noteFirstInput(INPUT_MARK.FIRST_TAP, at);
   noteRecordCost(heardAt);
@@ -260,7 +328,8 @@ function tapHeard(at: number): void {
 
 function menuShown(ms: number): void {
   const heardAt = performance.now();
-  keep({ name: PRODUCT_SURFACE_EVENT.MENU_SHOWN, ms });
+  noteTapAnswered();
+  keep({ name: PRODUCT_SURFACE_EVENT.MENU_SHOWN, at: heardAt - ms, ms });
   rig?.menu_shown.push(productLagMilliseconds(ms));
   noteRecordCost(heardAt);
 }
@@ -268,6 +337,8 @@ function menuShown(ms: number): void {
 export function noteKey(typedAt: number, field: KeyField): void {
   const heardAt = performance.now();
   const lag = heardAt - typedAt;
+  noteTaskStep(PRODUCT_TASK_AFTER.KEY, heardAt);
+  noteTapAnswered();
 
   if (field !== stretch.field) {
     endStretch();
@@ -285,7 +356,34 @@ export function noteKey(typedAt: number, field: KeyField): void {
   noteRecordCost(heardAt);
 }
 
+export const noteFieldFocus = keyboardOpens(({ at, ms, field }) => {
+  noteTapAnswered();
+  keep({
+    name: PRODUCT_SURFACE_EVENT.KEYBOARD_SHOWN,
+    at,
+    ms,
+    surface: field.surface,
+    uptime: sinceLaunch(),
+  });
+});
+
 hearInputs(tapHeard, menuShown);
+
+const paintWatch = new PerformanceObserver((list) => {
+  for (const { startTime, duration } of touchPaints(list.getEntries())) {
+    keep({
+      name: PRODUCT_SURFACE_EVENT.TAP_PAINT,
+      at: startTime,
+      paint: duration,
+      uptime: sinceLaunch(),
+    });
+    rig?.tap_paint.push(productLagMilliseconds(duration));
+  }
+});
+
+const PAINT_WATCH: EventTimingInit = { type: "event", buffered: true, durationThreshold: 0 };
+
+paintWatch.observe(PAINT_WATCH);
 
 function startRig(marks: RigMarks): void {
   let lastBeat = performance.now();
@@ -317,15 +415,6 @@ function startRig(marks: RigMarks): void {
     windowHeld = 0;
   }, RIG_BEAT_MS);
 
-  const taps = new PerformanceObserver((list) => {
-    for (const entry of list.getEntries()) {
-      if (TOUCH_ENDS.has(entry.name)) marks.tap_paint.push(productLagMilliseconds(entry.duration));
-    }
-  });
-
-  const watch: EventTimingInit = { type: "event", buffered: true, durationThreshold: 0 };
-
-  taps.observe(watch);
   setInterval(() => {
     marks.longest_js_holds = holdsPlaced();
     marks.longest_js_hold_typing_ms = typing === undefined ? undefined : typingHoldMs(typing);

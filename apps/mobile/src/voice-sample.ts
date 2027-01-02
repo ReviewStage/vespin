@@ -9,7 +9,8 @@ import {
 } from "expo-audio";
 import { useNavigation } from "expo-router";
 import { useEffect, useRef } from "react";
-import { SERVICE_ORIGIN } from "./host/compose-mobile.js";
+import { SERVICE_ORIGIN } from "./host/service-origin.js";
+import { useSampleHealth } from "./sample-health.js";
 import { useCallStands } from "./voice-call.js";
 
 function sampleAddress(voice: LiveVoice): string {
@@ -23,6 +24,7 @@ function stopEvenWhileLoading(player: AudioPlayer): void {
 
 export function useVoiceSample(): (voice: LiveVoice) => void {
   const player = useAudioPlayer();
+  const { began, stopped } = useSampleHealth(player);
   const navigation = useNavigation();
   const calling = useCallStands();
   const presses = useRef(0);
@@ -31,16 +33,18 @@ export function useVoiceSample(): (voice: LiveVoice) => void {
     () =>
       navigation.addListener("blur", () => {
         presses.current += 1;
+        stopped();
         stopEvenWhileLoading(player);
       }),
-    [navigation, player],
+    [navigation, player, stopped],
   );
 
   useEffect(() => {
     if (!calling) return;
     presses.current += 1;
+    stopped();
     stopEvenWhileLoading(player);
-  }, [calling, player]);
+  }, [calling, player, stopped]);
 
   useEffect(
     () => () => {
@@ -62,6 +66,7 @@ export function useVoiceSample(): (voice: LiveVoice) => void {
       .catch((cause: unknown) => console.warn("The audio session was not set to play.", cause))
       .then(() => {
         if (presses.current !== press) return;
+        began();
         player.replace({ uri: sampleAddress(voice) });
         player.play();
       });

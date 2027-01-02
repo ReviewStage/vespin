@@ -16,10 +16,10 @@ import {
 } from "@repo/database/models/live-activity-store";
 import { writeManagerChatMessage } from "@repo/database/models/manager-chat-messages";
 import { registerPushDevice } from "@repo/database/models/push-device-store";
-import { listRepositoryPins } from "@repo/database/models/repository-pin-store";
+import { type ReadStateMark, readReadState } from "@repo/database/models/read-state";
 import { listTaskSections } from "@repo/database/models/task-section-store";
 import { readTask } from "@repo/database/models/task-store";
-import { readThreadMarks, type ThreadReadMark } from "@repo/database/models/thread-reads";
+import { READ_STATE_TARGET } from "@repo/database/read-state-vocabulary";
 import { inboxItem } from "@repo/database/schemas/inbox";
 import { inboxMessage } from "@repo/database/schemas/inbox-message";
 import { turns } from "@repo/database/schemas/storage";
@@ -33,7 +33,6 @@ import {
   openWorkspace,
   startTask,
 } from "@repo/database/testing";
-import { THREAD_KIND } from "@repo/database/thread-read-vocabulary";
 import { HOSTED_API_ERROR, HOSTED_SERVICE_PATH, IDEMPOTENCY_KEY } from "@repo/features";
 import { AGENT_PERMISSION_MODE } from "@repo/features/agent-approval-wire";
 import { hostedContract } from "@repo/features/contract";
@@ -43,13 +42,13 @@ import {
   INBOX_STATUS,
   type InboxItem,
 } from "@repo/features/inbox-wire";
-import { LATER_SUBJECT } from "@repo/features/later-wire";
 import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
 import { PUSH_ENVIRONMENT } from "@repo/features/push-device-wire";
 import { READ_MARK } from "@repo/features/read-mark";
 import { TASK_SECTION_WRITE } from "@repo/features/task-section-wire";
 import { DESCRIPTION_ACTOR } from "@repo/features/task-wire";
 import { TURN_ORIGIN, TURN_STATUS, type WireBoundaryInput } from "@repo/wire";
+import { LATER_SUBJECT } from "@repo/wire/later";
 import { eq } from "drizzle-orm";
 import { Clock, type Context, Duration, Effect, Layer, Option } from "effect";
 import { SqlClient } from "effect/sql";
@@ -59,7 +58,6 @@ import { sessionSandboxesLayer } from "../agents/session-sandboxes.js";
 import { AgentSandbox } from "../agents/terminal/agent-sandbox.js";
 import { HostedEnvironment } from "../environment.js";
 import { recordingProductAnalytics } from "../events/server-events.js";
-import { repositoryPinsProcedures } from "../github/repository-pins-procedures.js";
 import { inboxProcedures } from "../inbox/inbox-procedures.js";
 import {
   acknowledgeInboxItem,
@@ -163,12 +161,16 @@ const chatted = (userId: string) =>
       now: new Date(yield* Clock.currentTimeMillis),
     });
 
-    const marked = (stands: (mark: ThreadReadMark) => boolean) =>
+    const marked = (stands: (mark: ReadStateMark) => boolean) =>
       Effect.map(
-        readThreadMarks(userId, THREAD_KIND.MANAGER_CHAT, [
-          { agentId: manager.id, threadId: root },
-        ]),
-        (marks) => marks.some(stands),
+        Effect.flatMap(memberDb(userId), (db) =>
+          readReadState(db, {
+            kind: READ_STATE_TARGET.MANAGER_CHAT_THREAD,
+            agentId: manager.id,
+            threadId: root,
+          }),
+        ),
+        stands,
       );
 
     const [message] = yield* (yield* Database)
@@ -443,20 +445,6 @@ const COVERED = {
         landed: Effect.map(laterOf(userId), (items) => items.length === 0),
       })),
   },
-  repositoryPins: {
-    set: (userId) =>
-      Effect.succeed({
-        asked: {
-          method: "PUT",
-          path: "/api/repository-pins",
-          body: { repository: "acme/relay", pinned: true },
-        },
-        landed: Effect.map(
-          Effect.flatMap(memberDb(userId), listRepositoryPins),
-          (pins) => pins.length > 0,
-        ),
-      }),
-  },
 } satisfies Record<string, Record<string, KeyedRow>>;
 
 function keyedIn(
@@ -539,7 +527,6 @@ const sending = (
         workspaces: yield* fakeWorkspaceSeams,
       }),
       taskSections: taskSectionsProcedures({ resolveUserId }),
-      repositoryPins: repositoryPinsProcedures({ resolveUserId }),
       later: laterProcedures({ resolveUserId }),
     });
 

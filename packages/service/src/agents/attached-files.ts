@@ -19,7 +19,7 @@ import { PRODUCT_NAME } from "@repo/features/product-name";
 import type { WireBoundaryInput } from "@repo/wire";
 import type { UserContent } from "ai";
 import { Effect, Option, Schema } from "effect";
-import { keepPictureNote } from "../storage/attachment-keeps.js";
+import { type KeptPictureNote, keepPictureNotes } from "../storage/attachment-keeps.js";
 import type { BlobStoreFailure } from "../storage/blob-store.js";
 
 const WRITTEN_HEAD_LINES = 40;
@@ -38,29 +38,37 @@ const KEPT_IMAGE_TYPES: ReadonlySet<string> = new Set([
 
 const IMAGE_TYPES: ReadonlySet<string> = new Set([...KEPT_IMAGE_TYPES, AGENT_ATTACHMENT_TYPE.GIF]);
 
-function keptImage(
-  target: ConversationTarget,
-  file: AgentAttachment,
-): Effect.Effect<KeptImage, TaskStoreFailure | BlobStoreFailure, DatabaseServices> {
-  return Effect.map(
-    keepPictureNote(target, new Uint8Array(Buffer.from(file.data, "base64"))),
-    (note): KeptImage => {
-      if (!("picture" in note)) return { omitted: note.omitted };
-      const { id, width, height } = note.picture;
+function keptImageOf(note: KeptPictureNote): KeptImage {
+  if (!("picture" in note)) return { omitted: note.omitted };
+  const { id, width, height } = note.picture;
 
-      return { id, width, height };
-    },
-  );
+  return { id, width, height };
+}
+
+function isUnkeptImage(file: HandedFile): boolean {
+  return KEPT_IMAGE_TYPES.has(file.mediaType) && file.kept === undefined;
 }
 
 export function keptHandedImages(
   target: ConversationTarget,
   files: readonly HandedFile[],
 ): Effect.Effect<readonly HandedFile[], TaskStoreFailure | BlobStoreFailure, DatabaseServices> {
-  return Effect.forEach(files, (file) =>
-    KEPT_IMAGE_TYPES.has(file.mediaType) && file.kept === undefined
-      ? Effect.map(keptImage(target, file), (kept): HandedFile => ({ ...file, kept }))
-      : Effect.succeed<HandedFile>(file),
+  const images = files.filter(isUnkeptImage);
+
+  return Effect.map(
+    keepPictureNotes(
+      target,
+      images.map((file) => new Uint8Array(Buffer.from(file.data, "base64"))),
+    ),
+    (notes) => {
+      const kept = new Map(images.map((file, at) => [file, notes[at]]));
+
+      return files.map((file): HandedFile => {
+        const note = kept.get(file);
+
+        return note === undefined ? file : { ...file, kept: keptImageOf(note) };
+      });
+    },
   );
 }
 

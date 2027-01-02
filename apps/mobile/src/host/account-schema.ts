@@ -1,12 +1,18 @@
 import type { SqlStatement } from "@repo/host/account-sql";
+import { DEVICE_STORED } from "@repo/host/device-stored";
 import type { SqliteRow } from "@repo/host/kept-sqlite";
 import { UNSEQUENCED } from "@repo/host/pool-rows";
+import { SQLITE_MIGRATION_NAME, type SqliteMigrationName } from "@repo/host/storage-telemetry";
+import type { StoredKind } from "@repo/sync";
 import { TASK_SETTLED } from "@repo/wire/tasks";
 
 interface CachedTable {
   readonly name: string;
   readonly version: number;
+  readonly rows?: StoredKind;
   readonly derived?: readonly string[];
+  readonly cursorOn?: string;
+  readonly carriedBy?: SqliteMigrationName;
   readonly create: string;
 }
 
@@ -19,25 +25,7 @@ export const META_TABLE = `CREATE TABLE IF NOT EXISTS meta (
 
 export const STORED_VERSIONS = "SELECT key, value FROM meta";
 
-const DURABLE_TABLES = `
-CREATE TABLE IF NOT EXISTS outbox (
-  seq INTEGER PRIMARY KEY AUTOINCREMENT,
-  name TEXT NOT NULL,
-  idempotency_key TEXT NOT NULL UNIQUE,
-  input TEXT NOT NULL,
-  kept_at INTEGER,
-  trace_parent TEXT,
-  baggage TEXT
-);
-CREATE TABLE IF NOT EXISTS refused (
-  seq INTEGER PRIMARY KEY AUTOINCREMENT,
-  entry TEXT NOT NULL
-);
-CREATE TABLE IF NOT EXISTS drafts (
-  task_id TEXT PRIMARY KEY,
-  taken_at INTEGER,
-  payload TEXT NOT NULL
-) WITHOUT ROWID;`;
+const HELD_READ_IN_ORDER = "CREATE INDEX IF NOT EXISTS idx_held_read_lru ON held_read (at)";
 
 const CURSORS_TABLE: CachedTable = {
   name: "sync_cursors",
@@ -147,6 +135,8 @@ END;`,
   {
     name: "inbox_threads",
     version: 2,
+    rows: DEVICE_STORED.INBOX_THREAD,
+    carriedBy: SQLITE_MIGRATION_NAME.INBOX_CARRIED,
     create: `
 CREATE TABLE inbox_threads (
   id TEXT PRIMARY KEY,
@@ -167,8 +157,11 @@ CREATE INDEX idx_inbox_task ON inbox_threads (task_id, updated_at DESC, id DESC)
   },
   {
     name: "inbox_messages",
-    version: 1,
+    version: 2,
+    rows: DEVICE_STORED.INBOX_MESSAGE,
     derived: ["inbox_messages_fts"],
+    cursorOn: "inbox_threads",
+    carriedBy: SQLITE_MIGRATION_NAME.INBOX_CARRIED,
     create: `
 CREATE TABLE inbox_messages (
   message_row INTEGER PRIMARY KEY,
@@ -192,14 +185,15 @@ END;
 CREATE TRIGGER inbox_messages_fts_removed AFTER DELETE ON inbox_messages BEGIN
   INSERT INTO inbox_messages_fts (inbox_messages_fts, rowid, words) VALUES ('delete', old.message_row, old.words);
 END;
-CREATE TRIGGER inbox_messages_fts_changed AFTER UPDATE OF words ON inbox_messages BEGIN
+CREATE TRIGGER inbox_messages_fts_changed AFTER UPDATE OF words ON inbox_messages WHEN old.words IS NOT new.words BEGIN
   INSERT INTO inbox_messages_fts (inbox_messages_fts, rowid, words) VALUES ('delete', old.message_row, old.words);
   INSERT INTO inbox_messages_fts (rowid, words) VALUES (new.message_row, new.words);
 END;`,
   },
   {
     name: "messages",
-    version: 1,
+    version: 3,
+    rows: DEVICE_STORED.MESSAGE,
     create: `
 CREATE TABLE messages (
   id TEXT PRIMARY KEY,
@@ -217,16 +211,17 @@ CREATE TABLE messages (
 );
 CREATE INDEX idx_msg_chat_top ON messages (agent_id, top_level, seq DESC, id DESC) WHERE agent_id IS NOT NULL;
 CREATE INDEX idx_msg_chat_id ON messages (agent_id, chat_id, seq DESC, id DESC) WHERE chat_id IS NOT NULL;
-CREATE INDEX idx_msg_thread_root ON messages (agent_id, thread_root, seq DESC, id DESC) WHERE thread_root IS NOT NULL;
+CREATE INDEX idx_msg_thread_root ON messages (thread_root, agent_id, seq DESC, id DESC) WHERE thread_root IS NOT NULL;
 CREATE INDEX idx_msg_item ON messages (item_id, seq DESC, id DESC) WHERE item_id IS NOT NULL;
-CREATE INDEX idx_msg_item_agent ON messages (item_agent_id, item_id) WHERE item_agent_id IS NOT NULL;
-CREATE INDEX idx_msg_unsequenced ON messages (seq, item_id) WHERE seq = ${UNSEQUENCED};
+CREATE INDEX idx_msg_item_agent ON messages (item_agent_id, seq DESC, id DESC) WHERE item_agent_id IS NOT NULL;
+CREATE INDEX idx_msg_unsequenced ON messages (seq DESC, id DESC) WHERE seq = ${UNSEQUENCED};
 CREATE INDEX idx_msg_pinned ON messages (agent_id, seq DESC, id DESC) WHERE pinned_at IS NOT NULL;
 CREATE INDEX idx_msg_client_key ON messages (client_key) WHERE client_key IS NOT NULL;`,
   },
   {
     name: "manager_threads",
     version: 1,
+    rows: DEVICE_STORED.MANAGER_THREAD,
     create: `
 CREATE TABLE manager_threads (
   id TEXT PRIMARY KEY,
@@ -241,6 +236,7 @@ CREATE INDEX idx_mgr_threads_agent ON manager_threads (agent_id, latest_seq DESC
   {
     name: "turns",
     version: 1,
+    rows: DEVICE_STORED.TURN,
     create: `
 CREATE TABLE turns (
   id TEXT PRIMARY KEY,
@@ -255,6 +251,7 @@ CREATE INDEX idx_turns_transcript ON turns (agent_id, call, seq DESC, id DESC);`
   {
     name: "transcript_heads",
     version: 1,
+    rows: DEVICE_STORED.TRANSCRIPT_HEAD,
     create: `
 CREATE TABLE transcript_heads (
   id TEXT PRIMARY KEY,
@@ -312,31 +309,25 @@ CREATE TABLE revisions (
   payload TEXT NOT NULL
 ) WITHOUT ROWID;`,
   },
-  {
-    name: "held_read",
-    version: 1,
-    create: `
-CREATE TABLE held_read (
-  read TEXT NOT NULL,
-  key TEXT NOT NULL,
-  version INTEGER NOT NULL,
-  at INTEGER NOT NULL,
-  size INTEGER NOT NULL DEFAULT 0,
-  json TEXT NOT NULL,
-  PRIMARY KEY (read, key)
-) WITHOUT ROWID;
-CREATE INDEX idx_held_read_lru ON held_read (at);`,
-  },
 ];
 
-function recreated({ name, version, derived = [], create }: CachedTable): readonly SqlStatement[] {
+function storedVersion({ version, rows }: CachedTable): string {
+  return rows === undefined ? String(version) : `${version}.${rows.version}`;
+}
+
+function recreated(table: CachedTable): readonly SqlStatement[] {
+  const { name, derived = [], cursorOn = name, carriedBy, create } = table;
+
   return [
     ...[...derived, name].map((table) => ({ sql: `DROP TABLE IF EXISTS ${table}` })),
     { sql: create },
-    { sql: "DELETE FROM sync_cursors WHERE table_name = ?", params: [name] },
+    { sql: "DELETE FROM sync_cursors WHERE table_name IN (?, ?)", params: [name, cursorOn] },
+    ...(carriedBy === undefined
+      ? []
+      : [{ sql: "DELETE FROM meta WHERE key = ?", params: [carriedBy] }]),
     {
       sql: "INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)",
-      params: [`${VERSION_KEY_PREFIX}${name}`, String(version)],
+      params: [`${VERSION_KEY_PREFIX}${name}`, storedVersion(table)],
     },
   ];
 }
@@ -345,10 +336,10 @@ export function schemaStatements(meta: readonly SqliteRow[]): readonly SqlStatem
   const stored = new Map(meta.map(({ key, value }) => [key, value]));
 
   const stale = CACHED_TABLES.filter(
-    ({ name, version }) => stored.get(`${VERSION_KEY_PREFIX}${name}`) !== String(version),
+    (table) => stored.get(`${VERSION_KEY_PREFIX}${table.name}`) !== storedVersion(table),
   );
 
-  return [{ sql: DURABLE_TABLES }, ...stale.flatMap(recreated)];
+  return [{ sql: HELD_READ_IN_ORDER }, ...stale.flatMap(recreated)];
 }
 
 const ROW_KEY = {
@@ -364,7 +355,6 @@ const ROW_KEY = {
   comment_threads: "id",
   pages: "id",
   revisions: "id",
-  drafts: "task_id",
 } as const;
 
 export type AccountTable = keyof typeof ROW_KEY;

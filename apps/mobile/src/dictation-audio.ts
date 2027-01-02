@@ -1,4 +1,9 @@
+import { PRODUCT_DICTATION_OUTCOME, type ProductDictationOutcome } from "@repo/features/analytics";
+import type { FailureFacts } from "@repo/features/failure-facts";
+import { DICTATION_PHASE, type DictationPhase } from "@repo/ui-native/dictation-model";
+import { BUZZ, type Buzz } from "@repo/ui-native/haptics-model";
 import type { AudioMode } from "expo-audio";
+import { DICTATION_STEP, type DictationStep } from "./dictation-failure.js";
 
 export const DICTATION_AUDIO_MODE = {
   RECORDING: {
@@ -16,7 +21,7 @@ export const DICTATION_AUDIO_MODE = {
 export interface DictationAudioSeam {
   readonly setAudioMode: (mode: Partial<AudioMode>) => Promise<void>;
   readonly setAudioActive: (active: boolean) => Promise<void>;
-  readonly onError: (what: string, cause: unknown) => void;
+  readonly onError: (step: DictationStep, cause: unknown) => void;
 }
 
 export interface DictationAudioCoordinator {
@@ -78,25 +83,6 @@ export function createDictationPermissionCache(
   };
 }
 
-export const DICTATION_SESSION_PHASE = {
-  IDLE: "idle",
-  RECORDING: "recording",
-  TRANSCRIBING: "transcribing",
-  SENDING: "sending",
-} as const;
-
-export type DictationSessionPhase =
-  (typeof DICTATION_SESSION_PHASE)[keyof typeof DICTATION_SESSION_PHASE];
-
-export const DICTATION_BUZZ = {
-  MEDIUM: "medium",
-  LIGHT: "light",
-  SUCCESS: "success",
-  ERROR: "error",
-} as const;
-
-export type DictationBuzz = (typeof DICTATION_BUZZ)[keyof typeof DICTATION_BUZZ];
-
 type DictationSendAfter = (words: string) => boolean | Promise<boolean>;
 
 export interface DictationRecorderSeam {
@@ -127,16 +113,19 @@ export interface DictationSessionSeam {
   readonly transcribe: (
     uri: string,
     durationMs: number,
-  ) => Promise<{ readonly text: string } | { readonly failure: string }>;
+  ) => Promise<
+    { readonly text: string } | { readonly failure: string; readonly cause?: FailureFacts }
+  >;
   readonly readDraft?: (() => string) | undefined;
   readonly combineWords?: ((draft: string, heard: string) => string) | undefined;
   readonly setWords?: ((words: string) => void) | undefined;
   readonly restoreWords?: ((words: string) => void) | undefined;
-  readonly onPhase: (phase: DictationSessionPhase) => void;
+  readonly onPhase: (phase: DictationPhase) => void;
   readonly onWords: (heard: string) => void;
   readonly onNote: (note: string | undefined) => void;
-  readonly onBuzz: (kind: DictationBuzz) => void;
-  readonly onError: (what: string, cause: unknown) => void;
+  readonly onBuzz: (kind: Buzz) => void;
+  readonly onEnd: (outcome: ProductDictationOutcome, transcribeMs?: number) => void;
+  readonly onError: (step: DictationStep, cause: unknown) => void;
 }
 
 export interface DictationSession {
@@ -194,15 +183,21 @@ export function createDictationSession(seam: DictationSessionSeam): DictationSes
     return seam.audio.release(owner);
   };
 
-  const fail = (said: string, mine: number) => {
+  const fail = (
+    said: string,
+    mine: number,
+    outcome: ProductDictationOutcome,
+    transcribeMs?: number,
+  ) => {
     if (!owns(mine)) return;
+    seam.onEnd(outcome, transcribeMs);
     clearAutoStop();
     busy = false;
     capturing = false;
     activeStartedAt = undefined;
-    seam.onBuzz(DICTATION_BUZZ.ERROR);
+    seam.onBuzz(BUZZ.ERROR);
     seam.onNote(said);
-    seam.onPhase(DICTATION_SESSION_PHASE.IDLE);
+    seam.onPhase(DICTATION_PHASE.IDLE);
   };
 
   const finishRecording = async (which: number, began: number, sendAfter?: DictationSendAfter) => {
@@ -212,11 +207,7 @@ export function createDictationSession(seam: DictationSessionSeam): DictationSes
     const focus = unfocused;
     const draft = seam.readDraft?.() ?? "";
     clearAutoStop();
-    seam.onPhase(
-      sendAfter === undefined
-        ? DICTATION_SESSION_PHASE.TRANSCRIBING
-        : DICTATION_SESSION_PHASE.SENDING,
-    );
+    seam.onPhase(sendAfter === undefined ? DICTATION_PHASE.TRANSCRIBING : DICTATION_PHASE.SENDING);
 
     const pendingStart = startWork;
 
@@ -229,21 +220,24 @@ export function createDictationSession(seam: DictationSessionSeam): DictationSes
     if (recorder === undefined) return;
     const opened = recorder;
     const owner = audioOwner;
-    let uri: string | null = null;
+    let uri: string;
     recorderActive = false;
 
     try {
       const stop = opened.stop();
       trackRecorderOp(stop);
       await stop;
-      uri = opened.uri;
+      const recorded = opened.uri;
+
+      if (recorded === null) throw new Error("Recording produced no file.");
+      uri = recorded;
     } catch (cause) {
-      seam.onError("Failed to stop the recording", cause);
+      seam.onError(DICTATION_STEP.STOP_RECORDING, cause);
       capturing = false;
       const failedUri = opened.uri;
       await releaseOwner(owner);
       seam.dropClip(failedUri);
-      fail(seam.notes.failed, mine);
+      fail(seam.notes.failed, mine, PRODUCT_DICTATION_OUTCOME.FAILED);
 
       return;
     }
@@ -258,15 +252,16 @@ export function createDictationSession(seam: DictationSessionSeam): DictationSes
       return;
     }
 
-    seam.onBuzz(DICTATION_BUZZ.LIGHT);
+    seam.onBuzz(BUZZ.LIGHT);
+    const askedAt = now();
 
     try {
-      if (uri === null) throw new Error("Recording produced no file.");
-
       const answer = await seam.transcribe(uri, durationMs);
+      const transcribeMs = now() - askedAt;
 
       if ("failure" in answer) {
-        fail(seam.notes.failed, mine);
+        seam.onError(DICTATION_STEP.TRANSCRIBE, answer.cause ?? answer);
+        fail(seam.notes.failed, mine, PRODUCT_DICTATION_OUTCOME.FAILED, transcribeMs);
 
         return;
       }
@@ -274,12 +269,13 @@ export function createDictationSession(seam: DictationSessionSeam): DictationSes
       const heard = answer.text.trim();
 
       if (heard === "") {
-        fail(seam.notes.noWords, mine);
+        fail(seam.notes.noWords, mine, PRODUCT_DICTATION_OUTCOME.NO_WORDS, transcribeMs);
 
         return;
       }
 
       if (!owns(mine)) return;
+      seam.onEnd(PRODUCT_DICTATION_OUTCOME.WORDS, transcribeMs);
 
       if (sendAfter !== undefined) {
         const combined = seam.combineWords?.(draft, heard) ?? heard;
@@ -288,7 +284,7 @@ export function createDictationSession(seam: DictationSessionSeam): DictationSes
           busy = false;
           activeStartedAt = undefined;
           seam.onWords(heard);
-          seam.onPhase(DICTATION_SESSION_PHASE.IDLE);
+          seam.onPhase(DICTATION_PHASE.IDLE);
 
           return;
         }
@@ -299,7 +295,7 @@ export function createDictationSession(seam: DictationSessionSeam): DictationSes
         try {
           sent = await sendAfter(combined);
         } catch (cause) {
-          seam.onError("Failed to send the dictated message", cause);
+          seam.onError(DICTATION_STEP.SEND, cause);
         }
 
         if (!sent && standing) seam.restoreWords?.(combined);
@@ -307,9 +303,9 @@ export function createDictationSession(seam: DictationSessionSeam): DictationSes
         if (!owns(mine)) return;
         busy = false;
         activeStartedAt = undefined;
-        seam.onPhase(DICTATION_SESSION_PHASE.IDLE);
+        seam.onPhase(DICTATION_PHASE.IDLE);
 
-        if (sent) seam.onBuzz(DICTATION_BUZZ.SUCCESS);
+        if (sent) seam.onBuzz(BUZZ.SUCCESS);
 
         return;
       }
@@ -317,11 +313,11 @@ export function createDictationSession(seam: DictationSessionSeam): DictationSes
       busy = false;
       activeStartedAt = undefined;
       seam.onWords(heard);
-      seam.onPhase(DICTATION_SESSION_PHASE.IDLE);
-      seam.onBuzz(DICTATION_BUZZ.SUCCESS);
+      seam.onPhase(DICTATION_PHASE.IDLE);
+      seam.onBuzz(BUZZ.SUCCESS);
     } catch (cause) {
-      seam.onError("Failed to transcribe the dictation clip", cause);
-      fail(seam.notes.failed, mine);
+      seam.onError(DICTATION_STEP.TRANSCRIBE, cause);
+      fail(seam.notes.failed, mine, PRODUCT_DICTATION_OUTCOME.FAILED, now() - askedAt);
     } finally {
       seam.dropClip(uri);
     }
@@ -335,7 +331,7 @@ export function createDictationSession(seam: DictationSessionSeam): DictationSes
     busy = false;
     capturing = false;
     activeStartedAt = undefined;
-    seam.onPhase(DICTATION_SESSION_PHASE.IDLE);
+    seam.onPhase(DICTATION_PHASE.IDLE);
     const owner = audioOwner;
     audioOwner = undefined;
     const wasRecording = recorderActive;
@@ -347,16 +343,16 @@ export function createDictationSession(seam: DictationSessionSeam): DictationSes
       const stopOp = opened
         .stop()
         .then(() => seam.dropClip(opened.uri))
-        .catch((cause) => seam.onError("Failed to stop the recording", cause))
+        .catch((cause) => seam.onError(DICTATION_STEP.STOP_RECORDING, cause))
         .then(() => (owner === undefined ? undefined : seam.audio.release(owner)))
         .finally(() => {
-          seam.onBuzz(DICTATION_BUZZ.LIGHT);
+          seam.onBuzz(BUZZ.LIGHT);
         });
 
       trackRecorderOp(stopOp);
     } else {
       if (owner !== undefined) void seam.audio.release(owner);
-      seam.onBuzz(DICTATION_BUZZ.LIGHT);
+      seam.onBuzz(BUZZ.LIGHT);
     }
   };
 
@@ -383,7 +379,7 @@ export function createDictationSession(seam: DictationSessionSeam): DictationSes
       }
 
       if (!granted) {
-        fail(seam.notes.denied, mine);
+        fail(seam.notes.denied, mine, PRODUCT_DICTATION_OUTCOME.MICROPHONE_DENIED);
 
         return;
       }
@@ -393,8 +389,8 @@ export function createDictationSession(seam: DictationSessionSeam): DictationSes
     const which = recording;
     const began = now();
     activeStartedAt = began;
-    seam.onPhase(DICTATION_SESSION_PHASE.RECORDING);
-    seam.onBuzz(DICTATION_BUZZ.MEDIUM);
+    seam.onPhase(DICTATION_PHASE.RECORDING);
+    seam.onBuzz(BUZZ.MEDIUM);
 
     const previousOp = recorderTail;
 
@@ -430,12 +426,12 @@ export function createDictationSession(seam: DictationSessionSeam): DictationSes
         recorderActive = true;
       } catch (cause) {
         if (owns(mine)) {
-          seam.onError("Failed to open the microphone", cause);
+          seam.onError(DICTATION_STEP.OPEN_MICROPHONE, cause);
           seam.permission.invalidate();
         }
 
         await releaseOwner(owner);
-        fail(seam.notes.micFailed, mine);
+        fail(seam.notes.micFailed, mine, PRODUCT_DICTATION_OUTCOME.MICROPHONE_FAILED);
 
         return false;
       }
@@ -445,7 +441,7 @@ export function createDictationSession(seam: DictationSessionSeam): DictationSes
         await opened
           .stop()
           .then(() => seam.dropClip(opened.uri))
-          .catch((cause) => seam.onError("Failed to stop the recording", cause));
+          .catch((cause) => seam.onError(DICTATION_STEP.STOP_RECORDING, cause));
         await releaseOwner(owner);
 
         return false;
@@ -504,7 +500,7 @@ export function createDictationSession(seam: DictationSessionSeam): DictationSes
         await opened
           .stop()
           .then(() => seam.dropClip(opened.uri))
-          .catch((cause) => seam.onError("Failed to stop the recording", cause));
+          .catch((cause) => seam.onError(DICTATION_STEP.STOP_RECORDING, cause));
       }
 
       await recorderTail;
@@ -525,13 +521,13 @@ export async function releaseDictationAudio(seam: DictationAudioSeam): Promise<v
   try {
     await seam.setAudioActive(false);
   } catch (cause) {
-    seam.onError("Failed to deactivate the audio session", cause);
+    seam.onError(DICTATION_STEP.DEACTIVATE_AUDIO, cause);
   }
 
   try {
     await seam.setAudioMode(DICTATION_AUDIO_MODE.IDLE);
   } catch (cause) {
-    seam.onError("Failed to release the microphone", cause);
+    seam.onError(DICTATION_STEP.RELEASE_MICROPHONE, cause);
   }
 }
 

@@ -1,10 +1,11 @@
 import { SURFACE_PLATFORM } from "@repo/features/surface-open";
 import { checkedBridge, type MainBridge } from "@repo/host/bridge";
 import { WINDOW_LINE } from "@repo/host/bridge-channels";
-import { portTable, told } from "@repo/host/port-table";
+import { portTable } from "@repo/host/port-table";
 import type { TaskListCollections } from "@repo/host/task-list-following";
 import { actPort, installActPort, installAppBridge, openPushStream } from "@repo/panel/app-bridge";
 import { installAppPlatform } from "@repo/panel/app-platform";
+import { BOOT_STAGE, installBootFunnel, noteBootStage } from "@repo/panel/boot-funnel";
 import { installShownFailureReporter } from "@repo/panel/failure-report";
 import { PanelRoot } from "@repo/panel/panel-root";
 import {
@@ -17,6 +18,7 @@ import {
 import { queryClient } from "@repo/panel/query-client";
 import { installSendTracer } from "@repo/panel/send-traces";
 import { installSurfaceOpenRecorder } from "@repo/panel/surface-open-span";
+import { installSyncTelemetry } from "@repo/panel/sync-telemetry";
 import { followAppState } from "@repo/panel/use-app-state";
 import { liftBootFrame } from "@repo/ui/boot-frame";
 import { RELOAD_ROOM, ReloadState } from "@repo/ui/error-boundary";
@@ -51,8 +53,6 @@ export function mountWindow(
     ...checkedBridge({
       ...preloadWindow.appBridge,
       requestAppState: () => line.requestAppState([]),
-      pageTaskList: (...args) => told(line.pageTaskList(args)),
-      wantTaskListRows: (...args) => told(line.wantTaskListRows(args)),
     }),
     ...pushes.listeners,
   };
@@ -60,10 +60,13 @@ export function mountWindow(
   installAppBridge(bridge);
   installAppPlatform(DESKTOP_PLATFORM);
 
+  if (timing.timesStart) installBootFunnel({ client: queryClient });
+
   const sentry = startDesktopSentry();
   installPanelSpanRecorder(sentry.recordSpan);
   installSurfaceOpenRecorder(sentry.recordSpan, SURFACE_PLATFORM.DESKTOP);
   installSendTracer(sentry.traceSend);
+  installSyncTelemetry(sentry.metrics);
   installShownFailureReporter(sentry.reportShownFailure, queryClient);
 
   const rootElement = document.getElementById("root");
@@ -84,11 +87,13 @@ export function mountWindow(
 
     try {
       await pushes.opened;
+      noteBootStage(BOOT_STAGE.STARTED);
 
       const following = followAppState(queryClient);
       stopFollowing = following.stop;
       taskList = following.taskList;
       await following.written;
+      noteBootStage(BOOT_STAGE.STANDING);
 
       forgetRendererClientSignedOut(queryClient);
     } catch (error) {

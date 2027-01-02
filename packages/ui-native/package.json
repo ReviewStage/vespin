@@ -13,7 +13,8 @@
     "./sent-pictures-model": "./src/sent-pictures-model.js",
     "./thread-panel-model": "./src/thread-panel-model.js",
     "./share-sheet": "./src/share-sheet.js",
-    "./transcript-model": "./src/transcript-model.js"
+    "./transcript-model": "./src/transcript-model.js",
+    "./dictation-model": "./src/dictation-model.js"
   },
   "types": "./src/index.ts",
   "scripts": {

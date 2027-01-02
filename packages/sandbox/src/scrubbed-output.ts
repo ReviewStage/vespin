@@ -8,6 +8,11 @@ const DETAIL_CHARS = 300;
 
 const TOKEN_LIKE = /[A-Za-z0-9._~+-]{20,}=*/gu;
 
+const START_REASONS: ReadonlySet<string> = new Set([
+  "supervisor-did-not-start",
+  "cannot-create-job-root",
+]);
+
 const KNOWN_CREDENTIALS: readonly RegExp[] = [
   /\b(?:sk|pk|rk)-[A-Za-z0-9_-]{16,}/gu,
   /\bgh[opsur]_[A-Za-z0-9]{20,}/gu,
@@ -50,7 +55,10 @@ export function scrubbedOutput(text: string, secrets: readonly string[] = []): s
 }
 
 function withoutTokens(text: string): string {
-  return text.replace(TOKEN_LIKE, REDACTED).replace(/\s+/gu, " ").trim();
+  return text
+    .replace(TOKEN_LIKE, (run) => (START_REASONS.has(run) ? run : REDACTED))
+    .replace(/\s+/gu, " ")
+    .trim();
 }
 
 export function redactedDetail(text: string): string {

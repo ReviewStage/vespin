@@ -1,5 +1,5 @@
-import type { ListeningPortsAnswer, PortLabel } from "@repo/features/listening-ports-wire";
 import type { CommandAsk, CommandRun } from "@repo/sandbox";
+import type { ListeningPortsAnswer, PortLabel } from "@repo/wire/agent-ports";
 import { Result, Schema } from "effect";
 import { isSandboxServicePort } from "../sandbox-port-proxy.js";
 import { labelOf } from "./port-label.js";

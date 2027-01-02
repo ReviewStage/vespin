@@ -1,4 +1,4 @@
-import { and, eq, inArray, type SQL, sql } from "drizzle-orm";
+import { and, eq, inArray, type SQL, type SQLWrapper, sql } from "drizzle-orm";
 import { Effect, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
@@ -136,6 +136,19 @@ const deleteTargets = SqlSchema.void({
         ),
     ),
 });
+
+export function readersMarkOn(
+  { userId }: Pick<AccountDatabase, "userId">,
+  kind: Exclude<ReadStateTargetKind, typeof READ_STATE_TARGET.MANAGER_CHAT_THREAD>,
+  id: string | SQLWrapper,
+): SQL | undefined {
+  return and(
+    eq(readState.userId, userId),
+    eq(readState.targetKind, kind),
+    eq(readState.targetId, sql`${id}::text`),
+    eq(readState.scopeId, ""),
+  );
+}
 
 interface Key {
   readonly targetKind: ReadStateTargetKind;

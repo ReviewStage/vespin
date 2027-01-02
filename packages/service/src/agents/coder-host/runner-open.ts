@@ -1,14 +1,16 @@
 import { randomUUID } from "node:crypto";
+import { agentBootOf } from "@repo/database/models/agent-boot-store";
 import type { Agent } from "@repo/database/models/agent-store";
 import {
   claimRuntimeSession,
   recordedRuntimeSession,
 } from "@repo/database/models/recorded-session";
 import { ANY_LAUNCH } from "@repo/database/models/runner-line-store";
+import { BOOT_PHASE } from "@repo/features/agent-boot";
 import { HARNESS_SPEC } from "@repo/features/harness-spec";
 import { failureKind } from "@repo/runtime/effect";
 import { isStartLimited } from "@repo/sandbox";
-import { Clock, Effect } from "effect";
+import { Clock, Effect, Option } from "effect";
 import {
   MACHINE_UP,
   SESSION_SEND_OUTCOME,
@@ -136,10 +138,16 @@ export const bootSession = (ctx: RunnerContext, conversationId: string, attempt:
 
       const up = holdingRunner(
         agent.id,
-        openedPlace(ctx, agent, sessionId, layout, undefined, credential),
+        Effect.gen(function* () {
+          const boot = Option.getOrUndefined(yield* agentBootOf(agent.id));
+
+          if (boot?.phase === BOOT_PHASE.READY) return MACHINE_UP.BOOT_ENDED;
+          yield* openedPlace(ctx, agent, sessionId, layout, undefined, credential);
+
+          return layout.linesRead ? MACHINE_UP.READY : MACHINE_UP.AWAITS_HOST;
+        }),
         CODER.RUNNER_LEASE.SEND_WAIT,
       ).pipe(
-        Effect.as(layout.linesRead ? MACHINE_UP.READY : MACHINE_UP.AWAITS_HOST),
         Effect.catchIf(imageDownloading, () => Effect.succeed(MACHINE_UP.AWAITS_IMAGE)),
         Effect.catchIf(isStartLimited, (failure) => {
           const said = `A ${HARNESS_SPEC[ctx.harness.harness].name} boot waits for a sandbox start: ${keptFailureWords(failure.message)}`;

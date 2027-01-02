@@ -1,16 +1,19 @@
 import { ACCOUNT_STATUS } from "@repo/credentials/snapshot";
-import type { AppStateSnapshot } from "@repo/host/app-state";
+import type { TaskListParts } from "@repo/features/tasks-view";
 import {
-  type AppStateBridgeReads,
-  type FollowedAppState,
-  followAppStateOver,
-  selectWorkspaces,
-} from "@repo/host/app-state-reads";
+  type AppStateSnapshot,
+  TASK_LIST_PARTS,
+  type TaskListPartMoved,
+} from "@repo/host/app-state";
+import { selectAccountId, selectWorkspaces } from "@repo/host/app-state-reads";
 import { appStateStore } from "@repo/host/app-state-slices";
 import { useAppState } from "@repo/host/react";
 import { type TaskListCollections, taskListFollowing } from "@repo/host/task-list-following";
 import { notifyManager, type QueryClient } from "@tanstack/react-query";
 import { noteDelivered } from "../launch-phases.js";
+import { LIVE_STEP, noteLiveStep } from "../live-steps.js";
+import { switches } from "../switch-watch.js";
+import type { AppStateObserved } from "./app-state-observed.js";
 
 export { useAppState };
 
@@ -28,47 +31,63 @@ function accountKeyOf({ account }: AppStateSnapshot): string | undefined {
   return account.status === ACCOUNT_STATUS.SIGNED_IN ? (account.id ?? account.email) : undefined;
 }
 
-export interface FollowedAppStateInto extends FollowedAppState {
+export interface FollowedAppStateInto {
   readonly taskList: TaskListCollections;
   readonly indexTaskList: () => boolean;
+  readonly stop: () => void;
+}
+
+const WINDOW: AppStateSnapshot["window"] = { fullScreen: false };
+
+function listsMoved(held: TaskListParts, next: TaskListParts): readonly TaskListPartMoved[] {
+  return TASK_LIST_PARTS.filter((part) => next[part] !== held[part]).map((part) => ({
+    key: [part],
+    value: next[part],
+  }));
 }
 
 export function followAppStateInto(
-  bridge: AppStateBridgeReads,
+  state: AppStateObserved,
   client: QueryClient,
 ): FollowedAppStateInto {
   const taskList = taskListFollowing();
+  let version: number | undefined;
+  let lists: TaskListParts | undefined;
 
-  const followed = followAppStateOver(
-    bridge,
-    (state) => {
-      const held = appState.now();
-      const accountMoved = held !== undefined && accountKeyOf(held) !== accountKeyOf(state);
+  const read = (): void => {
+    const next: AppStateSnapshot = { ...state.snapshot(), window: WINDOW };
 
-      appState.write(state);
+    if (next.version === version) return;
+    version = next.version;
 
-      if (accountMoved) void client.resetQueries();
-      noteDelivered();
+    const nextLists = state.taskList();
 
-      return undefined;
-    },
-    (message, cause) => {
-      console.error(message, cause);
-    },
-    {
-      heard: ({ taskList: rows }) => {
-        if (rows !== undefined) taskList.deliver(rows);
-      },
-      read: (read, lists) => taskList.write(read.version, lists),
-    },
-  );
+    if (lists === undefined) taskList.write(version, nextLists);
+    else if (nextLists !== lists) {
+      taskList.deliver({ version, moved: listsMoved(lists, nextLists) });
+    }
+
+    lists = nextLists;
+
+    const held = appState.now();
+    const accountMoved = held !== undefined && accountKeyOf(held) !== accountKeyOf(next);
+
+    switches.accountHeard(selectAccountId(next));
+    appState.write(next);
+
+    if (accountMoved) void client.resetQueries();
+    noteDelivered();
+    noteLiveStep(LIVE_STEP.DELIVERED);
+  };
+
+  read();
+  const stopHearing = state.hear(read);
 
   return {
-    ...followed,
     taskList: taskList.collections,
     indexTaskList: taskList.index,
     stop: () => {
-      followed.stop();
+      stopHearing();
       appState.write(undefined);
       taskList.stop();
     },

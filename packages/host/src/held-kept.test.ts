@@ -4,8 +4,10 @@ import { DatabaseSync } from "node:sqlite";
 import { NodeFileSystem } from "@effect/platform-node";
 import { it } from "@effect/vitest";
 import { temporaryDirectoryScoped } from "@repo/runtime/testing";
-import { Effect, Fiber, Schema } from "effect";
+import { SyncTelemetry } from "@repo/sync";
+import { Context, Effect, Fiber, Schema } from "effect";
 import { TestClock } from "effect/testing";
+import { vi } from "vitest";
 import { type AccountSql, accountSqlOver, inOneTurn } from "./account-sql.js";
 import { initialAppState } from "./client/app-state-store.js";
 import { HOST_ACTS } from "./contract/index.js";
@@ -14,18 +16,24 @@ import {
   HELD_KEPT_CHARACTERS,
   HELD_KEPT_CHARACTERS_A_SWEEP,
   HELD_KEPT_CHARACTERS_EACH,
+  HELD_KEPT_CHARACTERS_SWEPT_TO,
   type HeldKeptStore,
   keptAsIs,
   keptNested,
   localHeldKept,
 } from "./held-kept.js";
+import { HELD_READ_OVER_ROOM_GONE } from "./held-read-sweep.js";
 import type { HostActTable } from "./host-acts.js";
 import { keptNowOf } from "./kept-now.js";
+import { portedAccountStore } from "./kept-sqlite-remote.js";
 import type { KeptReadNow, LocalDatabaseConnection } from "./local-database.js";
 import { CREATE_TABLES } from "./local-tables.js";
 import { nodeSqlitePrimitives } from "./node/index.js";
+import { storageTelemetry, storageTelemetryIn } from "./storage-telemetry.js";
 import { TEST_RUN } from "./testing/app-state.js";
+import { inProcessOver } from "./testing/in-process-kept-store.js";
 import { memoryKept } from "./testing/memory-kept.js";
+import { recordingTelemetry } from "./testing/recording-telemetry.js";
 
 interface ButtonKey {
   readonly agentId: string;
@@ -126,7 +134,7 @@ const accountSql = (readsNow: (reader: KeptReadNow) => KeptReadNow | undefined) 
 const PAGES = HOST_ACTS.TASKS_PAGES_FOLLOW;
 
 const pagesKept = (sql: AccountSql) =>
-  keptAsIs(accountHeldKept(sql), {
+  keptAsIs(accountHeldKept(sql, storageTelemetryIn(Context.empty())), {
     read: "pages",
     version: 1,
     entries: 10,
@@ -247,52 +255,130 @@ const localWatched = Effect.gen(function* () {
   };
 
   return {
-    store: localHeldKept(connection),
+    store: localHeldKept(connection, yield* storageTelemetry),
     ran,
     room: Effect.sync(() => roomOf(database.prepare(ROOM).all())[0].room),
   } satisfies WatchedStore;
 });
 
-const accountWatched = Effect.gen(function* () {
-  const sql = yield* accountSql((reader) => reader);
-  const ran: string[] = [];
+const watchedOver = (sql: AccountSql) =>
+  Effect.gen(function* () {
+    const ran: string[] = [];
 
-  return {
-    store: accountHeldKept({
-      ...sql,
-      batch: (statements) => {
-        ran.push(...statements.map((statement) => statement.sql));
+    return {
+      store: accountHeldKept(
+        {
+          ...sql,
+          heldReadsSwept: (within) => {
+            ran.push(HELD_READ_OVER_ROOM_GONE);
 
-        return sql.batch(statements);
-      },
-    }),
-    ran,
-    room: Effect.promise(async () => roomOf(await sql.all(ROOM))[0].room),
-  } satisfies WatchedStore;
+            return sql.heldReadsSwept(within);
+          },
+        },
+        yield* storageTelemetry,
+      ),
+      ran,
+      room: Effect.promise(async () => roomOf(await sql.all(ROOM))[0].room),
+    } satisfies WatchedStore;
+  });
+
+const accountWatched = Effect.flatMap(
+  accountSql((reader) => reader),
+  watchedOver,
+);
+
+const portedWatched = Effect.gen(function* () {
+  const { sql } = yield* Effect.acquireRelease(
+    Effect.promise(() =>
+      portedAccountStore(
+        inProcessOver(() => nodeSqlitePrimitives(":memory:")),
+        "account.sqlite",
+        Number.MAX_SAFE_INTEGER,
+      ),
+    ),
+    ({ close }) => Effect.promise(close),
+  );
+
+  yield* Effect.promise(() => sql.batch([{ sql: CREATE_TABLES }]));
+
+  return yield* watchedOver(sql);
 });
 
 it.effect.each([
-  { name: "local", watched: localWatched },
-  { name: "account", watched: accountWatched },
-])("the $name store stays within its room without sizing every kept answer at each write", (each) =>
-  Effect.gen(function* () {
-    const { store, ran, room } = yield* each.watched;
-    const json = "x".repeat(HELD_KEPT_CHARACTERS_EACH);
-    const writes = (HELD_KEPT_CHARACTERS / HELD_KEPT_CHARACTERS_EACH) * 1.5;
-    const nameOf = (key: number) => ({ read: "pages", version: 1, key: String(key) });
+  { name: "local", measuredAs: "local", watched: localWatched },
+  { name: "account", measuredAs: "account", watched: accountWatched },
+  { name: "account's own process", measuredAs: "account", watched: portedWatched },
+])(
+  "the $name store stays within its room without sizing every kept answer at each write, and measures each sweep by counts alone",
+  (each) => {
+    const recording = recordingTelemetry();
 
-    for (let key = 0; key < writes; key += 1) {
-      yield* store.kept(nameOf(key), json, { entries: writes, characters: json.length });
-      yield* TestClock.adjust(1);
-      const held = yield* room;
-      assert.ok(held <= HELD_KEPT_CHARACTERS, `${held} held`);
-    }
+    return Effect.gen(function* () {
+      const { store, ran, room } = yield* each.watched;
+      const json = "x".repeat(HELD_KEPT_CHARACTERS_EACH);
+      const writes = (HELD_KEPT_CHARACTERS / HELD_KEPT_CHARACTERS_EACH) * 1.5;
+      const nameOf = (key: number) => ({ read: "pages", version: 1, key: `task-${key}` });
 
-    assert.equal(yield* store.loaded(nameOf(0)), undefined, "the oldest goes");
-    assert.equal(yield* store.loaded(nameOf(writes - 1)), json, "the newest stands");
+      for (let key = 0; key < writes; key += 1) {
+        yield* store.kept(nameOf(key), json, { entries: writes, characters: json.length });
+        yield* TestClock.adjust(1);
+        const held = yield* room;
+        assert.ok(held <= HELD_KEPT_CHARACTERS, `${held} held`);
+      }
 
-    const scans = ran.filter((sql) => sql.includes("SELECT read, key")).length;
-    const most = 1 + (writes * json.length) / HELD_KEPT_CHARACTERS_A_SWEEP;
-    assert.ok(scans > 0 && scans <= most, `${scans} scans over ${writes} writes`);
-  }).pipe(Effect.scoped),
+      assert.equal(yield* store.loaded(nameOf(0)), undefined, "the oldest goes");
+      assert.equal(yield* store.loaded(nameOf(writes - 1)), json, "the newest stands");
+
+      const scans = ran.filter((sql) => sql.includes("SELECT read, key")).length;
+      const most = 1 + (writes * json.length) / HELD_KEPT_CHARACTERS_A_SWEEP;
+      assert.ok(scans > 0 && scans <= most, `${scans} scans over ${writes} writes`);
+
+      const swept = recording.of("storage.held_read.sweep_characters");
+      const evicted = recording.of("storage.held_read.sweep_evicted");
+
+      const total = (of: readonly { readonly value: number }[]) =>
+        of.reduce((sum, { value }) => sum + value, 0);
+
+      assert.equal(recording.of("storage.held_read.sweep").length, scans);
+      assert.equal(swept.length, scans);
+      assert.equal(swept[0]?.value, json.length, "the first write's sweep finds it alone");
+      assert.equal(evicted[0]?.value, 0);
+      assert.ok(swept.some(({ value }) => value > HELD_KEPT_CHARACTERS_SWEPT_TO));
+      assert.equal(total(evicted), writes - (yield* room) / json.length);
+
+      const measures = recording.metrics.filter(({ name }) =>
+        name.startsWith("storage.held_read."),
+      );
+
+      assert.ok(measures.every(({ value }) => Number.isFinite(value) && value >= 0));
+      assert.deepEqual(
+        new Set(measures.map(({ attributes }) => JSON.stringify(attributes))),
+        new Set([JSON.stringify({ store: each.measuredAs })]),
+      );
+    }).pipe(Effect.scoped, Effect.provide(recording.layer));
+  },
 );
+
+it.effect("a held read that takes over 50ms at once is reported by its phase alone", () => {
+  const telemetry = recordingTelemetry();
+
+  return Effect.gen(function* () {
+    let now = 0;
+
+    const sql = yield* accountSql((reader) => (query, parameters) => {
+      now += 60;
+
+      return reader(query, parameters);
+    });
+
+    yield* Effect.acquireRelease(
+      Effect.sync(() => vi.spyOn(performance, "now").mockImplementation(() => now)),
+      (clock) => Effect.sync(() => clock.mockRestore()),
+    );
+
+    yield* pagesKept(sql).loaded("a member's task");
+    assert.deepEqual(telemetry.named("host.delivery.slow"), [
+      { name: "host.delivery.slow", value: 60, attributes: { phase: "read_now" } },
+    ]);
+  }).pipe(Effect.scoped, Effect.provideService(SyncTelemetry, telemetry.sink));
+});

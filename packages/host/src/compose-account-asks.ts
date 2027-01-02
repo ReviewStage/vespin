@@ -28,7 +28,6 @@ import { MACHINE_ASKS_READ } from "@repo/features/machine-ask-live";
 import { MACHINES_READ } from "@repo/features/machine-live";
 import { WORKSPACE_MEMORIES_READ } from "@repo/features/memory-live";
 import { CHATGPT_DEVICE_LOGIN, type ProviderKeysAnswer } from "@repo/features/provider-key-wire";
-import { sentListedSchema } from "@repo/features/sent-wire";
 import { VIEW_CHOICES_READ } from "@repo/features/view-choice-live";
 import {
   declaredWrite,
@@ -37,6 +36,7 @@ import {
   NOT_KEPT,
   type WriteDeclaration,
 } from "@repo/sync";
+import { sentListedSchema } from "@repo/wire/sent";
 import { Clock, Duration, Effect, Option, Schedule, Schema, type Scope } from "effect";
 import * as HttpClient from "effect/http/HttpClient";
 import {

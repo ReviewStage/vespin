@@ -60,8 +60,9 @@ import {
   type WebhookSource,
   webhookIngress,
 } from "../intake/webhook-ingress.js";
+import { WEBHOOK_PROVIDER } from "../intake/webhook-metrics.js";
 import { hostedKeyRing } from "../orpc/base.js";
-import { QUEUE_ACKNOWLEDGED, queueConsumer } from "../queues/queue-consumer.js";
+import { QUEUE_ACKNOWLEDGED, QUEUE_UNDECODABLE, queueConsumer } from "../queues/queue-consumer.js";
 import { ANY_METHOD } from "../route.js";
 import {
   type HmacSignature,
@@ -191,7 +192,7 @@ const LifecycleEventSchema = Schema.Struct({
 type LifecycleEvent = typeof LifecycleEventSchema.Type;
 
 const SLACK_HMAC: HmacSignature = {
-  source: "slack",
+  source: WEBHOOK_PROVIDER.SLACK,
   header: SLACK_SIGNATURE.HEADER,
   encoding: "hex",
   prefix: `${SLACK_SIGNATURE.VERSION}=`,
@@ -711,7 +712,7 @@ export function slackInboundHandler(
         if (Option.isNone(decoded)) {
           yield* Effect.logError("a slack-inbound message did not decode; it is dropped");
 
-          return QUEUE_ACKNOWLEDGED;
+          return QUEUE_UNDECODABLE;
         }
 
         yield* actOnInbound(decoded.value).pipe(
@@ -751,6 +752,7 @@ function urlCheck(payload: UnparsedWireValue, heard: string) {
 const SLACK_SOURCE = {
   signature: SLACK_HMAC,
   maximumBytes: MAXIMUM_REQUEST_BYTES,
+  retryHeader: SLACK_RETRY_HEADER,
   parse: ({ headers }, body) => requestPayload(headers["content-type"], body),
   deliveryId: (_request, payload) => requestKey(payload),
 } as const satisfies Partial<WebhookSource<WebhookCredential, never>>;
@@ -800,7 +802,7 @@ const eventsEndpoint = webhookIngress({
     ),
   refusedWarning: "A Slack request was refused: its signature did not hold",
   handle: actOnEvent,
-});
+}).pipe(Effect.withSpan("web/slackEventsEndpoint"));
 
 const managerAgentId = (request: HttpServerRequest.HttpServerRequest) => {
   const url = HttpServerRequest.toURL(request);
@@ -854,12 +856,12 @@ const managerEventsEndpoint = webhookIngress({
 
     return hostedJsonResponse(200, {});
   }),
-});
+}).pipe(Effect.withSpan("web/slackManagerEventsEndpoint"));
 
 const managerInteractivityEndpoint = webhookIngress({
   ...MANAGER_SOURCE,
   handle: (delivery, { app }) => handedInbound(delivery, app),
-});
+}).pipe(Effect.withSpan("web/slackManagerInteractivityEndpoint"));
 
 export const slackManagerEventsApp = Layer.mergeAll(
   HttpRouter.add(ANY_METHOD, SLACK_MANAGER_ROUTE.EVENTS, hostedRefusing(managerEventsEndpoint)),

@@ -1,5 +1,5 @@
+import { laterRowFields } from "@repo/wire/later";
 import { Schema } from "effect";
-import { laterRowFields } from "./later-wire.js";
 import {
   LIVE_MODE,
   LIVE_PARAM,

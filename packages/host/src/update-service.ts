@@ -61,7 +61,7 @@ const SILENT_NETWORK_ERROR_PATTERNS = [
   "ECONNRESET",
 ] as const;
 
-function isNetworkErrorMessage(message: string): boolean {
+export function isNetworkErrorMessage(message: string): boolean {
   return SILENT_NETWORK_ERROR_PATTERNS.some((pattern) => message.includes(pattern));
 }
 
@@ -586,9 +586,7 @@ export class UpdateService {
     if (QUIET_EVENTS.has(event.kind) || readyUnchanged(previous, next)) return true;
     this.#snapshot = snapshotOf(next);
 
-    try {
-      this.#onChange(this.#snapshot);
-    } catch {}
+    this.#onChange(this.#snapshot);
 
     return true;
   }

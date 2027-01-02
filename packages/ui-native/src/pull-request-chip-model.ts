@@ -1,3 +1,4 @@
+import type { StatusTone } from "@repo/brand/status-tone";
 import { CHECK_SUMMARY, PULL_REQUEST_STATE } from "@repo/features/agent-wire";
 import {
   CHECK_SUMMARY_WORDS,
@@ -8,7 +9,6 @@ import {
 import type { Glyph, MarkLook } from "./glyph.js";
 import { PULL_REQUEST_LOOK } from "./inbox-line-model.js";
 import { CHECK_SUMMARY_LOOK } from "./pull-request-look.js";
-import type { StatusTone } from "./tokens/status-tone.js";
 
 export interface PullRequestChipLook {
   readonly glyph: Glyph;

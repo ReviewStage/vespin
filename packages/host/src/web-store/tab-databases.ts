@@ -1,3 +1,5 @@
+import { type StorageTelemetry, type TabStore, timed } from "../storage-telemetry.js";
+
 const STORE_PREFIX = "vespin.local";
 
 export const DATABASE_VERSION = 1;
@@ -8,21 +10,15 @@ export const QUEUES_DATABASE_VERSION = 2;
 
 export const QUEUE_STORE = {
   OUTBOX: "outbox",
-  REFUSED: "refused",
   DRAFT: "draft",
   META: "meta",
 } as const;
 
-export const QUEUE_STORES = [
-  QUEUE_STORE.OUTBOX,
-  QUEUE_STORE.REFUSED,
-  QUEUE_STORE.DRAFT,
-  QUEUE_STORE.META,
-];
+const UNUSED_REFUSED_STORE = "refused";
+
+export const QUEUE_STORES = [QUEUE_STORE.OUTBOX, QUEUE_STORE.DRAFT, QUEUE_STORE.META];
 
 export const GENERATION_KEY = "generation";
-
-export const OUTBOX_KEY_INDEX = "key";
 
 export const STORE = {
   ROW: "row",
@@ -48,17 +44,6 @@ export const HELD_READ_INDEX = {
   READ_AGE: "readAge",
   AGE: "age",
 } as const;
-
-export interface OutboxRecord {
-  readonly name: string;
-  readonly key: string;
-  readonly input: string;
-  readonly at: number;
-}
-
-export interface RefusedRecord {
-  readonly entry: string;
-}
 
 export interface DraftRecord {
   readonly task: string;
@@ -101,7 +86,13 @@ function committed(transaction: IDBTransaction): Promise<void> {
   });
 }
 
-export async function inTransaction<T>(
+export interface TabDatabase {
+  readonly connection: IDBDatabase;
+  readonly store: TabStore;
+  readonly telemetry: StorageTelemetry;
+}
+
+async function transacted<T>(
   database: IDBDatabase,
   stores: readonly string[],
   mode: IDBTransactionMode,
@@ -124,6 +115,18 @@ export async function inTransaction<T>(
     await done.catch(() => undefined);
     throw cause;
   }
+}
+
+export function inTransaction<T>(
+  { connection, store, telemetry }: TabDatabase,
+  stores: readonly string[],
+  mode: IDBTransactionMode,
+  step: (transaction: IDBTransaction) => Promise<T>,
+): Promise<T> {
+  return timed(
+    () => transacted(connection, stores, mode, step),
+    (timing) => telemetry.tabTransacted(store, mode, timing),
+  );
 }
 
 export function upgraded(database: IDBDatabase): void {
@@ -154,11 +157,11 @@ export function queuesUpgraded(database: IDBDatabase): void {
       autoIncrement: true,
     });
 
-    outbox.createIndex(OUTBOX_KEY_INDEX, "key", { unique: true });
+    outbox.createIndex("key", "key", { unique: true });
   }
 
-  if (!stands(QUEUE_STORE.REFUSED)) {
-    database.createObjectStore(QUEUE_STORE.REFUSED, { keyPath: "seq", autoIncrement: true });
+  if (!stands(UNUSED_REFUSED_STORE)) {
+    database.createObjectStore(UNUSED_REFUSED_STORE, { keyPath: "seq", autoIncrement: true });
   }
 
   if (!stands(QUEUE_STORE.DRAFT))
@@ -167,14 +170,23 @@ export function queuesUpgraded(database: IDBDatabase): void {
   if (!stands(QUEUE_STORE.META)) database.createObjectStore(QUEUE_STORE.META, { keyPath: "key" });
 }
 
-export function opened(
+export async function opened(
   databases: IDBFactory,
   name: string,
   version: number,
   upgrade: (database: IDBDatabase) => void,
-): Promise<IDBDatabase> {
-  const request = databases.open(name, version);
-  request.onupgradeneeded = () => upgrade(request.result);
+  store: TabStore,
+  telemetry: StorageTelemetry,
+): Promise<TabDatabase> {
+  const connection = await timed(
+    async () => {
+      const request = databases.open(name, version);
+      request.onupgradeneeded = () => upgrade(request.result);
 
-  return requested(request);
+      return requested(request);
+    },
+    (timing) => telemetry.tabOpened(store, timing),
+  );
+
+  return { connection, store, telemetry };
 }

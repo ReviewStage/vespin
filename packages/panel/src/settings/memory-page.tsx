@@ -101,7 +101,7 @@ import { MemberDirectory, useMemberDirectory } from "../member-directory.js";
 import { useHandedWords } from "../tasks/box-words.js";
 import { linkChip } from "../tasks/mention-chip.js";
 import { MessageBox, useMessageBox } from "../tasks/message-box.js";
-import { useMentionDoors } from "../tasks/task-mentions.js";
+import { useMentionDoors } from "../tasks/task-mentions-context.js";
 import { useKnownNames } from "../tasks/use-known-names.js";
 import { useOpenPlace } from "../tasks/use-open-link.js";
 import { Time } from "../time.js";

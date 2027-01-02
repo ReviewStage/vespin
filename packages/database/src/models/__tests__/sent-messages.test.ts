@@ -9,8 +9,8 @@ import {
   type InboxAnswers,
 } from "@repo/features/inbox-wire";
 import { MANAGER_CHAT_AUTHOR, type ManagerChatAttachment } from "@repo/features/manager-chat-live";
-import { SENT_PLACE } from "@repo/features/sent-wire";
 import { MESSAGE_CHANNEL, MESSAGE_ROLE } from "@repo/wire";
+import { SENT_PLACE } from "@repo/wire/sent";
 import { eq } from "drizzle-orm";
 import { Effect } from "effect";
 import { Database } from "../../core/query.js";

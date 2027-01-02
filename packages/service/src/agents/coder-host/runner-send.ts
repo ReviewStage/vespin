@@ -1,4 +1,5 @@
 import type { InputLine } from "@repo/agent-runner/protocol";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { turnRunningIn } from "@repo/database/models/abandoned-turns";
 import { sessionSandboxOf } from "@repo/database/models/agent-session-sandboxes";
 import {
@@ -11,6 +12,7 @@ import {
 } from "@repo/database/models/agent-store";
 import {
   ANY_LAUNCH,
+  discardRunnerLine,
   requeueRunnerLine,
   runnerLineWaitingSince,
 } from "@repo/database/models/runner-line-store";
@@ -458,10 +460,14 @@ export const retrySend = (
     const first = messageLine(ctx, message, layout);
     const sent = { ...first, line: { ...first.line, resent: true } };
 
+    const lineFreed = replayed
+      ? discardRunnerLine(yield* memberDb(ctx.userId), agent.id, sent.line.uuid)
+      : requeueRunnerLine(ctx.userId, agent.id, sent.line.uuid);
+
     return yield* holdingRunner(
       agent.id,
       Effect.andThen(
-        layout.linesRead ? requeueRunnerLine(ctx.userId, agent.id, sent.line.uuid) : Effect.void,
+        layout.linesRead ? lineFreed : Effect.void,
         sendHolding(ctx, sessionId, message, layout, sent, false, true, replayed),
       ),
       CODER.RUNNER_LEASE.SEND_WAIT,

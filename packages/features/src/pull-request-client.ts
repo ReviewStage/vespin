@@ -5,11 +5,7 @@ import { type AccountCallEffects, accountCall, type HostedServiceOptions } from 
 import { AGENT_CALL_FAILURE, type AgentGitHubImageView } from "./agent-view.js";
 import type { ConversationPaging } from "./agent-wire.js";
 import { hostedCall } from "./hosted-call.js";
-import { HOSTED_DEADLINE, type HostedClient, hostedClient } from "./hosted-link.js";
-import {
-  PULL_REQUEST_CHAPTERS_RENAMES,
-  type PullRequestChaptersAnswerView,
-} from "./pull-request-chapters-view.js";
+import { type HostedClient, hostedClient } from "./hosted-link.js";
 import type {
   RepositoryChangesAnswerView,
   RepositoryEditHistoryAnswerView,
@@ -130,16 +126,6 @@ export class HostedPullRequestClient {
       query: numberedQuery(key),
       body: admitted,
     });
-  }
-
-  generateChapters(
-    key: RepositoryPullRequestParams,
-  ): Effect.Effect<PullRequestChaptersAnswerView, never, HttpClient.HttpClient> {
-    return hostedCall(
-      this.#hosted.pullRequestChapters.repositoryGenerate,
-      { query: numberedQuery(key) },
-      { as: PULL_REQUEST_CHAPTERS_RENAMES, deadline: HOSTED_DEADLINE.CHAPTERS },
-    );
   }
 
   githubImage(

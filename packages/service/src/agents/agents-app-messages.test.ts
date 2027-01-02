@@ -19,15 +19,15 @@ import {
 } from "@repo/database/models/manager-chat-messages";
 import { readManagerChatReactions } from "@repo/database/models/manager-chat-reactions";
 import { removeProviderKey } from "@repo/database/models/provider-key-store";
+import { markTargetDone, readReadState } from "@repo/database/models/read-state";
 import {
   linkSlackInstallation,
   recordSlackChatMessage,
 } from "@repo/database/models/slack-installation-store";
 import { readTask } from "@repo/database/models/task-store";
-import { markThreadDone, readThreadMarks } from "@repo/database/models/thread-reads";
 import { storeWriter } from "@repo/database/models/writer";
+import { READ_STATE_TARGET } from "@repo/database/read-state-vocabulary";
 import { agentTable } from "@repo/database/schemas/agent";
-import { agentBootTable } from "@repo/database/schemas/agent-boot";
 import { queuedMessage } from "@repo/database/schemas/agent-queue";
 import { inboxMessage } from "@repo/database/schemas/inbox-message";
 import { managerChatReaction } from "@repo/database/schemas/manager-chat-reaction";
@@ -42,9 +42,9 @@ import {
   madeManagerInPlace,
   messagePinsOf,
   openWorkspace,
+  setAgentBoot,
   startTask,
 } from "@repo/database/testing";
-import { THREAD_KIND } from "@repo/database/thread-read-vocabulary";
 import { HOSTED_API_ERROR } from "@repo/features";
 import { BOOT_PHASE } from "@repo/features/agent-boot";
 import { endLineParts } from "@repo/features/agent-end-line";
@@ -82,7 +82,6 @@ import { MENTION_KIND, mentionMarkdown } from "@repo/features/mention-link";
 import { messagePreviewAnswerSchema } from "@repo/features/message-preview-wire";
 import { PROVIDER_KEY_KIND, PROVIDER_KEY_PROVIDER } from "@repo/features/provider-key-wire";
 import { taskDeleteAnswerSchema } from "@repo/features/task-wire";
-import { RUN_ON_MAC_OFF, workspaceToolsAnswerSchema } from "@repo/features/workspace-tools-wire";
 import { memorySandbox } from "@repo/sandbox/testing";
 import {
   MESSAGE_CHANNEL,
@@ -90,6 +89,7 @@ import {
   SANDBOX_PROVIDER,
   type WireBoundaryInput,
 } from "@repo/wire";
+import { RUN_ON_MAC_OFF, workspaceToolsAnswerSchema } from "@repo/wire/agents";
 import { sentLineId } from "@repo/wire/host-ids";
 import { mp4Bytes, pngBytes } from "@repo/wire/testing";
 import { eq } from "drizzle-orm";
@@ -1561,18 +1561,11 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
 
         yield* madeManagerInPlace(agent.id);
         yield* joinWorkspace(task.workspaceId, other);
-        yield* db
-          .insert(agentBootTable)
-          .values({
-            agentId: agent.id,
-            phase: BOOT_PHASE.STARTING,
-            phaseAt: new Date(now),
-            deadlineAt: new Date(now + 60_000),
-          })
-          .onConflictDoUpdate({
-            target: agentBootTable.agentId,
-            set: { phase: BOOT_PHASE.STARTING },
-          });
+        yield* setAgentBoot(agent.id, {
+          phase: BOOT_PHASE.STARTING,
+          phaseAt: new Date(now),
+          deadlineAt: new Date(now + 60_000),
+        });
 
         const id = randomUUID();
 
@@ -1846,10 +1839,14 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
 
         const doneMarks = (userId: string) =>
           Effect.map(
-            readThreadMarks(userId, THREAD_KIND.MANAGER_CHAT, [
-              { agentId: agent.id, threadId: release },
-            ]),
-            (marks) => marks.map((mark) => mark.doneThrough?.getTime()),
+            Effect.flatMap(memberDb(userId), (db) =>
+              readReadState(db, {
+                kind: READ_STATE_TARGET.MANAGER_CHAT_THREAD,
+                agentId: agent.id,
+                threadId: release,
+              }),
+            ),
+            ({ doneThrough }) => [doneThrough?.getTime()],
           );
 
         assert.deepEqual(
@@ -1874,9 +1871,9 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
           yield* done(owner, true),
         );
 
-        const stale = yield* markThreadDone(
-          owner,
-          { agentId: agent.id, kind: THREAD_KIND.MANAGER_CHAT, threadId: release },
+        const stale = yield* markTargetDone(
+          yield* memberDb(owner),
+          { agentId: agent.id, kind: READ_STATE_TARGET.MANAGER_CHAT_THREAD, threadId: release },
           new Date(0),
         );
 

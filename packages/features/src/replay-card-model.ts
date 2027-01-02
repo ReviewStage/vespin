@@ -1,3 +1,4 @@
+import { type DrawnCall, drawnCall } from "@repo/agent-runner/native-tool-calls";
 import { isRecord, isWireArray, MESSAGE_ROLE, valueFromJsonText, type WireValue } from "@repo/wire";
 import { TOOL_PART_STATE, type ToolPartState } from "@repo/wire/ui-messages";
 import { AGENT_PART, agentParts, isTaskCall, messageWords } from "./agent-parts.js";
@@ -21,7 +22,6 @@ import {
   type AgentTodos,
   type AgentTranscriptMessage,
 } from "./agent-wire.js";
-import { type DrawnCall, drawnCall } from "./native-tool-calls.js";
 import { PRODUCT_NAME } from "./product-name.js";
 import { TOOL_BLOCK } from "./tool-call-block.js";
 import {

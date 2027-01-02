@@ -1475,7 +1475,12 @@ const freshBoot = (bootstrap: CommandRun, setup = SETUP_SCRIPTS, seed?: string) 
         run: ({ ask }) =>
           ask.args.some((arg) => arg.endsWith("/bootstrap.sh")) ? bootstrap : undefined,
       },
-      { name: provider, ...(seed === undefined ? undefined : { ids: SANDBOX_IDS.OPAQUE }) },
+      {
+        name: provider,
+        ...(seed === undefined
+          ? undefined
+          : { ids: SANDBOX_IDS.OPAQUE, pausedSavedAfter: Duration.minutes(30) }),
+      },
     );
 
     const userId = yield* openGithubUser();

@@ -5,6 +5,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import type { Connection } from "effect/sql/SqlConnection";
 import { SqlError, UnknownError } from "effect/sql/SqlError";
 import * as Statement from "effect/sql/Statement";
+import { queryTimed } from "./database-metrics.js";
 import { watchedCheckouts } from "./pool-checkout.js";
 
 type WatchedPoolConfig = Pick<
@@ -14,17 +15,25 @@ type WatchedPoolConfig = Pick<
 
 const CHANNEL_NAME_BYTES = 63;
 
+const NOTIFY = "SELECT pg_notify($1, $2)";
+
 const PG_JSON = Statement.custom<PgClient.PgCustom>("PgJson");
 
 function connectionOver(session: PgConnection.PgConnection): Connection {
-  const rows = (sql: string, params: ReadonlyArray<unknown>, prepare = true) =>
-    Effect.map(session.query(sql, params, prepare), (result) => result.rows);
+  const query = (sql: string, params: ReadonlyArray<unknown>, prepare?: boolean) =>
+    queryTimed(sql, session.query(sql, params, prepare));
+
+  const values = (sql: string, params: ReadonlyArray<unknown>, prepare?: boolean) =>
+    queryTimed(sql, session.queryValues(sql, params, prepare));
+
+  const rows = (sql: string, params: ReadonlyArray<unknown>, prepare?: boolean) =>
+    Effect.map(query(sql, params, prepare), (result) => result.rows);
 
   return {
     execute: (sql, params) => rows(sql, params),
-    executeRaw: (sql, params) => session.query(sql, params),
-    executeValues: (sql, params) => session.queryValues(sql, params),
-    executeValuesUnprepared: (sql, params) => session.queryValues(sql, params, false),
+    executeRaw: (sql, params) => query(sql, params),
+    executeValues: (sql, params) => values(sql, params),
+    executeValuesUnprepared: (sql, params) => values(sql, params, false),
     executeUnprepared: (sql, params) => rows(sql, params, false),
     executeStream: (sql, params) => session.stream(sql, params),
   };
@@ -88,7 +97,7 @@ export const watchedPgClient = Effect.fnUntraced(function* (
         : Effect.asVoid(
             Effect.scoped(
               Effect.flatMap(get, (session) =>
-                session.query("SELECT pg_notify($1, $2)", [channel, payload]),
+                queryTimed(NOTIFY, session.query(NOTIFY, [channel, payload])),
               ),
             ),
           ),

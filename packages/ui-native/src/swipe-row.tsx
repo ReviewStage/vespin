@@ -2,14 +2,13 @@ import {
   createContext,
   type ReactNode,
   type RefObject,
-  useCallback,
   useContext,
   useLayoutEffect,
   useMemo,
   useRef,
 } from "react";
 import {
-  type AccessibilityActionEvent,
+  type GestureResponderEvent,
   type NativeScrollEvent,
   type NativeSyntheticEvent,
   ScrollView,
@@ -21,11 +20,11 @@ import { useScaledSize } from "./accessibility.js";
 import { MenuButton } from "./menu-button.js";
 import { NativeGlyph } from "./native-glyph.js";
 import { NativeText } from "./native-text.js";
+import type { OpenSwipe } from "./open-swipe.js";
 import { Press } from "./press.js";
 import { useRecycledRow, useRecycledRowState } from "./recycled-row.js";
 import { SWIPE_FILL } from "./row-look.js";
 import {
-  type HeardAct,
   heardActs,
   isSubmenu,
   ROW_ACTION_TONE,
@@ -54,26 +53,9 @@ export interface RowSwipes {
 
 export const NO_SWIPES: RowSwipes = { leading: [], trailing: [] };
 
-type OpenSwipe = RefObject<(() => void) | undefined>;
-
-const OpenSwipeContext = createContext<OpenSwipe | undefined>(undefined);
+const OpenSwipeContext = createContext<RefObject<OpenSwipe | undefined> | undefined>(undefined);
 
 export const OpenSwipeProvider = OpenSwipeContext.Provider;
-
-const SwipeActionsContext = createContext<readonly HeardAct[]>([]);
-
-export function useSwipeAccessibility() {
-  const swipes = useContext(SwipeActionsContext);
-
-  return useMemo(
-    () => ({
-      accessibilityActions: swipes.map(({ name }) => ({ name, label: name })),
-      onAccessibilityAction: ({ nativeEvent }: AccessibilityActionEvent) =>
-        swipes.find(({ name }) => name === nativeEvent.actionName)?.onPress(),
-    }),
-    [swipes],
-  );
-}
 
 const LEAST_WORDS_SCALE = 0.5;
 
@@ -83,10 +65,11 @@ const styles = StyleSheet.create({
   leading: { justifyContent: "flex-end" },
   act: {
     width: SWIPE_ACTION_WIDTH,
+    flexShrink: 1,
     alignItems: "center",
     justifyContent: "center",
     gap: SPACE.S1,
-    paddingHorizontal: SPACE.S1,
+    paddingHorizontal: SPACE.S2,
   },
   face: { alignItems: "center", gap: SPACE.S1 },
   words: { fontSize: ROLE_SIZE.TIME, fontWeight: "500", textAlign: "center" },
@@ -97,6 +80,7 @@ function SwipePaneView({
   actions,
   width,
   shown,
+  onTouched,
   onAct,
   onPicked,
 }: {
@@ -104,6 +88,7 @@ function SwipePaneView({
   readonly actions: readonly RowSwipe[];
   readonly width: number;
   readonly shown: boolean;
+  readonly onTouched: (event: GestureResponderEvent) => void;
   readonly onAct: (action: RowAction) => void;
   readonly onPicked: () => void;
 }) {
@@ -119,6 +104,7 @@ function SwipePaneView({
   return (
     <View
       accessibilityElementsHidden={!shown}
+      onTouchStart={onTouched}
       style={[styles.pane, { width, backgroundColor: fillOf(first) }]}
     >
       <View style={[StyleSheet.absoluteFill, styles.acts, leading ? styles.leading : undefined]}>
@@ -186,32 +172,55 @@ export function SwipeRow({
   const start = useMemo(() => ({ x: rest, y: 0 }), [rest]);
   const heard = useMemo(() => heardActs([swipes.leading, swipes.trailing]), [swipes]);
 
-  const close = useCallback(() => scroller.current?.scrollTo({ x: rest, animated: true }), [rest]);
+  const at = useRef(rest);
+  const from = useRef(rest);
+  const touched = useRef<GestureResponderEvent["nativeEvent"] | undefined>(undefined);
+
+  const own = useMemo<OpenSwipe>(
+    () => ({
+      close: () => scroller.current?.scrollTo({ x: rest, animated: true }),
+      standsOpen: () => Math.round(at.current - rest) !== 0,
+      ownsTouch: (touch) => touch === touched.current,
+    }),
+    [rest],
+  );
+
+  const { close } = own;
 
   useLayoutEffect(() => {
+    at.current = rest;
     scroller.current?.scrollTo({ x: rest, animated: false });
 
     return () => {
-      if (open?.current === close) open.current = undefined;
+      if (open?.current === own) open.current = undefined;
     };
-  }, [row, rest, open, close]);
+  }, [row, rest, open, own]);
 
   const act = (action: RowAction) => {
     close();
     action.onPress();
   };
 
-  const onScrollBegin = () => {
-    if (open === undefined || open.current === close) return;
-    open.current?.();
-    open.current = close;
+  const onPaneTouched = ({ nativeEvent }: GestureResponderEvent) => {
+    touched.current = nativeEvent;
   };
 
-  const onScroll = ({ nativeEvent }: NativeSyntheticEvent<NativeScrollEvent>) =>
-    show(swipeShown(panes, nativeEvent.contentOffset.x));
+  const onScrollBegin = ({ nativeEvent }: NativeSyntheticEvent<NativeScrollEvent>) => {
+    from.current = nativeEvent.contentOffset.x;
+
+    if (open === undefined || open.current === own) return;
+    open.current?.close();
+    open.current = own;
+  };
+
+  const onScroll = ({ nativeEvent }: NativeSyntheticEvent<NativeScrollEvent>) => {
+    at.current = nativeEvent.contentOffset.x;
+    show(swipeShown(panes, at.current));
+  };
 
   const onLetGo = ({ nativeEvent }: NativeSyntheticEvent<NativeScrollEvent>) => {
-    const edge = swipedInFull(panes, nativeEvent.contentOffset.x, width);
+    const offset = nativeEvent.contentOffset.x;
+    const edge = swipedInFull(panes, offset, width);
     const action = edge === undefined ? undefined : swipes[edge][0];
 
     if (action !== undefined && !isSubmenu(action)) {
@@ -220,7 +229,11 @@ export function SwipeRow({
       return;
     }
 
-    const settles = swipeSettlesAt(panes, nativeEvent.contentOffset.x);
+    const settles = swipeSettlesAt(panes, {
+      from: from.current,
+      offset,
+      velocity: nativeEvent.velocity?.x ?? 0,
+    });
 
     if (settles !== undefined) scroller.current?.scrollTo({ x: settles, animated: true });
   };
@@ -250,17 +263,22 @@ export function SwipeRow({
         actions={swipes.leading}
         width={panes.leading.width}
         shown={shown === SWIPE_EDGE.LEADING}
+        onTouched={onPaneTouched}
         onAct={act}
         onPicked={close}
       />
-      <View style={{ width }}>
-        <SwipeActionsContext value={heard}>{children}</SwipeActionsContext>
+      <View
+        style={{ width }}
+        onStartShouldSetResponderCapture={() => open?.current?.standsOpen() ?? false}
+      >
+        {children}
       </View>
       <SwipePaneView
         edge={SWIPE_EDGE.TRAILING}
         actions={swipes.trailing}
         width={panes.trailing.width}
         shown={shown === SWIPE_EDGE.TRAILING}
+        onTouched={onPaneTouched}
         onAct={act}
         onPicked={close}
       />

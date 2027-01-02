@@ -1,14 +1,16 @@
 import { liveKeysIn } from "@repo/database/core/live-statement";
 import { queryBuilder } from "@repo/database/core/query";
 import type { ScopedQueries } from "@repo/database/core/scoped-db";
+import { followerOf } from "@repo/database/models/follower-rows";
 import { agentReadableBy } from "@repo/database/models/workspace-store";
 import { agentTable } from "@repo/database/schemas/agent";
-import { agentFollower } from "@repo/database/schemas/agent-follower";
 import { member } from "@repo/database/schemas/auth";
+import { follower } from "@repo/database/schemas/follower";
+import { FOLLOWER_TARGET } from "@repo/database/storage-vocabulary";
 import { TOPIC } from "@repo/database/sync/notification";
-import { agentFollowerSync, agentSync, memberSync } from "@repo/database/sync/tables";
+import { agentSync, followerSync, memberSync } from "@repo/database/sync/tables";
 import { AGENT_FOLLOWERS_READ } from "@repo/features/agent-followers-live";
-import type { AgentFollowerWire } from "@repo/features/agent-followers-wire";
+import type { AgentFollowerWire } from "@repo/wire/agent-followers";
 import { and, eq, exists, isNull, or, type SQL, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import type { SyncMoved } from "../../sync/live-query.js";
@@ -18,7 +20,7 @@ import { type ServeArgs, serveRows } from "../serve.js";
 
 const theirs = alias(member, "their_member");
 
-function memberOfAgentWorkspace(userId: typeof agentTable.userId | typeof agentFollower.userId) {
+function memberOfAgentWorkspace(userId: typeof agentTable.userId | typeof follower.userId) {
   return exists(
     queryBuilder
       .select({ one: theirs.id })
@@ -53,8 +55,8 @@ function followersStatement(db: ScopedQueries, ordered: boolean, agentId: string
     AGENT_FOLLOWERS_READ.parts.followers,
     {
       ordered,
-      columns: { userId: agentFollower.userId, machines: agentFollower.machines },
-      instants: { followedAt: agentFollower.createdAt },
+      columns: { userId: follower.userId, machines: follower.machines },
+      instants: { followedAt: follower.createdAt },
     },
     (selection) =>
       db
@@ -63,13 +65,13 @@ function followersStatement(db: ScopedQueries, ordered: boolean, agentId: string
           and(
             eq(agentTable.id, agentId),
             isNull(agentTable.taskId),
-            sql`${agentFollower.userId} is distinct from ${agentTable.userId}`,
-            memberOfAgentWorkspace(agentFollower.userId),
-            agentReadableBy(agentFollower.userId),
+            sql`${follower.userId} is distinct from ${agentTable.userId}`,
+            memberOfAgentWorkspace(follower.userId),
+            agentReadableBy(follower.userId),
             narrowed,
           ),
         )
-        .innerJoin(agentTable, eq(agentTable.id, agentFollower.agentId)),
+        .innerJoin(agentTable, eq(agentTable.id, follower.targetId)),
   );
 }
 
@@ -79,10 +81,8 @@ function movedAgent(moved: SyncMoved): SQL {
 
 function movedFollowers(moved: SyncMoved): SQL {
   return (
-    or(
-      movedAgent(moved),
-      liveKeysIn(agentFollower.userId, moved.keys(agentFollowerSync, agentFollower.userId)),
-    ) ?? sql`false`
+    or(movedAgent(moved), liveKeysIn(follower.userId, moved.keys(followerSync, follower.userId))) ??
+    sql`false`
   );
 }
 
@@ -92,11 +92,11 @@ function peopleMoved(agentId: string, moved: SyncMoved): SQL {
   const followed = queryBuilder
     .select({ one: sql`1` })
     .from(agentTable)
-    .leftJoin(agentFollower, eq(agentFollower.agentId, agentTable.id))
+    .leftJoin(follower, followerOf(FOLLOWER_TARGET.AGENT, agentTable.id))
     .where(
       and(
         eq(agentTable.id, agentId),
-        or(liveKeysIn(agentTable.userId, people), liveKeysIn(agentFollower.userId, people)),
+        or(liveKeysIn(agentTable.userId, people), liveKeysIn(follower.userId, people)),
       ),
     );
 
@@ -121,14 +121,14 @@ export const agentFollowersServed = serveRows(
       id: "id",
       alsoLost: ({ id }, moved) => peopleMoved(id, moved),
     },
-    reads: [agentFollowerSync],
+    reads: [followerSync],
     topics: ({ userId, id }) => [
       [TOPIC.AGENT, id],
       [TOPIC.ACCOUNT, userId],
     ],
     delta: {
       anyTopic: [memberSync],
-      own: { followers: { table: agentFollowerSync, column: agentFollower.userId } },
+      own: { followers: { table: followerSync, column: follower.userId } },
     },
     input: ({ id }) => id,
     answer: ({ owner, followers }): readonly AgentFollowerWire[] => [

@@ -11,13 +11,18 @@ export interface AnyWake {
 export interface SyncWatch {
   readonly next: Effect.Effect<readonly string[]>;
   readonly nextOfAny: Effect.Effect<Effect.Effect<AnyWake>>;
-  readonly heardAt: Effect.Effect<Option.Option<number>>;
+  readonly heardAt: Effect.Effect<Option.Option<bigint>>;
+}
+
+interface WatchOptions {
+  readonly awaitListener?: boolean;
 }
 
 export interface SyncService {
   readonly watch: (
     topics: readonly SyncTopic[],
     fallback: Duration.Duration,
+    options?: WatchOptions,
   ) => Effect.Effect<SyncWatch, never, Scope.Scope>;
 }
 

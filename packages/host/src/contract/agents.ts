@@ -62,8 +62,6 @@ import {
   agentWorkspaceListParamsSchema,
   attachmentUploadAnswerViewSchema,
   attachmentUploadParamsSchema,
-  chaptersProviderAnswerViewSchema,
-  chaptersProviderWriteParamsSchema,
   chatSentOrCalledAnswerViewSchema,
   chatSentParamsSchema,
   hostDoneAnswerViewSchema,
@@ -111,7 +109,6 @@ import {
   managerServersAnswerViewSchema,
   managerServersParamsSchema,
 } from "@repo/features/manager-members-view";
-import { managerCreateRequestSchema } from "@repo/features/manager-wire";
 import {
   agentPortShareAnswerViewSchema,
   agentPortShareParamsSchema,
@@ -123,6 +120,7 @@ import {
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { tasksWorkspaceParamsSchema } from "@repo/features/tasks-view";
 import { ACT } from "@repo/sync";
+import { managerCreateRequestSchema } from "@repo/wire/agents";
 import { Schema as EffectSchema } from "effect";
 import { actProcedure, exactInput } from "./base.js";
 import { contractOf, declaredActs, hostAct } from "./declared-act.js";
@@ -157,14 +155,6 @@ export const AGENT_ACTS = declaredActs({
     refusal: "Could not change that agent's default machine on this system.",
     panelOnly: true,
     door: ACT.REMOTE_WORK,
-    unanswered: AGENT_UNANSWERED,
-  }),
-  AGENTS_CHAPTERS_PROVIDER_WRITE: hostAct({
-    input: chaptersProviderWriteParamsSchema,
-    output: chaptersProviderAnswerViewSchema,
-    refusal: "Could not change which key chapters run on on this system.",
-    panelOnly: true,
-    door: ACT.ROW_WRITE,
     unanswered: AGENT_UNANSWERED,
   }),
   HOSTS_REMOVE: hostAct({

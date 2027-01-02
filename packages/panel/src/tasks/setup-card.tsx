@@ -111,7 +111,7 @@ import {
 } from "./skill-install-card.js";
 import { SkillRef } from "./skill-ref.js";
 import { ManagerGlyph } from "./tab-look.js";
-import { useMentionDoors } from "./task-mentions.js";
+import { useMentionDoors } from "./task-mentions-context.js";
 import { useAgentFace } from "./use-known-names.js";
 import type { TaskInboxControl } from "./use-task-inbox.js";
 
@@ -136,7 +136,6 @@ const SETUP_KEY_PAGE: ReadonlyMap<string, SettingsView> = new Map([
   [WORKSPACE_SETUP_KEY.VARIABLE_DELETE, SETTINGS_VIEW.ENVIRONMENT],
   [WORKSPACE_SETUP_KEY.MCP_SERVER_DELETE, SETTINGS_VIEW.CONNECTED_ACCOUNTS],
   [WORKSPACE_SETUP_KEY.MCP_CLIENT_REVOKE, SETTINGS_VIEW.MCP],
-  [WORKSPACE_SETUP_KEY.REPOSITORY_PIN, SETTINGS_VIEW.CONNECTED_ACCOUNTS],
   [WORKSPACE_SETUP_KEY.APP_REPOSITORY, SETTINGS_VIEW.CONNECTED_ACCOUNTS],
   [WORKSPACE_SETUP_KEY.TOKEN_REPOSITORY, SETTINGS_VIEW.CONNECTED_ACCOUNTS],
   [WORKSPACE_SETUP_KEY.SLACK_CHANNEL, SETTINGS_VIEW.CONNECTED_ACCOUNTS],
@@ -144,7 +143,6 @@ const SETUP_KEY_PAGE: ReadonlyMap<string, SettingsView> = new Map([
 
 const SETUP_KEY_APP: ReadonlyMap<string, IntegrationProvider> = new Map([
   [WORKSPACE_SETUP_KEY.SENTRY_DISCONNECT, INTEGRATION_PROVIDER.SENTRY],
-  [WORKSPACE_SETUP_KEY.REPOSITORY_PIN, INTEGRATION_PROVIDER.GITHUB],
   [WORKSPACE_SETUP_KEY.APP_REPOSITORY, INTEGRATION_PROVIDER.GITHUB],
   [WORKSPACE_SETUP_KEY.TOKEN_REPOSITORY, INTEGRATION_PROVIDER.GITHUB],
 ]);

@@ -1,6 +1,8 @@
+import * as Sentry from "@sentry/effect";
 import { attachDatabasePool } from "@vercel/functions";
-import { Config, ConfigProvider, Effect, Option, Redacted } from "effect";
+import { Config, ConfigProvider, Effect, Option, Predicate, Redacted } from "effect";
 import { Pool } from "pg";
+import { databaseErrorCounted } from "./database-metrics.js";
 
 export const DATABASE_ENVIRONMENT = {
   URL: "DATABASE_URL",
@@ -60,7 +62,7 @@ export const databaseUnpooledUrl: Config.Config<Option.Option<Redacted.Redacted>
   ),
 );
 
-const DATABASE_POOL_SIZE = 5;
+const DATABASE_POOL_SIZE = 10;
 
 export const POOL_LIMITS = {
   max: DATABASE_POOL_SIZE,
@@ -70,11 +72,22 @@ export const POOL_LIMITS = {
 
 const POOL_KEPT_OPEN = 1;
 
-function createPool(connectionString: string): Pool {
-  const created = new Pool({ connectionString, ...POOL_LIMITS, min: POOL_KEPT_OPEN });
-  created.on("error", (error) => {
-    console.warn(`An idle database client was dropped: ${error.message}`);
+const IDLE_CLIENT_DROPPED = "IdleClientDropped";
+
+function idleClientDropped(error: Error): void {
+  const code =
+    Predicate.hasProperty(error, "code") && Predicate.isString(error.code) ? error.code : undefined;
+
+  databaseErrorCounted(IDLE_CLIENT_DROPPED, code);
+  Sentry.captureMessage("An idle database client was dropped", {
+    level: "warning",
+    extra: { kind: IDLE_CLIENT_DROPPED, code },
   });
+}
+
+export function createPool(connectionString: string): Pool {
+  const created = new Pool({ connectionString, ...POOL_LIMITS, min: POOL_KEPT_OPEN });
+  created.on("error", idleClientDropped);
   attachDatabasePool(created);
 
   return created;

@@ -61,16 +61,3 @@ export const AGENT_SANDBOX_BEAT_KIND = {
 
 export type AgentSandboxBeatKind =
   (typeof AGENT_SANDBOX_BEAT_KIND)[keyof typeof AGENT_SANDBOX_BEAT_KIND];
-
-export const agentSandboxBeatTable = pgTable(
-  "agent_sandbox_beat",
-  {
-    sandboxName: text("sandbox_name")
-      .notNull()
-      .references(() => agentSandboxTable.sandboxName, { onDelete: "cascade" }),
-    kind: text("kind").$type<AgentSandboxBeatKind>().notNull(),
-    holder: text("holder").notNull(),
-    beatAt: timestamptz("beat_at").notNull(),
-  },
-  (table) => [primaryKey({ columns: [table.sandboxName, table.kind, table.holder] })],
-);

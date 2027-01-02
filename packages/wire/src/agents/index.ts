@@ -268,7 +268,6 @@ export {
   MODEL_PROVIDER,
   type ModelApiProvider,
   type ModelProvider,
-  modelApiProviderSchema,
   modelProviderSchema,
 } from "./model-provider.js";
 

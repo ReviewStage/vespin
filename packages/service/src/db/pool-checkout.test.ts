@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { it } from "@effect/vitest";
 import { Effect, Fiber, Option, Predicate, Semaphore, Tracer } from "effect";
 import { TestClock } from "effect/testing";
+import { sentTelemetry } from "../testing/sent-telemetry.js";
 import { watchedCheckouts } from "./pool-checkout.js";
 
 const POOL_SIZE = 2;
@@ -83,4 +84,51 @@ it.effect(
       assert.equal(alone?.get("db.pool.in_use"), 0);
       assert.equal(alone?.get("db.pool.holders"), undefined);
     }),
+);
+
+it.effect("every checkout reports its wait, and one that waits long names who holds the pool", () =>
+  Effect.gen(function* () {
+    const seen = yield* sentTelemetry(
+      Effect.gen(function* () {
+        const permits = yield* Semaphore.make(1);
+        const checkout = watchedCheckouts(1, "postgres");
+
+        const take = Effect.acquireRelease(
+          Effect.interruptible(Effect.as(permits.take(1), {})),
+          () => permits.release(1),
+        );
+
+        const held = (procedure: string, millis: number) =>
+          Effect.scoped(Effect.andThen(checkout(take), Effect.sleep(millis))).pipe(
+            Effect.withSpan(procedure),
+            Effect.annotateLogs({ procedure }),
+            Effect.forkChild,
+          );
+
+        const first = yield* held("live.tasks", 199);
+        yield* Effect.yieldNow;
+        const second = yield* held("live.sidebar", 201);
+        yield* Effect.yieldNow;
+        yield* TestClock.adjust(199);
+        const third = yield* held("live.inboxItems", 0);
+        yield* Effect.yieldNow;
+        yield* TestClock.adjust(201);
+        yield* Fiber.joinAll([first, second, third]);
+      }),
+    );
+
+    assert.deepEqual(
+      seen.metrics("app.db.pool.wait_ms"),
+      [0, 199, 201].map((value) => ({ value, unit: "millisecond", attributes: {} })),
+    );
+    assert.deepEqual(seen.warnings, [
+      {
+        message: "a database checkout waited long for a connection",
+        waitMs: 201,
+        inUse: 1,
+        holders: "live.sidebar 0ms",
+        procedure: "live.inboxItems",
+      },
+    ]);
+  }),
 );

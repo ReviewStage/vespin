@@ -24,7 +24,10 @@ import {
   useSyncExternalStore,
 } from "react";
 import { AppState } from "react-native";
+import { attachmentTelemetry } from "../attachment-reports.js";
 import { crashReportsErrorReporting, reportHostFailure } from "../crash-reports.js";
+import { failureCounts } from "../failure-reports.js";
+import { watchJourneys } from "../journey-reports.js";
 import {
   hearLaunchPhases,
   LAUNCH_PHASE,
@@ -36,7 +39,13 @@ import {
 import { HostFailedScreen } from "../screens/host-failed.js";
 import { releaseSplashAfterFrame } from "../splash.js";
 import { onAppActiveChanged } from "./app-active.js";
-import { deviceSeams, hostStateRoot, onNetworkChanged } from "./device-seams.js";
+import {
+  deviceSeams,
+  followNetworkContext,
+  followPowerContext,
+  hostStateRoot,
+  onNetworkChanged,
+} from "./device-seams.js";
 import { failedHostStart } from "./host-start-failure.js";
 import { InboxRowsContext } from "./inbox-rows-context.js";
 import {
@@ -181,11 +190,12 @@ async function launchOptions(): Promise<MobileHostStartOptions> {
 
   const base = {
     errorReporting: crashReportsErrorReporting,
+    watchActs: (link) => watchJourneys(attachmentTelemetry.watchUploads(link)),
     fixture: launchFixtureProfile(),
     fixtureScenario: launchFixtureScenario(),
     appVersion: APP_VERSION,
     stateRoot: hostStateRoot(),
-  };
+  } satisfies Omit<MobileHostStartOptions, "device">;
 
   if (!launchStubsAuthServer()) return { ...base, device };
   standStubAuthServer(await busyAccountStub());
@@ -242,8 +252,11 @@ function indexWhenAnswered(following: FollowedAppStateInto): () => void {
 
 export function HostProvider({ children }: { readonly children: ReactNode }) {
   useEffect(() => followOnline(onNetworkChanged), []);
+  useEffect(followNetworkContext, []);
+  useEffect(followPowerContext, []);
   const [standing, setStanding] = useState<Standing | undefined>(undefined);
   const [attempt, setAttempt] = useState(0);
+  const [startCounts] = useState(failureCounts.hostStarts);
   useEffect(() => {
     let live = true;
     let started: StandingMobileHost | undefined;
@@ -261,7 +274,9 @@ export function HostProvider({ children }: { readonly children: ReactNode }) {
         shown: () => {
           reportHostFailure(cause);
 
-          if (live) setStanding({ failed: true });
+          if (!live) return;
+          startCounts.failed();
+          setStanding({ failed: true });
         },
         retried: () => {
           if (live) setAttempt((count) => count + 1);
@@ -269,8 +284,8 @@ export function HostProvider({ children }: { readonly children: ReactNode }) {
       });
     };
 
-    startHost().then(
-      async (host) => {
+    startHost()
+      .then((host) => {
         if (!live) {
           void host.close();
 
@@ -280,12 +295,17 @@ export function HostProvider({ children }: { readonly children: ReactNode }) {
         started = host;
         noteLaunchPhase(LAUNCH_PHASE.STARTED);
 
-        host.opened.catch((cause: unknown) => {
-          if (live) failed("The account's concerns could not open.", cause);
-        });
+        host.opened.then(
+          () => {
+            if (live) startCounts.opened();
+          },
+          (cause: unknown) => {
+            if (live) failed("The account's concerns could not open.", cause);
+          },
+        );
 
         const client = appQueryClient();
-        const following = followAppStateInto(host.bridge, client);
+        const following = followAppStateInto(host.state, client);
         const stopIndexing = indexWhenAnswered(following);
 
         stopFollowing = () => {
@@ -293,35 +313,19 @@ export function HostProvider({ children }: { readonly children: ReactNode }) {
           following.stop();
         };
 
-        try {
-          await following.written;
-        } catch (error) {
-          console.error(
-            "The host's document could not be read; the next delivery asks again.",
-            error,
-          );
-        }
-
-        if (live) {
-          noteHostStood();
-          setStanding((held) =>
-            held !== undefined && "failed" in held
-              ? held
-              : {
-                  client,
-                  taskList: following.taskList,
-                  acts: host.acts,
-                  follow: host.follow,
-                  count: host.count,
-                  inboxRows: host.inboxRows,
-                  keptNow: host.keptNow,
-                  begin: host.begin,
-                },
-          );
-        } else void host.close();
-      },
-      (cause: unknown) => failed("The app's host could not start.", cause),
-    );
+        noteHostStood();
+        setStanding({
+          client,
+          taskList: following.taskList,
+          acts: host.acts,
+          follow: host.follow,
+          count: host.count,
+          inboxRows: host.inboxRows,
+          keptNow: host.keptNow,
+          begin: host.begin,
+        });
+      })
+      .catch((cause: unknown) => failed("The app's host could not start.", cause));
 
     return () => {
       live = false;
@@ -329,7 +333,7 @@ export function HostProvider({ children }: { readonly children: ReactNode }) {
       stopFollowing?.();
       void started?.close();
     };
-  }, [attempt]);
+  }, [attempt, startCounts]);
   useEffect(() => {
     if (standing === undefined) return undefined;
 
@@ -341,7 +345,14 @@ export function HostProvider({ children }: { readonly children: ReactNode }) {
   if (standing === undefined) return null;
 
   if ("failed" in standing) {
-    return <HostFailedScreen onRetry={() => setAttempt((count) => count + 1)} />;
+    return (
+      <HostFailedScreen
+        onRetry={() => {
+          startCounts.retried();
+          setAttempt((count) => count + 1);
+        }}
+      />
+    );
   }
 
   return (

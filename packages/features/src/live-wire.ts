@@ -1,4 +1,5 @@
 import { Duration, Schema as EffectSchema } from "effect";
+import { SENTRY_TRACE_PATTERN } from "./sentry-tracing.js";
 import { countedNumber } from "./service-wire.js";
 
 export { type TranscriptNowAnswer, transcriptNowAnswerSchema } from "@repo/wire/messages";
@@ -23,6 +24,14 @@ export function pagedSyncParams(sync: string | undefined, page: string | undefin
     ...(sync === undefined ? undefined : { sync }),
     ...(page === undefined && sync === undefined ? undefined : { page: page ?? LIVE_FIRST_PAGE }),
   };
+}
+
+export function isHeldRead(url: URL): boolean {
+  if (url.searchParams.get(LIVE_POLL.HOLD) === LIVE_POLL.UNHELD) return false;
+
+  return (
+    url.searchParams.has(LIVE_POLL.AFTER) || (url.searchParams.get(LIVE_POLL.SYNC) ?? "") !== ""
+  );
 }
 
 export const LIVE_USER_QUERY = "userId";
@@ -50,15 +59,49 @@ function isLiveReadPath(path: string): boolean {
 
 const liveSocketAskIdSchema = EffectSchema.Int.check(EffectSchema.isGreaterThanOrEqualTo(0));
 
+const liveSocketWatchSlotSchema = EffectSchema.Int.check(EffectSchema.isGreaterThanOrEqualTo(0));
+
+const BAGGAGE_MAX_CHARS = 8 * 1024;
+
+const BAGGAGE_PATTERN = /^[\x20-\x7e]*$/;
+
+export const liveSocketTraceSchema = EffectSchema.Struct({
+  sentryTrace: EffectSchema.String.check(EffectSchema.isPattern(SENTRY_TRACE_PATTERN)),
+  baggage: EffectSchema.optionalKey(
+    EffectSchema.String.check(
+      EffectSchema.isMaxLength(BAGGAGE_MAX_CHARS),
+      EffectSchema.isPattern(BAGGAGE_PATTERN),
+    ),
+  ),
+});
+
 export const liveSocketAskSchema = EffectSchema.Struct({
   id: liveSocketAskIdSchema,
   path: EffectSchema.String.check(
     EffectSchema.isMaxLength(LIVE_SOCKET_PATH_MAX_CHARS),
     EffectSchema.makeFilter(isLiveReadPath),
   ),
+  trace: EffectSchema.optionalKey(liveSocketTraceSchema),
+  watch: EffectSchema.optionalKey(liveSocketWatchSlotSchema),
 });
 
 export type LiveSocketAsk = typeof liveSocketAskSchema.Type;
+
+const liveSocketUnwatchSchema = EffectSchema.Struct({ unwatch: liveSocketWatchSlotSchema });
+
+export const liveSocketClientFrameSchema = EffectSchema.Union([
+  liveSocketAskSchema,
+  liveSocketUnwatchSchema,
+]);
+
+export type LiveSocketClientFrame = typeof liveSocketClientFrameSchema.Type;
+
+export const liveSocketWakeSchema = EffectSchema.Struct({
+  wake: EffectSchema.Array(liveSocketWatchSlotSchema),
+  x: EffectSchema.optionalKey(EffectSchema.String),
+});
+
+export type LiveSocketWake = typeof liveSocketWakeSchema.Type;
 
 export const liveSocketAnswerSchema = EffectSchema.Struct({
   id: liveSocketAskIdSchema,
@@ -129,8 +172,6 @@ export const LIVE_READ = {
   PERSON_MACHINES: "personMachines",
   PERSON_PAGE: "personPage",
   TASK_PAGE: "taskPage",
-  WORKSPACE_BILLING: "workspaceBilling",
-  WORKSPACE_BILLING_USAGE: "workspaceBillingUsage",
   COMPUTER_USE_STATUS: "computerUseStatus",
   INSTALLED_SKILL_CONTENT: "installedSkillContent",
   INBOX_ITEMS: "inboxItems",

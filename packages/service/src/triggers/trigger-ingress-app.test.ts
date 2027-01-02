@@ -28,12 +28,15 @@ import { TestClock } from "effect/testing";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
 import { openGithubUser } from "../testing/github-app-fake.js";
 import type { Answer } from "../testing/hosted-route.js";
+import { countedWebhooks, timedWebhooks } from "../testing/sent-metrics.js";
+import { recordingSentry } from "../testing/sentry-transport.js";
 import { LinearApp, linearAppService } from "./linear/linear-app-config.js";
 import { SentryApp, type SentryAppSettings, sentryAppService } from "./sentry/sentry-app-config.js";
 import { triggerIngressApp } from "./trigger-ingress-app.js";
 
 const ORIGIN = "https://app.test";
 const PATH = "/api/triggers/sentry";
+const LINEAR_PATH = "/api/triggers/linear";
 const SECRET = "synthetic-client-secret";
 const FIXTURE_INSTALLATION = "a8e5d37a-696c-4c54-adb5-b3f28d64c7de";
 
@@ -61,10 +64,10 @@ const standing = (settings: SentryAppSettings | undefined) =>
 
     yield* Effect.addFinalizer(() => Effect.promise(() => ingress.dispose()));
 
-    const ask = (init: RequestInit) =>
+    const ask = (init: RequestInit, path = PATH) =>
       Effect.gen(function* () {
         const response = yield* Effect.promise(() =>
-          ingress.handler(new Request(`${ORIGIN}${PATH}`, init)),
+          ingress.handler(new Request(`${ORIGIN}${path}`, init)),
         );
 
         // SAFETY: the group answers JSON; the test reads it as the wire value it is.
@@ -271,40 +274,52 @@ it.layer(getTestDB())("the trigger ingress", (it) => {
         const unconfigured = yield* standing(undefined);
         const signed = delivery("issue", body);
 
-        assert.deepEqual(
-          [
-            yield* ask(delivery("issue", body, { secret: "another-secret" })),
-            yield* ask({ method: "POST", headers: { "sentry-hook-resource": "issue" }, body }),
-            yield* ask({
-              ...signed,
-              body: body.replace("connection pool exhausted", "all is well"),
-            }),
-            yield* ask({ method: "GET" }),
-            yield* unconfigured.ask(signed),
-          ],
-          [
-            {
-              status: HOSTED_HTTP_STATUS.UNAUTHORIZED,
-              body: { error: HOSTED_API_ERROR.INVALID_TOKEN },
-            },
-            {
-              status: HOSTED_HTTP_STATUS.UNAUTHORIZED,
-              body: { error: HOSTED_API_ERROR.INVALID_TOKEN },
-            },
-            {
-              status: HOSTED_HTTP_STATUS.UNAUTHORIZED,
-              body: { error: HOSTED_API_ERROR.INVALID_TOKEN },
-            },
-            {
-              status: HOSTED_HTTP_STATUS.METHOD_NOT_ALLOWED,
-              body: { error: HOSTED_API_ERROR.METHOD_NOT_ALLOWED },
-            },
-            {
-              status: HOSTED_HTTP_STATUS.SERVICE_UNAVAILABLE,
-              body: { error: HOSTED_API_ERROR.UNAVAILABLE },
-            },
-          ],
-        );
+        const sentry = recordingSentry();
+
+        const answers = yield* Effect.all([
+          ask(delivery("issue", body, { secret: "another-secret" })),
+          ask({ method: "POST", headers: { "sentry-hook-resource": "issue" }, body }),
+          ask({ ...signed, body: body.replace("connection pool exhausted", "all is well") }),
+          ask({ method: "GET" }),
+          unconfigured.ask(signed),
+          unconfigured.ask(signed, LINEAR_PATH),
+        ]).pipe(Effect.provide(sentry.layer));
+
+        assert.deepEqual(countedWebhooks(sentry), [
+          ["sentry", "invalid_signature"],
+          ["sentry", "invalid_signature"],
+          ["sentry", "invalid_signature"],
+          ["sentry", "bad_request"],
+          ["sentry", "error"],
+          ["linear", "error"],
+        ]);
+        assert.deepEqual(timedWebhooks(sentry), [...Array(5).fill("sentry"), "linear"]);
+        assert.deepEqual(answers, [
+          {
+            status: HOSTED_HTTP_STATUS.UNAUTHORIZED,
+            body: { error: HOSTED_API_ERROR.INVALID_TOKEN },
+          },
+          {
+            status: HOSTED_HTTP_STATUS.UNAUTHORIZED,
+            body: { error: HOSTED_API_ERROR.INVALID_TOKEN },
+          },
+          {
+            status: HOSTED_HTTP_STATUS.UNAUTHORIZED,
+            body: { error: HOSTED_API_ERROR.INVALID_TOKEN },
+          },
+          {
+            status: HOSTED_HTTP_STATUS.METHOD_NOT_ALLOWED,
+            body: { error: HOSTED_API_ERROR.METHOD_NOT_ALLOWED },
+          },
+          {
+            status: HOSTED_HTTP_STATUS.SERVICE_UNAVAILABLE,
+            body: { error: HOSTED_API_ERROR.UNAVAILABLE },
+          },
+          {
+            status: HOSTED_HTTP_STATUS.SERVICE_UNAVAILABLE,
+            body: { error: HOSTED_API_ERROR.UNAVAILABLE },
+          },
+        ]);
         assert.equal((yield* listAutomationRuns(yield* memberDb(owner), automation.id)).length, 0);
       }),
   );

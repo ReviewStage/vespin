@@ -114,6 +114,29 @@ describe("a machine's row in the @ menu", () => {
 
     expect([...heard.values()]).toEqual(["Your Mac, Online", "Ben's Mac, Offline"]);
   });
+
+  it("names a teammate's machine by its owner only where another shares its name, writing its own name", () => {
+    const machine = { platform: DEVICE_PLATFORM.DARWIN, online: true };
+
+    const { rows } = workspaceMentionsBuilder()({
+      ...READS,
+      members: [
+        ...READS.members,
+        { userId: "user-ben", name: "Ben Hall", email: "ben@example.com", you: false },
+      ],
+      machines: [
+        { ...machine, id: "machine-1", name: "Studio", userId: "user-ada" },
+        { ...machine, id: "machine-2", name: "Studio", userId: "user-ben" },
+        { ...machine, id: "machine-3", name: "Ben's MacBook Pro", userId: "user-ben" },
+      ],
+    });
+
+    expect(rows.machines.map(({ name, written }) => [name, written])).toEqual([
+      ["Studio", "Studio"],
+      ["Ben's Studio", "Studio"],
+      ["Ben's MacBook Pro", "Ben's MacBook Pro"],
+    ]);
+  });
 });
 
 describe("the workspace's mentions, built again as its reads change", () => {

@@ -108,8 +108,3 @@ export type RowForEachProps<Item> = {
   readonly children: (item: Item) => ReactElement;
   readonly onAtEnd?: ((atEnd: boolean) => void) | undefined;
 };
-
-export interface SectionFold {
-  readonly folded: boolean;
-  readonly onFold: (folded: boolean) => void;
-}

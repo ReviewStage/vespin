@@ -5,6 +5,7 @@ export const APP_GROUP_FILE = {
   INBOX_WIDGET: "inbox-widget.json",
   SHARE_SNAPSHOT: "share-snapshot.json",
   SHARE_DRAFT: "share-draft.json",
+  NOTIFICATION_SERVICE_COUNTS: "notification-service-counts.json",
 } as const;
 
 type AppGroupFile = (typeof APP_GROUP_FILE)[keyof typeof APP_GROUP_FILE] | ShareDraftPictureFile;

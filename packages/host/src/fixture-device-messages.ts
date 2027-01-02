@@ -5,7 +5,7 @@ import type {
   ManagerChatReactionPress,
 } from "@repo/features/manager-chat-live";
 import { SYNC_FAMILY } from "@repo/features/sync-families";
-import type { AppStateSnapshot } from "./app-state.js";
+import type { StagedAppState } from "./app-state.js";
 import { askOf, faceEmoji } from "./fixture-chats.js";
 import type { PooledMessage } from "./messages-pool.js";
 import { POOL_INDEX, POOL_KIND } from "./pool-rows.js";
@@ -141,10 +141,10 @@ export function devicePinPressed(
 }
 
 export function deviceMessagesAppState(
-  state: AppStateSnapshot,
+  state: StagedAppState,
   items: readonly InboxItem[],
   staged: DeviceMarksStaged,
-): AppStateSnapshot {
+): StagedAppState {
   const pooled = state[LIVE_READ.POOL_ROWS];
   const messages = pooled[POOL_KIND.MESSAGE] ?? {};
 

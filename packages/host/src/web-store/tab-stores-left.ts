@@ -1,4 +1,3 @@
-import { Option, Schema } from "effect";
 import {
   COLLECTIONS_TABLE,
   cachedStatements,
@@ -17,6 +16,7 @@ import {
 import type { AccountSql } from "../account-sql.js";
 import { WORDS_TABLE } from "../kept-words.js";
 import { metaIn } from "../local-tables.js";
+import { type StorageTelemetry, TAB_STORE, type TabStore, timed } from "../storage-telemetry.js";
 import {
   DATABASE_VERSION,
   GENERATION_KEY,
@@ -25,8 +25,6 @@ import {
   heldStoreName,
   heldUpgraded,
   inTransaction,
-  OUTBOX_KEY_INDEX,
-  type OutboxRecord,
   QUEUE_STORE,
   QUEUE_STORES,
   QUEUES_DATABASE_VERSION,
@@ -35,6 +33,7 @@ import {
   requested,
   STORE,
   storeName,
+  type TabDatabase,
   upgraded,
 } from "./tab-databases.js";
 import { type AccountFiles, DATABASE_FILE, WORDS_FILE } from "./web-kept-collections.js";
@@ -46,36 +45,41 @@ async function whereLeft<Answer>(
   name: string,
   version: number,
   upgrade: (database: IDBDatabase) => void,
-  step: (database: IDBDatabase) => Promise<Answer>,
+  store: TabStore,
+  telemetry: StorageTelemetry,
+  step: (database: TabDatabase) => Promise<Answer>,
 ): Promise<Answer | undefined> {
-  const request = databases.open(name, version);
-  let absent = false;
+  const connection = await timed(
+    async () => {
+      const request = databases.open(name, version);
+      let absent = false;
 
-  request.onupgradeneeded = ({ oldVersion }) => {
-    absent = oldVersion === FIRST_VERSION;
+      request.onupgradeneeded = ({ oldVersion }) => {
+        absent = oldVersion === FIRST_VERSION;
 
-    if (absent) request.transaction?.abort();
-    else upgrade(request.result);
-  };
+        if (absent) request.transaction?.abort();
+        else upgrade(request.result);
+      };
 
-  let database: IDBDatabase;
+      return requested(request).catch((cause) => {
+        if (absent) return undefined;
+        throw cause;
+      });
+    },
+    (timing) => telemetry.tabOpened(store, timing),
+  );
+
+  if (connection === undefined) return undefined;
 
   try {
-    database = await requested(request);
-  } catch (cause) {
-    if (absent) return undefined;
-    throw cause;
-  }
-
-  try {
-    return await step(database);
+    return await step({ connection, store, telemetry });
   } finally {
-    database.close();
+    connection.close();
   }
 }
 
 function everyIn(
-  database: IDBDatabase,
+  database: TabDatabase,
   stores: readonly string[],
 ): Promise<readonly (readonly unknown[])[]> {
   return inTransaction(database, stores, "readonly", (transaction) =>
@@ -83,40 +87,25 @@ function everyIn(
   );
 }
 
-async function generationsIn(database: IDBDatabase, store: string): Promise<readonly string[]> {
+async function generationsIn(database: TabDatabase, store: string): Promise<readonly string[]> {
   const [records = []] = await everyIn(database, [store]);
   const generation = metaIn(records).get(GENERATION_KEY);
 
   return generation === undefined ? [] : [generation];
 }
 
-const decodeOutboxRecord = Schema.decodeUnknownOption(
-  Schema.Struct({
-    name: Schema.String,
-    key: Schema.String,
-    input: Schema.String,
-    at: Schema.Number,
-  }),
-);
-
-function outboxRecord(row: QueuesLeft["outbox"][number], now: number): OutboxRecord {
-  return {
-    name: row.name,
-    key: row.idempotency_key,
-    input: row.input,
-    at: row.kept_at ?? now,
-  };
-}
-
 async function queuesLeft(
   databases: IDBFactory,
   accountId: string,
+  telemetry: StorageTelemetry,
 ): Promise<QueuesLeft | undefined> {
   const generation = await whereLeft(
     databases,
     storeName(accountId),
     DATABASE_VERSION,
     upgraded,
+    TAB_STORE.ROWS,
+    telemetry,
     async (database) => (await generationsIn(database, STORE.META))[0],
   );
 
@@ -127,17 +116,14 @@ async function queuesLeft(
     queuesStoreName(accountId),
     QUEUES_DATABASE_VERSION,
     queuesUpgraded,
+    TAB_STORE.QUEUES,
+    telemetry,
     async (database) => {
       const [ofQueues] = await generationsIn(database, QUEUE_STORE.META);
 
       if (ofQueues !== generation) return undefined;
-      const [outbox = [], ...rest] = await everyIn(database, QUEUE_STORES);
 
-      const waiting = outbox
-        .flatMap((record) => Option.toArray(decodeOutboxRecord(record)))
-        .map(({ name, key, input, at }) => ({ name, idempotency_key: key, input, kept_at: at }));
-
-      return queuesOf([waiting, ...rest]);
+      return queuesOf(await everyIn(database, QUEUE_STORES));
     },
   );
 }
@@ -146,6 +132,7 @@ async function cachedLeft(
   databases: IDBFactory,
   accountId: string,
   sql: AccountSql,
+  telemetry: StorageTelemetry,
 ): Promise<void> {
   const stores = [STORE.ROW, STORE.HELD, STORE.CURSOR, STORE.META];
 
@@ -154,6 +141,8 @@ async function cachedLeft(
     storeName(accountId),
     DATABASE_VERSION,
     upgraded,
+    TAB_STORE.ROWS,
+    telemetry,
     (database) => everyIn(database, stores),
   );
 
@@ -164,6 +153,8 @@ async function cachedLeft(
     heldStoreName(accountId),
     HELD_DATABASE_VERSION,
     heldUpgraded,
+    TAB_STORE.HELD,
+    telemetry,
     (database) => everyIn(database, [HELD_READ_STORE]),
   );
 
@@ -177,6 +168,7 @@ export function tabStoresLeft(
   databases: IDBFactory,
   files: AccountFiles,
   accountId: string,
+  telemetry: StorageTelemetry,
 ): EarlierStores {
   const copied = (file: string, table: string) => async (sql: AccountSql) => {
     const from = await files.beside(file);
@@ -192,56 +184,53 @@ export function tabStoresLeft(
 
   return {
     usedAgain: files.tabQueuesUsed,
-    queues: () => queuesLeft(databases, accountId),
-    cached: (sql) => cachedLeft(databases, accountId, sql),
+    queues: () => queuesLeft(databases, accountId, telemetry),
+    cached: (sql) => cachedLeft(databases, accountId, sql, telemetry),
     collections: copied(DATABASE_FILE, COLLECTIONS_TABLE),
     words: copied(WORDS_FILE, WORDS_TABLE),
   };
 }
 
-async function laidUnlessThere<Record>(
-  store: IDBObjectStore,
-  records: readonly Record[],
-  there: (record: Record) => Promise<boolean>,
-): Promise<void> {
-  for (const record of records) if (!(await there(record))) store.put(record);
+export async function outboxEmptied(database: TabDatabase): Promise<void> {
+  const waiting = await inTransaction(database, [QUEUE_STORE.OUTBOX], "readonly", (transaction) =>
+    requested(transaction.objectStore(QUEUE_STORE.OUTBOX).count()),
+  );
+
+  if (waiting === 0) return;
+
+  await inTransaction(
+    database,
+    [QUEUE_STORE.OUTBOX, QUEUE_STORE.DRAFT],
+    "readwrite",
+    async (transaction) => {
+      const outbox = transaction.objectStore(QUEUE_STORE.OUTBOX);
+      const drafts = transaction.objectStore(QUEUE_STORE.DRAFT);
+
+      const left = queuesOf(
+        await Promise.all([requested(outbox.getAll()), requested(drafts.getAll())]),
+      );
+
+      for (const draft of left.drafts) drafts.put(draft);
+      outbox.clear();
+    },
+  );
 }
 
-export function queuesTaken(
-  database: IDBDatabase,
-  left: QueuesLeft | undefined,
-  now: number,
-): Promise<void> {
-  return inTransaction(database, QUEUE_STORES, "readwrite", async (transaction) => {
-    const outbox = transaction.objectStore(QUEUE_STORE.OUTBOX);
-    const refused = transaction.objectStore(QUEUE_STORE.REFUSED);
+export function queuesTaken(database: TabDatabase, left: QueuesLeft | undefined): Promise<void> {
+  const stores = [QUEUE_STORE.DRAFT, QUEUE_STORE.META];
+
+  return inTransaction(database, stores, "readwrite", async (transaction) => {
     const drafts = transaction.objectStore(QUEUE_STORE.DRAFT);
     const meta = transaction.objectStore(QUEUE_STORE.META);
     const own = countsIn(metaIn(await requested(meta.getAll())));
     const handover = left === undefined ? HANDOVER.NONE : handoverOf(own, left.counts);
 
-    if (handover === HANDOVER.REPLACED)
-      for (const store of [outbox, refused, drafts]) store.clear();
+    if (handover === HANDOVER.REPLACED) drafts.clear();
 
     if (left !== undefined && handover !== HANDOVER.NONE) {
-      const keys = outbox.index(OUTBOX_KEY_INDEX);
-      const said = queuesOf([[], await requested(refused.getAll())]).refused;
-
-      await laidUnlessThere(
-        outbox,
-        left.outbox.map((row) => outboxRecord(row, now)),
-        async ({ key }) => {
-          return (await requested(keys.count(key))) > 0;
-        },
-      );
-
-      await laidUnlessThere(refused, left.refused, async ({ entry }) =>
-        said.some((kept) => kept.entry === entry),
-      );
-
-      await laidUnlessThere(drafts, left.drafts, async ({ task }) => {
-        return (await requested(drafts.count(task))) > 0;
-      });
+      for (const draft of left.drafts) {
+        if ((await requested(drafts.count(draft.task))) === 0) drafts.put(draft);
+      }
     }
 
     for (const record of countRecords(countsOnceOpened(own, left?.counts))) meta.put(record);

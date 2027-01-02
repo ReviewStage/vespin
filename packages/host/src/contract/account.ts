@@ -3,13 +3,13 @@ import {
   accountSnapshotSchema,
   signInAnswerSchema,
 } from "@repo/credentials/snapshot";
-import { supportAccessAnswerSchema } from "@repo/features/account-wire";
 import {
   pictureHeaderViewSchema,
   pictureSourceParamsSchema,
   pictureSourceViewSchema,
 } from "@repo/features/picture-source-wire";
 import { ACT } from "@repo/sync";
+import { supportAccessAnswerSchema } from "@repo/wire/support-access";
 import { Schema as EffectSchema } from "effect";
 import { contractOf, declaredActs, hostAct } from "./declared-act.js";
 
