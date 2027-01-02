@@ -13,3 +13,12 @@ export function modelFallbackWords(
 ): string {
   return FALLBACK_WORDS[reason](chosen, active);
 }
+
+const CHOSEN_ROW_WORDS: Record<ModelFallbackReason, (active: string) => string> = {
+  [MODEL_FALLBACK_REASON.MODEL_NOT_IN_PLAN]: (active) =>
+    `Not in your plan. Running on ${active} for now.`,
+};
+
+export function modelFallbackNote(reason: ModelFallbackReason, active: string): string {
+  return CHOSEN_ROW_WORDS[reason](active);
+}

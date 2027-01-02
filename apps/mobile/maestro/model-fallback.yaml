@@ -75,4 +75,4 @@ tags: [agents, managers]
     file: subflows/raise-sheet.yaml
 - waitForAnimationToEnd
 - takeScreenshot: model-fallback-sheet
-- assertVisible: "Gemini 4 Neon isn't in the plan\\. Running on Gemini 4 Hydrogen\\."
+- assertVisible: ".*Not in your plan\\. Running on Gemini 4 Hydrogen for now\\..*"

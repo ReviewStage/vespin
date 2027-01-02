@@ -15,7 +15,7 @@ import {
   effortDescription,
   effortLabel,
 } from "@repo/features/model-effort";
-import { MODEL_RUNNING_WORD, modelFallbackWords } from "@repo/features/model-fallback";
+import { modelFallbackNote, modelFallbackWords } from "@repo/features/model-fallback";
 import { modelLabel, providerOf } from "@repo/features/model-label";
 import { pickedModelId, readModelChoice, speedRead } from "@repo/features/model-search";
 import { type CatalogModel, MODEL_PROVIDERS, type ModelChoice } from "@repo/features/models-wire";
@@ -49,6 +49,7 @@ interface RunningModel {
   readonly id: string;
   readonly label: string;
   readonly why: string;
+  readonly note: string;
 }
 
 export interface AgentModelPick {
@@ -90,21 +91,6 @@ function runningOption(
     provider,
     terms: name === undefined ? [provider] : [name, provider],
   };
-}
-
-function withFallback(
-  options: readonly ModelOption[],
-  chosen: string | undefined,
-  fallback: RunningModel | undefined,
-): readonly ModelOption[] {
-  if (fallback === undefined) return options;
-
-  return options.map((option) => {
-    if (option.id === fallback.id)
-      return { ...option, attention: MODEL_RUNNING_WORD, searchOnly: false };
-
-    return option.id === chosen ? { ...option, hint: fallback.why } : option;
-  });
 }
 
 export function useAgentModelPick(
@@ -185,6 +171,7 @@ export function useAgentModelPick(
       id: active,
       label,
       why: modelFallbackWords(reason, { chosen: modelLabel(model, catalog), active: label }),
+      note: modelFallbackNote(reason, label),
     };
   }, [active, reason, model, catalog]);
 
@@ -194,7 +181,11 @@ export function useAgentModelPick(
       runningOption(model, catalog),
     );
 
-    return withFallback(withRunning(chosen, runningOption(active, catalog)), model, fallback);
+    if (fallback === undefined) return chosen;
+
+    return withRunning(chosen, runningOption(active, catalog)).map((option) =>
+      option.id === model ? { ...option, hint: fallback.note, attention: true } : option,
+    );
   }, [offered, model, active, fallback, catalog]);
 
   const choose = (choice: ModelChoice) => {
