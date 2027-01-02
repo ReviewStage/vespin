@@ -700,6 +700,7 @@ export {
   CodeRow,
   type ConnectionLine,
   ConnectionRow,
+  type ConnectionToggle,
   CopyRow,
   FORM_SPACING,
   FollowerRow,

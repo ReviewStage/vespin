@@ -61,6 +61,38 @@ env:
 - assertVisible: "Weekly"
 - assertVisible: "Updated \\d+m ago"
 - takeScreenshot: settings-provider-accounts-claude
+- assertVisible:
+    id: "credential-for-agents-c1d8f3a6-5b2e-4f70-9a14-6e3b8d2c7f03"
+    checked: true
+- assertVisible:
+    id: "credential-for-agents-c1d8f3a6-5b2e-4f70-9a14-6e3b8d2c7f01"
+    checked: true
+- tapOn:
+    id: "credential-for-agents-c1d8f3a6-5b2e-4f70-9a14-6e3b8d2c7f03"
+- waitForAnimationToEnd
+- assertVisible:
+    id: "credential-for-agents-c1d8f3a6-5b2e-4f70-9a14-6e3b8d2c7f03"
+    checked: false
+- assertVisible: "5-hour"
+- tapOn:
+    id: "credential-for-agents-c1d8f3a6-5b2e-4f70-9a14-6e3b8d2c7f01"
+- waitForAnimationToEnd
+- assertVisible:
+    id: "credential-for-agents-c1d8f3a6-5b2e-4f70-9a14-6e3b8d2c7f01"
+    checked: false
+- takeScreenshot: settings-provider-accounts-paused
+- tapOn:
+    id: "credential-for-agents-c1d8f3a6-5b2e-4f70-9a14-6e3b8d2c7f03"
+- waitForAnimationToEnd
+- tapOn:
+    id: "credential-for-agents-c1d8f3a6-5b2e-4f70-9a14-6e3b8d2c7f01"
+- waitForAnimationToEnd
+- assertVisible:
+    id: "credential-for-agents-c1d8f3a6-5b2e-4f70-9a14-6e3b8d2c7f03"
+    checked: true
+- assertVisible:
+    id: "credential-for-agents-c1d8f3a6-5b2e-4f70-9a14-6e3b8d2c7f01"
+    checked: true
 - longPressOn: "Claude plan 1"
 - waitForAnimationToEnd
 - tapOn: "Refresh usage"
