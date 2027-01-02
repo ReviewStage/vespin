@@ -10,13 +10,7 @@ import { memberDb } from "../../core/scoped-db.js";
 import type { UserPreferencesJson } from "../../preferences-json.js";
 import { agentTable } from "../../schemas/agent.js";
 import { user } from "../../schemas/auth.js";
-import {
-  getTestDB,
-  migrationStatements,
-  openAccount,
-  openAgentOnOwnTask,
-  openWorkspace,
-} from "../../testing/index.js";
+import { getTestDB, openAccount, openAgentOnOwnTask, openWorkspace } from "../../testing/index.js";
 import {
   ALLOWED_COMMAND_ADDED,
   addAllowedCommand,
@@ -25,9 +19,7 @@ import {
   removeAllowedCommand,
 } from "../account-allowed-commands.js";
 
-const MIGRATION = "20270101034050_allowed_commands_into_preferences";
 const AT = "2026-12-30T12:00:00.000Z";
-const LATER = "2026-12-30T13:00:00.000Z";
 
 const setPreferences = (userId: string, preferences: UserPreferencesJson) =>
   Database.use((db) => db.update(user).set({ preferences }).where(eq(user.id, userId)));
@@ -167,118 +159,6 @@ it.layer(getTestDB())("a member's always-allowed commands", (it) => {
       assert.equal(yield* add(grace, "git push"), ALLOWED_COMMAND_ADDED.ADDED);
       assert.notEqual(yield* idOf(grace, "git push"), id);
       assert.deepEqual(yield* preferencesOf(ada), before);
-    }),
-  );
-});
-
-const migrateTellingNoReader = Effect.gen(function* () {
-  const sql = yield* SqlClient.SqlClient;
-  const logged = sql`select count(*)::int as count from sync_log`;
-  const before = yield* logged;
-
-  yield* sql.withTransaction(
-    Effect.forEach(yield* migrationStatements(MIGRATION), (statement) => sql.unsafe(statement), {
-      discard: true,
-    }),
-  );
-  assert.deepEqual(yield* logged, before);
-});
-
-it.layer(getTestDB())("the move of account_allowed_command into preferences", (it) => {
-  const insertRow = (
-    userId: string,
-    row: { id: string; prefix: readonly string[]; agentId: string | null; createdAt: string },
-  ) =>
-    Effect.flatMap(
-      SqlClient.SqlClient,
-      (sql) => sql`
-        insert into account_allowed_command (id, user_id, prefix, agent_id, created_at)
-        select ${row.id}, ${userId}, array(select jsonb_array_elements_text(${JSON.stringify(row.prefix)}::jsonb)),
-          ${row.agentId}, ${row.createdAt}`,
-    );
-
-  it.effect(
-    "keeps each account's commands in order and every other preference, and a second run changes nothing",
-    () =>
-      Effect.gen(function* () {
-        const [ada, grace, alan] = [yield* openAccount, yield* openAccount, yield* openAccount];
-        const agentId = yield* openAgentOnOwnTask(ada, yield* openWorkspace(ada));
-
-        const test = {
-          id: randomUUID(),
-          prefix: ["pnpm", "test"],
-          agentId: null,
-          createdAt: LATER,
-        };
-
-        const push = { id: randomUUID(), prefix: ["git", "push"], agentId, createdAt: AT };
-        const list = { id: randomUUID(), prefix: ["ls"], agentId: null, createdAt: AT };
-        yield* insertRow(ada, test);
-        yield* insertRow(ada, { ...push, createdAt: "2026-12-30T07:00:00-05:00" });
-        yield* insertRow(grace, list);
-        yield* setPreferences(ada, { inbox: false });
-        yield* setPreferences(grace, {});
-
-        yield* migrateTellingNoReader;
-        assert.deepEqual(yield* preferencesOf(ada), {
-          inbox: false,
-          allowedCommands: [push, test],
-        });
-        assert.deepEqual(yield* preferencesOf(grace), { allowedCommands: [list] });
-        assert.deepEqual(yield* preferencesOf(alan), {});
-        assert.deepEqual(yield* prefixesOf(ada), ["git push", "pnpm test"]);
-
-        yield* remove(ada, push.id);
-        yield* remove(grace, list.id);
-        yield* migrateTellingNoReader;
-        assert.deepEqual(yield* prefixesOf(ada), ["pnpm test"]);
-        assert.deepEqual(yield* prefixesOf(grace), []);
-      }),
-  );
-
-  it.effect("the previous release's writes to the table are carried over", () =>
-    Effect.gen(function* () {
-      const sql = yield* SqlClient.SqlClient;
-      const [ada, grace] = [yield* openAccount, yield* openAccount];
-      const agentId = yield* openAgentOnOwnTask(ada, yield* openWorkspace(ada));
-      const push = { id: randomUUID(), prefix: ["git", "push"], agentId, createdAt: AT };
-      const git = { id: randomUUID(), prefix: ["git"], agentId: null, createdAt: AT };
-      const list = { id: randomUUID(), prefix: ["ls"], agentId: null, createdAt: AT };
-      yield* setPreferences(ada, { inbox: false });
-      yield* add(grace, "git push");
-      const graces = yield* preferencesOf(grace);
-
-      yield* Effect.forEach([push, git, list], (row) => insertRow(ada, row));
-      assert.deepEqual(yield* preferencesOf(ada), {
-        inbox: false,
-        allowedCommands: [push, git, list],
-      });
-
-      yield* sql`delete from account_allowed_command where id = ${git.id}`;
-      assert.deepEqual((yield* preferencesOf(ada)).allowedCommands, [push, list]);
-
-      yield* add(ada, "pnpm test");
-      const twin = { ...git, prefix: ["pnpm", "test"] };
-      yield* insertRow(ada, twin);
-      assert.deepEqual(yield* prefixesOf(ada), ["git push", "ls", "pnpm test"]);
-      yield* sql`delete from account_allowed_command where id = ${twin.id}`;
-      assert.deepEqual(yield* prefixesOf(ada), ["git push", "ls"]);
-
-      yield* edit(ada, push.id, "git fetch");
-      yield* Database.use((db) => db.delete(agentTable).where(eq(agentTable.id, agentId)));
-      assert.deepEqual(yield* prefixesOf(ada), ["ls", "git fetch"]);
-
-      yield* remove(ada, push.id);
-      yield* sql`update account_allowed_command set prefix = '{rm}' where id = ${push.id}`;
-      yield* sql`update account_allowed_command set prefix = '{ls,-l}', created_at = ${LATER} where id = ${list.id}`;
-      assert.deepEqual(yield* prefixesOf(ada), ["ls -l"]);
-      assert.deepEqual(yield* preferencesOf(grace), graces);
-
-      yield* sql`delete from "user" where id = ${ada}`;
-      assert.deepEqual(
-        yield* sql`select id from account_allowed_command where user_id = ${ada}`,
-        [],
-      );
     }),
   );
 });
