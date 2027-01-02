@@ -2563,6 +2563,57 @@ it.effect(
 );
 
 it.effect(
+  "a thread opened on a send the service has not taken draws it through an empty answer, with a reply, and then once as the row that lands",
+  () =>
+    Effect.gen(function* () {
+      const follow = yield* scripted(join(yield* folder, "pool.sqlite"));
+      const replyKey = "5a2d3c4b-6e7f-4081-9ba2-c3d4e5f60718";
+      const chat = yield* chatDrawn(follow);
+      yield* follow.answered({ rows: OLD, next: "10" });
+      yield* chat.until((rows) => rows.length === 3);
+      yield* Effect.forkChild(chat.writes.sent(SENT));
+      yield* chat.until(holdsSent);
+
+      const frames = yield* Queue.unbounded<readonly PooledMessage[]>();
+
+      const until = (
+        drawn: (rows: readonly PooledMessage[]) => boolean,
+      ): Effect.Effect<readonly PooledMessage[]> =>
+        Effect.flatMap(Queue.take(frames), (rows) =>
+          drawn(rows) ? Effect.succeed(rows) : until(drawn),
+        );
+
+      yield* Effect.forkChild(
+        follow.messages.drawnThread({ agentId: AGENT, root: SENT_KEY }, (rows) =>
+          Queue.offerUnsafe(frames, rows),
+        ),
+      );
+      yield* follow.answered({ rows: [], next: "10" });
+      yield* until(holdsSent);
+
+      yield* Effect.forkChild(
+        chat.writes.sent({ ...SENT, clientKey: replyKey, threadRoot: SENT_KEY }),
+      );
+      const replied = yield* until((rows) => rows.length === 2);
+      assert.deepEqual(new Set(replied.map(({ id }) => id)), new Set([SENT_KEY, replyKey]));
+
+      yield* Queue.offer(chat.answers, { agent: AGENT_SUMMARY, messageId: SENT_KEY });
+
+      const landedRow = messageRow("landed", 4, {
+        chatId: SENT_KEY,
+        clientKey: SENT_KEY,
+        author: INBOX_MESSAGE_AUTHOR.MEMBER,
+        text: SENT.text,
+      });
+
+      yield* follow.answered({ rows: [landedRow], past: "10", next: "11" });
+      const landed = yield* until((rows) => rows.some(({ id }) => id === "landed"));
+      assert.deepEqual(new Set(landed.map(({ id }) => id)), new Set(["landed", replyKey]));
+      yield* follow.close;
+    }),
+);
+
+it.effect(
   "a refused send stays drawn as refused through a whole answer, a retry draws it sending as the same row, and deleting it drops it",
   () =>
     Effect.gen(function* () {
