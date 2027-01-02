@@ -1,7 +1,6 @@
 import { signedInAccountId } from "@repo/credentials/snapshot";
 import {
   anyHarnessReady,
-  CHATGPT_USAGE_URL,
   CREDENTIAL_WORDS,
   type Credential,
   type CredentialProvider,
@@ -87,12 +86,10 @@ import {
   StackTitleMenu,
   type UsageLimitReset,
   useAsyncAction,
-  useColors,
   useMinute,
 } from "@repo/ui-native";
 
 import { Redirect, Stack, useLocalSearchParams, useRouter } from "expo-router";
-import { openBrowserAsync } from "expo-web-browser";
 import { type ReactElement, type ReactNode, useCallback, useEffect, useState } from "react";
 import { useResetCreditSpend } from "../agents/use-reset-credit-spend.js";
 import { cutLabel } from "../cut-label.js";
@@ -193,15 +190,6 @@ export function useAgentKeys(followed = true, workspace?: string | undefined): A
     failed: held.standing === HELD_STANDING.NEVER_FAILED,
     retry: useCallback(() => void retry(), [retry]),
   };
-}
-
-export function useManageChatGptUsage(): () => void {
-  const colors = useColors();
-
-  return () =>
-    void openBrowserAsync(CHATGPT_USAGE_URL, { controlsColor: colors.ACCENT }).catch(
-      (cause: unknown) => console.error("ChatGPT's usage page did not open.", cause),
-    );
 }
 
 export function agentConnected(answer: ProviderKeysAnswer | undefined): boolean | undefined {
@@ -376,10 +364,9 @@ function PlanSection({
   readonly onRemove: (removal: Removal) => void;
 }) {
   const router = useRouter();
-  const manageUsage = useManageChatGptUsage();
   const now = useMinute();
   const usage = usePlanUsageRead(plan);
-  const { renamed, replace, chatGpt } = PLAN_ACTS[provider];
+  const { renamed, replace } = PLAN_ACTS[provider];
   const stands = planStanding(plan);
   const settled = plan.sending !== true;
   const meters = stands ? planUsageMeters(plan, now) : undefined;
@@ -413,9 +400,6 @@ function PlanSection({
       ? [{ label: CREDENTIAL_WORDS.USAGE_CAP_TITLE, symbol: GLYPH.OPTIONS, onPress: openCap }]
       : []),
     ...(replace === undefined ? [] : [{ label: replace, symbol: GLYPH.RETRY, onPress: reconnect }]),
-    ...(chatGpt
-      ? [{ label: CREDENTIAL_WORDS.MANAGE_USAGE, symbol: GLYPH.GOES_OUT, onPress: manageUsage }]
-      : []),
     ...moves,
     {
       label: CREDENTIAL_WORDS.DISCONNECT,
