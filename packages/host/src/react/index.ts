@@ -64,6 +64,8 @@ export { integrationsQuery } from "./integrations.js";
 
 export { type ItemMarked, useItemMarked } from "./item-marks.js";
 
+export { useLastRows } from "./last-rows.js";
+
 export { laterQuery } from "./later.js";
 
 export { linkStandingQuery } from "./link-standing.js";

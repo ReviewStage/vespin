@@ -52,6 +52,7 @@ import {
   scrollDismissesKeyboard,
   tint,
 } from "@expo/ui/swift-ui/modifiers";
+import { PRODUCT_SCROLL_LIST } from "@repo/features/analytics";
 import { standsInView } from "@repo/features/feed-view-dwell";
 import { searchTokens } from "@repo/features/search-tokens";
 import type { TaskSectionIconColor } from "@repo/features/task-section-wire";
@@ -151,6 +152,7 @@ import {
   RowWidthContext,
 } from "./row-open.js";
 import { InsidePageScroll } from "./scroll.js";
+import { scrollBegan } from "./scroll-watch.js";
 import { sectionInk } from "./section-ink.js";
 import {
   FOOTER_TONE,
@@ -1771,6 +1773,7 @@ export function FabricRowList({
                         onContentSizeChange={lookAround}
                         onScroll={scrolled}
                         onScrollBeginDrag={(event) => {
+                          scrollBegan(PRODUCT_SCROLL_LIST.ROWS, event);
                           openSwipe.current?.();
                           openSwipe.current = undefined;
                           heard(SCROLLING.INTERACTING, scrolled(event));

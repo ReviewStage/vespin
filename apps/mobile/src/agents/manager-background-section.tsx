@@ -13,7 +13,6 @@ import {
   ListSection,
   LoadingRow,
   MenuRow,
-  ROW_GROUND,
   useAsyncAction,
 } from "@repo/ui-native";
 import { MANAGER_BACKGROUND_KIND } from "@repo/wire/agents";
@@ -93,7 +92,7 @@ export function ManagerBackgroundSection({
       >
         {photo === undefined ? null : <ChatBackgroundRow label={PREVIEW} file={file} />}
         {upload.running ? (
-          <LoadingRow words={UPLOADING} ground={ROW_GROUND.RAISED} />
+          <LoadingRow words={UPLOADING} carded />
         ) : photo === undefined ? (
           <ActionRow
             label={PHOTO_WORDS.ADD}

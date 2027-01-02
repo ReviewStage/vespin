@@ -12,7 +12,6 @@ import {
 import {
   background,
   datePickerStyle,
-  listRowBackground,
   navigationBarTitleDisplayMode,
   navigationTitle,
   presentationBackground,
@@ -84,11 +83,7 @@ function RemindPickSheetBody({ presented, pick, onPick, onDismiss }: RemindPickS
                   range={{ start: new Date(pick.earliest) }}
                   displayedComponents={["date", "hourAndMinute"]}
                   onDateChange={setPicked}
-                  modifiers={[
-                    datePickerStyle("graphical"),
-                    tint(colors.ACCENT),
-                    listRowBackground(colors.RAISED),
-                  ]}
+                  modifiers={[datePickerStyle("graphical"), tint(colors.ACCENT)]}
                 />
               </Form>
               <Toolbar.Content>

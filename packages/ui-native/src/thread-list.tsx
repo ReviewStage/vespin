@@ -1,3 +1,4 @@
+import { PRODUCT_SCROLL_LIST } from "@repo/features/analytics";
 import { FlashList, type FlashListRef } from "@shopify/flash-list";
 import {
   type ReactElement,
@@ -36,6 +37,7 @@ import { ThreadPicturesProvider, usePictureOrigin } from "./held-menu.js";
 import { KeyboardDockScroll } from "./keyboard-dock.js";
 import { readingSides } from "./reading-width.js";
 import { RecycledRow } from "./recycled-row.js";
+import { scrollBegan } from "./scroll-watch.js";
 import { useStackSideInset } from "./stack-side-inset.js";
 import {
   THREAD_ASK_KEY,
@@ -574,7 +576,10 @@ export function ThreadList({
       keyboardShouldPersistTaps="handled"
       scrollEventThrottle={64}
       onScroll={onScroll}
-      onScrollBeginDrag={() => intend({ kind: SCROLL_EVENT.READER_DRAGGED })}
+      onScrollBeginDrag={(event) => {
+        scrollBegan(PRODUCT_SCROLL_LIST.THREAD, event);
+        intend({ kind: SCROLL_EVENT.READER_DRAGGED });
+      }}
       onScrollEndDrag={onDragEnd}
       onMomentumScrollEnd={onSettled}
       onContentSizeChange={() => {

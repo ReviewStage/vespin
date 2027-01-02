@@ -189,7 +189,6 @@ import {
   useRef,
   useState,
 } from "react";
-import { useColorScheme } from "react-native";
 import { useAgentBox } from "../agents/agent-box.js";
 import {
   type AgentAsksDock,
@@ -866,15 +865,13 @@ function ManagerChatPhoto({
   readonly agentId: string;
   readonly photo: ManagerPhotoBackground;
 }) {
-  const pictureId = useColorScheme() === "dark" ? photo.dark : photo.light;
-
   return (
     <PicturesProvider
       owner={PICTURE_OWNER.AGENT_BACKGROUND}
       ownerId={agentId}
       kind={PRODUCT_PICTURE_KIND.AGENT}
     >
-      <ChatBackground photo={{ pictureId, peek: () => undefined }} />
+      <ChatBackground photo={photo} />
     </PicturesProvider>
   );
 }

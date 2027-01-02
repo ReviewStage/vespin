@@ -7,7 +7,6 @@ import {
   ModelCostRow,
   NO_GROUND,
   ReadFailedSection,
-  ROW_GROUND,
   Screen,
   SettingsForm,
   useMinute,
@@ -65,7 +64,7 @@ export function ManagerUsageScreen({ agentId }: { readonly agentId: string }) {
           )}
           {cost === undefined ? null : (
             <ListSection>
-              <ValueRow ground={ROW_GROUND.SYSTEM} label={USAGE_WORDS.COST} value={cost.total} />
+              <ValueRow label={USAGE_WORDS.COST} value={cost.total} />
               {cost.models.map(({ key, ...line }) => (
                 <ModelCostRow key={key} {...line} />
               ))}
@@ -75,7 +74,6 @@ export function ManagerUsageScreen({ agentId }: { readonly agentId: string }) {
             workspaceId={agent?.workspaceId}
             paying={paying}
             models={models}
-            ground={ROW_GROUND.SYSTEM}
             onConnect={connect}
           />
         </SettingsForm>

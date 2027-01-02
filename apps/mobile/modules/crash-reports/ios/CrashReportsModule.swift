@@ -10,7 +10,7 @@ public enum CrashReportsLaunch {
   }
 }
 
-private func processStartedAt() -> Double? {
+func processStartedAt() -> Double? {
   var name: [Int32] = [CTL_KERN, KERN_PROC, KERN_PROC_PID, getpid()]
   var info = kinfo_proc()
   var size = MemoryLayout<kinfo_proc>.stride
@@ -82,6 +82,16 @@ public final class CrashReportsModule: Module {
 
     Function("physFootprintMegabytes") { () -> Double? in
       physFootprintMegabytes()
+    }
+
+    Function("launchTimes") { () -> [String: Double] in
+      let times: [String: Double?] = [
+        "preMainMs": LaunchTimes.preMainMs,
+        "mainAt": LaunchTimes.mainAt,
+        "finishedLaunchingAt": LaunchTimes.finishedLaunchingAt,
+      ]
+
+      return times.compactMapValues { $0 }
     }
 
     AsyncFunction("nextFrameShownAt") { (promise: Promise) in
