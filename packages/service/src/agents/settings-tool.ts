@@ -2,7 +2,6 @@ import { memberDb } from "@repo/database/core/scoped-db";
 import type { Agent } from "@repo/database/models/agent-store";
 import { commandMachinesOf } from "@repo/database/models/machine-command-store";
 import {
-  listAccountProviderKeyRows,
   type ProviderKeyRow,
   setProviderKeyForAgents,
 } from "@repo/database/models/provider-key-store";
@@ -55,7 +54,12 @@ import {
   commandsMachinesOf,
   machinesNamed,
 } from "../accounts/machine-commands-setting.js";
-import { plansNamed, planTitle, planUsageRead } from "../accounts/plan-usage-setting.js";
+import {
+  connectedPlans,
+  plansNamed,
+  planTitle,
+  planUsageRead,
+} from "../accounts/plan-usage-setting.js";
 import {
   roleRefusal,
   type SettingReach,
@@ -129,7 +133,7 @@ const SETTINGS_INPUT = Schema.Struct({
     describeWire(
       Schema.String.check(Schema.isNonEmpty(), Schema.isMaxLength(INBOX_BOUNDS.MAX_LABEL_CHARS)),
       `For set on ${SETTINGS_SEARCH_ROW.PLAN_USAGE}: the plan or key to change, by the id get ` +
-        "answers, or by its label or provider where only one has it.",
+        "answers, or by its label, email, or provider where only one has it.",
     ),
   ),
   reason: Schema.optionalKey(
@@ -526,7 +530,7 @@ const planUseSet = /* @__PURE__ */ Effect.fnUntraced(function* (
   }
 
   const { db, workspaceId } = reach;
-  const rows = yield* hostedStoreOrUnavailable(listAccountProviderKeyRows(db.userId, workspaceId));
+  const rows = yield* connectedPlans(reach);
   const [row, ...others] = named === undefined ? rows : plansNamed(rows, named);
 
   if (row === undefined || others.length > 0) {

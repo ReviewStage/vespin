@@ -1358,6 +1358,13 @@ it.layer(getTestDB())("the developer's inbox: settings and setup tools", (it) =>
         yield* seenIn(manager, [theirs]);
         yield* set(manager, PROVIDER_KEY_PROVIDER.ANTHROPIC);
         expect(yield* pausedNow).toEqual(["theirs", "withheld"]);
+
+        yield* db
+          .update(accountProviderKey)
+          .set({ label: null })
+          .where(and(inWorkspace, eq(accountProviderKey.label, "theirs")));
+        yield* set(manager, "theirs@plans.test", PLAN_USE.ACTIVE);
+        expect(yield* pausedNow).toEqual(["withheld"]);
       }),
   );
 

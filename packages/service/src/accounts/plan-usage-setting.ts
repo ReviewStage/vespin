@@ -74,7 +74,7 @@ export function plansNamed(rows: readonly ProviderKeyRow[], named: string) {
   const wanted = named.trim().toLowerCase();
 
   return rows.filter((row) =>
-    [row.id, row.label, row.provider].some((each) => each?.toLowerCase() === wanted),
+    [row.id, row.provider, planTitle(row)].some((each) => each.toLowerCase() === wanted),
   );
 }
 
@@ -88,11 +88,23 @@ export function planTitle(row: ProviderKeyRow): string {
   );
 }
 
+export const connectedPlans = /* @__PURE__ */ Effect.fnUntraced(function* (reach: SettingReach) {
+  const { userId } = reach.db;
+  const ring = yield* hostedKeyRing;
+
+  const rows = yield* hostedStoreOrUnavailable(
+    listAccountProviderKeyRows(userId, reach.workspaceId),
+  );
+
+  return rows.filter(
+    (row) => row.kind !== PROVIDER_KEY_KIND.CHATGPT_OAUTH || !retiredChatGptRow(ring, userId, row),
+  );
+});
+
 export const planUsageRead = /* @__PURE__ */ Effect.fnUntraced(function* (reach: SettingReach) {
   const { userId } = reach.db;
   const ring = yield* hostedKeyRing;
-  const listed = hostedStoreOrUnavailable(listAccountProviderKeyRows(userId, reach.workspaceId));
-  const stood = yield* listed;
+  const stood = yield* connectedPlans(reach);
   const asking = yield* Clock.currentTimeMillis;
 
   const asked = yield* refreshStalePlanUsage(
@@ -102,13 +114,8 @@ export const planUsageRead = /* @__PURE__ */ Effect.fnUntraced(function* (reach:
     ),
   );
 
-  const rows = asked ? yield* listed : stood;
+  const rows = asked ? yield* connectedPlans(reach) : stood;
   const now = yield* Clock.currentTimeMillis;
 
-  return rows
-    .filter(
-      (row) =>
-        row.kind !== PROVIDER_KEY_KIND.CHATGPT_OAUTH || !retiredChatGptRow(ring, userId, row),
-    )
-    .map((row) => planReading(ring, userId, row, now));
+  return rows.map((row) => planReading(ring, userId, row, now));
 });
