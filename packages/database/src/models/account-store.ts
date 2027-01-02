@@ -106,16 +106,11 @@ const PREFERENCE_DECODERS = { preferences: UserPreferencesSchema };
 
 type StoredPreferences = Omit<UserPreferences, "viewChoices" | "allowedCommands">;
 
-interface KeptByOtherStores {
-  readonly viewChoices?: object;
-  readonly allowedCommands?: object;
-}
-
 function chosenOf({
   viewChoices: _viewChoices,
   allowedCommands: _allowedCommands,
   ...chosen
-}: StoredPreferences & KeptByOtherStores): StoredPreferences | undefined {
+}: UserPreferences): StoredPreferences | undefined {
   return Object.keys(chosen).length === 0 ? undefined : chosen;
 }
 
