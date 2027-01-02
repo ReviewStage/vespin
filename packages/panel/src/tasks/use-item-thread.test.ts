@@ -548,18 +548,19 @@ function TypedAnswerDrawn(): React.JSX.Element | null {
 }
 
 test("a typed answer whose ask arrives on an older page draws that ask in the answer", async () => {
-  fakeActPort({
-    [ACT_KIND.AGENTS_INBOX_THREAD_OLDER_FOLLOW]: () => heldUntilClosed(() => undefined),
-  });
   const runStart = TYPED_RUN[1];
 
   assert.ok(runStart !== undefined);
+  fakeActPort({
+    [ACT_KIND.AGENTS_INBOX_THREAD_OLDER_FOLLOW]: () =>
+      heldUntilClosed(() => undefined, {
+        slice: LIVE_READ.INBOX_THREAD_OLDER,
+        read: { rows: { top: runStart.id, messages: [TYPED_ASK] } },
+      }),
+  });
   writeAppState({
     ...signedInAs({ id: "user-dana", email: "dana@example.com", name: "Dana" }),
     syncApplied: [],
-    [LIVE_READ.INBOX_THREAD_OLDER]: {
-      [WORKSPACE]: { [PAGED.id]: { rows: { top: runStart.id, messages: [TYPED_ASK] } } },
-    },
   });
 
   const container = globalThis.document.body.appendChild(globalThis.document.createElement("div"));

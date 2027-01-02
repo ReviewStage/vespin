@@ -50,7 +50,13 @@ import { installFlagClient } from "../feature-flags.js";
 import { fixtureFlagClient } from "../feature-flags-fixture.js";
 import { OpenSettingsProvider } from "../open-settings.js";
 import { RENAME_FAILED } from "../tasks/agent-model.js";
-import { type AnyAct, FAKE_ANSWER, type FakeActAnswer, fakeActs } from "../testing/app-bridge.js";
+import {
+  type AnyAct,
+  FAKE_ANSWER,
+  type FakeActAnswer,
+  fakeActs,
+  heldUntilClosed,
+} from "../testing/app-bridge.js";
 import { handState, signedInAs, stateWith } from "../testing/app-state.js";
 import { editorBundleLanded, installEditorLayout } from "../testing/composer.js";
 import { withQueryClient } from "../testing/copy-feedback.js";
@@ -862,21 +868,28 @@ test("a Manager's owner has no actions beside their own name", async () => {
 test("a Manager's Sharing says so when whether its agents may use the reader's machines can't be read", async () => {
   const shared = answersFor(true, () => ({ variables: [] }));
 
-  await openSettings(
-    (request) =>
-      request.kind === ACT_KIND.AGENTS_MEMBERS
-        ? Promise.resolve({
-            status: FAKE_ANSWER.DONE,
-            value: {
-              agentId: MANAGER.id,
-              members: [{ userId: READER.userId, owner: true }],
-              taskCount: 0,
-            },
-          })
-        : shared(request),
-    [TEAM],
-    { [LIVE_READ.AGENT_FOLLOWERS]: { [TEAM.id]: { [MANAGER.id]: { failed: true } } } },
-  );
+  await openSettings(async (request) => {
+    if (request.kind === ACT_KIND.AGENTS_FOLLOWERS_FOLLOW) {
+      return {
+        status: FAKE_ANSWER.DONE,
+        value: await heldUntilClosed(() => undefined, {
+          slice: LIVE_READ.AGENT_FOLLOWERS,
+          read: { failed: true },
+        }),
+      };
+    }
+
+    return request.kind === ACT_KIND.AGENTS_MEMBERS
+      ? {
+          status: FAKE_ANSWER.DONE,
+          value: {
+            agentId: MANAGER.id,
+            members: [{ userId: READER.userId, owner: true }],
+            taskCount: 0,
+          },
+        }
+      : shared(request);
+  });
   await press("Sharing");
 
   await vi.waitFor(() =>

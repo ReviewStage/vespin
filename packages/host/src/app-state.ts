@@ -857,7 +857,19 @@ export interface LiveReadSlices {
   [LIVE_READ.HELD_TASK]: AppHeldTasks;
 }
 
-export interface AppState extends LiveReadSlices {
+export const STREAMED_READS = [
+  LIVE_READ.AGENT_ORIGINS,
+  LIVE_READ.AGENT_FOLLOWERS,
+  LIVE_READ.INBOX_THREAD_OLDER,
+  LIVE_READ.PERSON_MACHINES,
+  LIVE_READ.PERSON_PAGE,
+  LIVE_READ.TASK_PAGE,
+  LIVE_READ.COMPUTER_USE_STATUS,
+] as const satisfies readonly (keyof LiveReadSlices)[];
+
+type StreamedReadSlices = Pick<LiveReadSlices, (typeof STREAMED_READS)[number]>;
+
+export interface AppState extends Omit<LiveReadSlices, keyof StreamedReadSlices> {
   readonly version: number;
   run: AppRunFacts;
   settings?: AppSettings;
@@ -888,7 +900,9 @@ export interface AppWindowFacts {
 
 export type AppStateSnapshot = AppState & { window: AppWindowFacts };
 
-export type StagedAppState = AppStateSnapshot & LiveReadSlices;
+export type StagedReads = Partial<StreamedReadSlices>;
+
+export type StagedAppState = AppStateSnapshot & StagedReads;
 
 const appStateSnapshotSchema = Schema.Struct({
   version: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
@@ -1060,7 +1074,7 @@ export const HOST_READ_SLICE = {
     rowId: "id" satisfies keyof AutomationRunSummary,
   },
   [LIVE_READ.HELD_TASK]: { keys: READ_KEYS.ONE, on: KEYS_ON.SLICE },
-} as const satisfies { readonly [Slice in keyof AppState]?: HostReadSliceEntry };
+} as const satisfies { readonly [Slice in keyof LiveReadSlices]?: HostReadSliceEntry };
 
 export type HostReadSlice = keyof typeof HOST_READ_SLICE;
 
@@ -1073,7 +1087,10 @@ export type HostReadKeyPath<Slice extends HostReadSlice> =
         ? readonly [kind: string, id: string]
         : readonly [id: string];
 
-const HOST_READ_SLICES: readonly HostReadSlice[] = EffectRecord.keys(HOST_READ_SLICE);
+const HOST_READ_SLICES = EffectRecord.keys(HOST_READ_SLICE).filter(
+  (slice): slice is Exclude<HostReadSlice, keyof StreamedReadSlices> =>
+    !STREAMED_READS.some((streamed) => streamed === slice),
+);
 
 type KeyMoved =
   | { readonly key: readonly string[]; readonly value: HeldValue }
@@ -1532,14 +1549,7 @@ export type AppStateRead = AppStateSnapshot & {
 
 export const NO_LIVE_READS = {
   [LIVE_READ.ACCOUNT_PREFERENCES]: NO_KEYS_HELD,
-  [LIVE_READ.AGENT_ORIGINS]: NO_AGENT_ORIGINS,
   [LIVE_READ.AGENT_SUGGESTION]: NO_AGENT_SUGGESTIONS,
-  [LIVE_READ.AGENT_FOLLOWERS]: NO_KEYS_HELD,
-  [LIVE_READ.INBOX_THREAD_OLDER]: NO_KEYS_HELD,
-  [LIVE_READ.PERSON_MACHINES]: NO_KEYS_HELD,
-  [LIVE_READ.PERSON_PAGE]: NO_KEYS_HELD,
-  [LIVE_READ.TASK_PAGE]: NO_KEYS_HELD,
-  [LIVE_READ.COMPUTER_USE_STATUS]: NO_KEYS_HELD,
   [LIVE_READ.POOL_ROWS]: NO_KEYS_HELD,
   [LIVE_READ.POOL_THREAD]: NO_KEYS_HELD,
   [LIVE_READ.POOL_TURNS]: NO_KEYS_HELD,

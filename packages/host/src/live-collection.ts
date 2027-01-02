@@ -485,7 +485,7 @@ function isSliceLevel(value: unknown): value is SliceLevel {
   return Predicate.isObjectOrArray(value);
 }
 
-export function readAt<Level extends object>(
+export function readAt<Level extends object | undefined>(
   keyed: Level,
   path: readonly string[],
 ): AppHostRead<unknown> | undefined {

@@ -1,5 +1,5 @@
 import { Effect, type Scope, Struct } from "effect";
-import type { AppHostRead, AppHostReads, AppState } from "../app-state.js";
+import type { AppHostRead, AppHostReads, AppState, LiveReadSlices } from "../app-state.js";
 import { readAt } from "../live-collection.js";
 import {
   type HostReadTransport,
@@ -135,7 +135,7 @@ export function stateReads(
       staged: () => window.snapshot()?.run.fixtureMode === true,
       rows: <Read extends LiveReadName>(read: Read, ids: LiveReadAsked<Read>["ids"]) =>
         readFromState(() => {
-          const now = window.snapshot();
+          const now: Partial<LiveReadSlices> | undefined = window.snapshot();
 
           if (now === undefined) return undefined;
 

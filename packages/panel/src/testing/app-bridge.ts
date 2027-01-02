@@ -20,6 +20,7 @@ import {
   actContract,
   INSTALLED_SKILL_ACT_KIND,
   INTEGRATION_ACT_KIND,
+  type LiveReadEvent,
   POOL_ACT_KIND,
   type PortActKind,
   type PortActPayload,
@@ -147,7 +148,9 @@ export function quietHold<Kind extends HoldKind>(): Promise<PortActResult<Kind>>
 
 export function heldUntilClosed<Kind extends HoldKind>(
   closed: () => void,
+  opensOn?: LiveReadEvent,
 ): Promise<PortActResult<Kind>> {
+  const opening = opensOn === undefined ? [] : [opensOn];
   const ended = Promise.withResolvers<IteratorReturnResult<undefined>>();
 
   const close = () => {
@@ -155,8 +158,12 @@ export function heldUntilClosed<Kind extends HoldKind>(
     ended.resolve({ done: true, value: undefined });
   };
 
-  const stream: AsyncIteratorObject<never, undefined, unknown> = {
-    next: () => ended.promise,
+  const stream: AsyncIteratorObject<LiveReadEvent, undefined, unknown> = {
+    next: async () => {
+      const value = opening.shift();
+
+      return value === undefined ? ended.promise : { done: false, value };
+    },
     return: async () => {
       close();
 

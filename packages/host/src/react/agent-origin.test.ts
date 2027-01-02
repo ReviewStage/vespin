@@ -4,7 +4,7 @@ import { act, createElement } from "react";
 import { create } from "react-test-renderer";
 import { afterEach, expect, it, vi } from "vitest";
 import { ACT_KIND } from "../acts.js";
-import type { AppStateSnapshot } from "../app-state.js";
+import type { StagedAppState } from "../app-state.js";
 import { appStateStore } from "../app-state-slices.js";
 import { initialAppState } from "../client/app-state-store.js";
 import type { ActPortClient } from "../contract/index.js";
@@ -23,7 +23,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-const snapshot = (moved: Partial<AppStateSnapshot> = {}): AppStateSnapshot => ({
+const snapshot = (moved: Partial<StagedAppState> = {}): StagedAppState => ({
   ...initialAppState(TEST_RUN, false, []),
   window: { fullScreen: false },
   version: 1,
@@ -69,7 +69,7 @@ it("follows an agent's origin, tries a failed read again, and follows nothing fo
     create(createElement(HostDataProvider, props, createElement(Reader, { agentId: "agent-1" }))),
   );
 
-  const write = (moved: Partial<AppStateSnapshot>) =>
+  const write = (moved: Partial<StagedAppState>) =>
     act(async () => appState.write(snapshot(moved)));
 
   expect(opened.mock.calls).toEqual([[{ agentId: "agent-1" }]]);

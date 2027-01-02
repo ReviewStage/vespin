@@ -6,7 +6,7 @@ import { act, createElement } from "react";
 import { create } from "react-test-renderer";
 import { afterEach, expect, it, vi } from "vitest";
 import { ACT_KIND } from "../acts.js";
-import type { AppStateSnapshot } from "../app-state.js";
+import type { LiveReadSlices, StagedAppState } from "../app-state.js";
 import { appStateStore } from "../app-state-slices.js";
 import { initialAppState } from "../client/app-state-store.js";
 import type { ActPortClient } from "../contract/index.js";
@@ -25,7 +25,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-const snapshot = (moved: Partial<AppStateSnapshot> = {}): AppStateSnapshot => ({
+const snapshot = (moved: Partial<StagedAppState> = {}): StagedAppState => ({
   ...initialAppState(TEST_RUN, false, []),
   window: { fullScreen: false },
   version: 1,
@@ -86,7 +86,7 @@ it("follows one member's machines in one workspace, tries a failed read again, l
   const drawn = (reads: Reads) =>
     createElement(HostDataProvider, props, createElement(PersonMachines, reads));
 
-  const write = (machines: AppStateSnapshot[typeof LIVE_READ.PERSON_MACHINES]) =>
+  const write = (machines: LiveReadSlices[typeof LIVE_READ.PERSON_MACHINES]) =>
     act(async () => appState.write(snapshot({ [LIVE_READ.PERSON_MACHINES]: machines })));
 
   const page = await act(async () => create(drawn({})));

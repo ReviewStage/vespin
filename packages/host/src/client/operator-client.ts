@@ -3,6 +3,7 @@ import { listedApart } from "@repo/features/tasks-view";
 import { GATEWAY_EVENT, type GatewayHost } from "@repo/gateway";
 import type { AppSettings } from "@repo/settings/wire";
 import { Effect, Option } from "effect";
+import { STREAMED_READS } from "../app-state.js";
 import { HOST_ACTS, isLiveFollow } from "../contract/index.js";
 import type { HostActTable } from "../host-acts.js";
 import { createHostOperator, type HostBootstrap, type HostOperator } from "../host-operator.js";
@@ -24,6 +25,8 @@ export interface OperatorClient {
 const FOLLOWED_SLICES: ReadonlySet<string> = new Set(
   Object.values(HOST_ACTS).flatMap((act) => (isLiveFollow(act) ? act.told : [])),
 );
+
+const STREAMED_ALONE: ReadonlySet<string> = new Set(STREAMED_READS);
 
 export interface OperatorClientDependencies {
   report: (message: string) => void;
@@ -67,7 +70,7 @@ export function createOperatorClient(dependencies: OperatorClientDependencies): 
       state.update({ machineCommands: deviceId === undefined ? { asks } : { asks, deviceId } });
     }),
     host.on(GATEWAY_EVENT.LIVE_READ_CHANGED, ({ read, held }) => {
-      if (FOLLOWED_SLICES.has(read)) {
+      if (FOLLOWED_SLICES.has(read) && !STREAMED_ALONE.has(read)) {
         // SAFETY: a followed slice is told whole as the host holds it (`liveTold`), so `held` is that slice's own.
         state.update({ [read]: held } as Parameters<AppStateStore["update"]>[0]);
       }

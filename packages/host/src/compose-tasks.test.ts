@@ -72,7 +72,6 @@ import { TestClock } from "effect/testing";
 import { afterEach, vi } from "vitest";
 import {
   type AppDescriptionComments,
-  type AppState,
   AT_HEAD,
   type LiveReadSlices,
   NO_REPOSITORY,
@@ -257,7 +256,7 @@ const launchedOver = (directory: string, ...keys: readonly [string, ...string[]]
     return { pool, held: copy.held, drafts: copy.drafts };
   });
 
-function toldLast<Read extends LiveRead & keyof AppState>(
+function toldLast<Read extends LiveRead & keyof LiveReadSlices>(
   launch: { readonly pushed: readonly (readonly [unknown, unknown])[] },
   read: Read,
 ) {

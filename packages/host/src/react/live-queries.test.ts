@@ -5,7 +5,7 @@ import { act, createElement } from "react";
 import { create } from "react-test-renderer";
 import { afterEach, expect, it, vi } from "vitest";
 import { ACT_KIND } from "../acts.js";
-import { type AppStateSnapshot, EVERY_WORKSPACE } from "../app-state.js";
+import { EVERY_WORKSPACE, type StagedAppState } from "../app-state.js";
 import { appStateStore } from "../app-state-slices.js";
 import { initialAppState } from "../client/app-state-store.js";
 import type { ActPortClient } from "../contract/index.js";
@@ -34,7 +34,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-const snapshot = (moved: Partial<AppStateSnapshot> = {}): AppStateSnapshot => ({
+const snapshot = (moved: Partial<StagedAppState> = {}): StagedAppState => ({
   ...initialAppState(TEST_RUN, false, []),
   window: { fullScreen: false },
   version: 1,
@@ -101,7 +101,7 @@ async function mounted<Read>(useRead: () => Read) {
     retried,
     stopped,
     now: () => draws.at(-1),
-    write: (moved: Partial<AppStateSnapshot>) => act(async () => appState.write(snapshot(moved))),
+    write: (moved: Partial<StagedAppState>) => act(async () => appState.write(snapshot(moved))),
     draw: () =>
       act(async () => page.update(createElement(HostDataProvider, props, createElement(Reader)))),
     leave: () => act(async () => page.unmount()),

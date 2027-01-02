@@ -1,5 +1,5 @@
 import { Context, Effect, Exit, Scheduler } from "effect";
-import type { AppStateSnapshot } from "./app-state.js";
+import type { AppStateSnapshot, LiveReadSlices } from "./app-state.js";
 import {
   type AnyLiveFollow,
   type FollowKey,
@@ -53,7 +53,7 @@ export function keptNowOf(acts: HostActTable, services: Context.Context<never>):
   };
 
   return (state, follows) => {
-    const laid = { ...state };
+    const laid: AppStateSnapshot & Partial<LiveReadSlices> = { ...state };
 
     for (const { kind, key } of follows) {
       const read = reads.get(kind);
@@ -62,7 +62,7 @@ export function keptNowOf(acts: HostActTable, services: Context.Context<never>):
       // SAFETY: a follow is asked with its own key, by `KeptFollow`'s mapping.
       const { path, rows, slice = read.slice } = read.now(key as never);
       // SAFETY: a follow whose read answers `now` is laid under keys, so its slice is a level of them.
-      const keyed = laid[slice] as SliceLevel;
+      const keyed = (laid[slice] ?? {}) as SliceLevel;
 
       if (readAt(keyed, path) !== undefined) continue;
       const kept = settledNow(rows);

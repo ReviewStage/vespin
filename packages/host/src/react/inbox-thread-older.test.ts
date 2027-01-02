@@ -5,7 +5,7 @@ import { act, createElement } from "react";
 import { create } from "react-test-renderer";
 import { afterEach, expect, it, vi } from "vitest";
 import { ACT_KIND } from "../acts.js";
-import type { AppStateSnapshot } from "../app-state.js";
+import type { LiveReadSlices, StagedAppState } from "../app-state.js";
 import { appStateStore } from "../app-state-slices.js";
 import { initialAppState } from "../client/app-state-store.js";
 import type { ActPortClient } from "../contract/index.js";
@@ -18,7 +18,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-const snapshot = (moved: Partial<AppStateSnapshot> = {}): AppStateSnapshot => ({
+const snapshot = (moved: Partial<StagedAppState> = {}): StagedAppState => ({
   ...initialAppState(TEST_RUN, false, []),
   window: { fullScreen: false },
   version: 1,
@@ -75,7 +75,7 @@ it("follows one thread's earlier messages in one workspace, lets go, and never r
   const drawn = (reads: Reads) =>
     createElement(HostDataProvider, props, createElement(Older, reads));
 
-  const write = (older: AppStateSnapshot[typeof LIVE_READ.INBOX_THREAD_OLDER]) =>
+  const write = (older: LiveReadSlices[typeof LIVE_READ.INBOX_THREAD_OLDER]) =>
     act(async () => appState.write(snapshot({ [LIVE_READ.INBOX_THREAD_OLDER]: older })));
 
   const page = await act(async () => create(drawn({})));

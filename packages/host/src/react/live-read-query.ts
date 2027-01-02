@@ -1,6 +1,6 @@
 import { hashKey } from "@tanstack/react-query";
 import { Predicate } from "effect";
-import type { AppHostRead, AppHostReads, AppStateSnapshot } from "../app-state.js";
+import type { AppHostRead, AppHostReads, LiveReadSlices } from "../app-state.js";
 import type { LiveReadAsked, LiveReadFollow, LiveReadName } from "../read-transport.js";
 
 const LIVE_READ_QUERY: unique symbol = Symbol("LiveReadQuery");
@@ -30,7 +30,7 @@ export function liveReadNameOf<Read extends LiveReadName>(query: LiveReadQuery<R
 }
 
 export function heldAt<Read extends LiveReadName>(
-  state: AppStateSnapshot,
+  state: Partial<LiveReadSlices>,
   query: LiveReadQuery<Read>,
 ): AppHostRead<AppHostReads[Read]> | undefined {
   if (query.asked === undefined) return undefined;
