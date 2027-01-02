@@ -1,4 +1,3 @@
-import assert from "node:assert/strict";
 import { DRIZZLE_MIGRATIONS, EFFECT_MIGRATIONS_TABLE } from "@repo/database/core/migrator";
 import * as schema from "@repo/database/schemas";
 import { openHostedStoreTestDatabase } from "@repo/database/testing";
@@ -186,7 +185,15 @@ test("every declared column carries the type and the nullability the migrated da
     }
   }
 
-  assert.deepEqual(drift, []);
+  expect(drift).toEqual([]);
+});
+
+test("every migrated table has a primary key", () => {
+  const keyless = [...MIGRATED].flatMap(([name, { primaryKey }]) =>
+    primaryKey.size === 0 ? [name] : [],
+  );
+
+  expect(keyless).toEqual([]);
 });
 
 test("every foreign key says what deleting the row it references does", async () => {
