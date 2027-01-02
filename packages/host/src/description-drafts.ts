@@ -94,6 +94,11 @@ function waitingOver(earlier: DescriptionDraft | undefined, draft: WaitingDraft)
     : later;
 }
 
+interface EditOnItsWay {
+  readonly sent: DescriptionDraft;
+  typedSince: WaitingDraft | undefined;
+}
+
 export function descriptionDrafts(
   pool: EntityPool,
   store: DraftStore = HELD_IN_MEMORY,
@@ -104,6 +109,7 @@ export function descriptionDrafts(
     let stood: HeldRows<DescriptionDraft, FieldChange<DescriptionDraft>> | undefined;
     let laid: readonly string[] = [];
     let holder = {};
+    const onTheirWay = new Map<string, EditOnItsWay>();
 
     const standing = Effect.suspend(() =>
       stood === undefined
@@ -158,22 +164,45 @@ export function descriptionDrafts(
 
     return {
       waiting: (draft) =>
-        turns.withPermits(1)(Effect.suspend(() => laidOne(waitingOver(rowOf(draft.id), draft)))),
+        turns.withPermits(1)(
+          Effect.suspend(() => {
+            const onItsWay = onTheirWay.get(draft.id);
+
+            if (onItsWay === undefined) return laidOne(waitingOver(rowOf(draft.id), draft));
+            onItsWay.typedSince = draft;
+
+            return laidOne(waitingOver(onItsWay.sent, draft));
+          }),
+        ),
       whileSending: (draft, send, wentAs) =>
         Effect.gen(function* () {
           const startedFor = holder;
-          yield* turns.withPermits(1)(
-            Effect.suspend(() => store.kept(waitingOver(rowOf(draft.id), draft))),
-          );
+
+          const onItsWay: EditOnItsWay = {
+            sent: waitingOver(rowOf(draft.id), draft),
+            typedSince: undefined,
+          };
+
+          onTheirWay.set(draft.id, onItsWay);
+          yield* turns.withPermits(1)(store.kept(onItsWay.sent));
           const answer = yield* send;
 
           yield* turns.withPermits(1)(
             Effect.suspend((): Effect.Effect<unknown> => {
               if (holder !== startedFor) return Effect.void;
-              const row = rowOf(draft.id);
+              onTheirWay.delete(draft.id);
+              const { sent, typedSince } = onItsWay;
               const went = wentAs(answer);
 
-              if (went === DRAFT_SENT.UNANSWERED) return laidOne(waitingOver(row, draft));
+              if (went === DRAFT_SENT.UNANSWERED) {
+                return laidOne(typedSince === undefined ? sent : waitingOver(sent, typedSince));
+              }
+
+              if (went === DRAFT_SENT.SAVED && typedSince !== undefined) {
+                return laidOne({ ...typedSince, current: typedSince.base });
+              }
+
+              const row = rowOf(draft.id);
 
               if (row === undefined) return store.settled(draft.id);
 
@@ -196,7 +225,17 @@ export function descriptionDrafts(
       ),
       settled: (taskId, words) =>
         turns.withPermits(1)(
-          Effect.suspend(() => (rowOf(taskId)?.draft === words ? letGo(taskId) : Effect.void)),
+          Effect.suspend(() => {
+            const onItsWay = onTheirWay.get(taskId);
+
+            if (onItsWay?.typedSince?.draft === words) {
+              onItsWay.typedSince = undefined;
+
+              return laidOne(onItsWay.sent);
+            }
+
+            return rowOf(taskId)?.draft === words ? letGo(taskId) : Effect.void;
+          }),
         ),
       opened: turns.withPermits(1)(
         Effect.flatMap(store.restored, (stored) =>
@@ -212,6 +251,7 @@ export function descriptionDrafts(
       forgotten: turns.withPermits(1)(
         Effect.suspend(() => {
           holder = {};
+          onTheirWay.clear();
 
           return laidAs([]);
         }),
