@@ -15,6 +15,7 @@ import {
   effortDescription,
   effortLabel,
 } from "@repo/features/model-effort";
+import { MODEL_RUNNING_WORD, modelFallbackWords } from "@repo/features/model-fallback";
 import { modelLabel, providerOf } from "@repo/features/model-label";
 import { pickedModelId, readModelChoice, speedRead } from "@repo/features/model-search";
 import { type CatalogModel, MODEL_PROVIDERS, type ModelChoice } from "@repo/features/models-wire";
@@ -44,11 +45,17 @@ import { type AgentPaying, useAgentPaying } from "./use-agent-usage.js";
 
 const NO_MODELS: readonly CatalogModel[] = [];
 
+interface RunningModel {
+  readonly label: string;
+  readonly why: string;
+}
+
 export interface AgentModelPick {
   readonly loading: boolean;
   readonly models: readonly ModelOption[];
   readonly efforts: readonly PickOption[];
   readonly model: string | undefined;
+  readonly fallback: RunningModel | undefined;
   readonly effort: string | undefined;
   readonly note: string | undefined;
   readonly pickModel: (model: string) => void;
@@ -82,6 +89,18 @@ function runningOption(
     provider,
     terms: name === undefined ? [provider] : [name, provider],
   };
+}
+
+function markedRunning(
+  options: readonly ModelOption[],
+  active: string | undefined,
+  catalog: readonly CatalogModel[],
+): readonly ModelOption[] {
+  return active === undefined
+    ? options
+    : withRunning(options, runningOption(active, catalog)).map((option) =>
+        option.id === active ? { ...option, hint: MODEL_RUNNING_WORD, searchOnly: false } : option,
+      );
 }
 
 export function useAgentModelPick(
@@ -148,14 +167,33 @@ export function useAgentModelPick(
 
   const model = agent === undefined ? undefined : readModelChoice(catalog, agent.model).base;
 
+  const fell = agent?.modelFallback;
+
+  const active = fell === undefined ? undefined : readModelChoice(catalog, fell.activeModel).base;
+
   const models = useMemo(
     () =>
-      withRunning(
-        modelOptions(connectedModels(offered, model), model),
-        runningOption(model, catalog),
+      markedRunning(
+        withRunning(
+          modelOptions(connectedModels(offered, model), model),
+          runningOption(model, catalog),
+        ),
+        active,
+        catalog,
       ),
-    [offered, model, catalog],
+    [offered, model, active, catalog],
   );
+
+  const labelOf = (id: string) =>
+    models.find((option) => option.id === id)?.label ?? modelLabel(id, catalog);
+
+  const fallback =
+    fell === undefined || active === undefined || model === undefined
+      ? undefined
+      : {
+          label: labelOf(active),
+          why: modelFallbackWords(fell.reason, { chosen: labelOf(model), active: labelOf(active) }),
+        };
 
   const choose = (choice: ModelChoice) => {
     writes.current += 1;
@@ -200,6 +238,7 @@ export function useAgentModelPick(
           },
     ),
     model,
+    fallback,
     effort: agent?.effort,
     note,
     pickModel: (picked) => {

@@ -487,12 +487,14 @@ function ModelMenuRow({
   model,
   paying,
   onModel,
+  running,
   disabled = false,
 }: {
   readonly models: readonly ModelOption[];
   readonly model: string | undefined;
   readonly paying: ModelPaying;
   readonly onModel: (model: string) => void;
+  readonly running?: string | undefined;
   readonly disabled?: boolean | undefined;
 }) {
   const now = useMinute();
@@ -502,6 +504,7 @@ function ModelMenuRow({
       label={WORDS.MODEL}
       options={menuModelOptions(models, paying, now)}
       picked={model}
+      fallback={running}
       onPick={onModel}
       disabled={disabled}
     />
@@ -629,12 +632,17 @@ export function ManagerSettingsScreen() {
                 />
               </ListSection>
               <ManagerBackgroundSection agent={agent} settled={settled} />
-              <ListSection title={WORDS.MODEL} footer={model.note} footerTone={FOOTER_TONE.FAILURE}>
+              <ListSection
+                title={WORDS.MODEL}
+                footer={model.note ?? model.fallback?.why}
+                footerTone={model.note === undefined ? undefined : FOOTER_TONE.FAILURE}
+              >
                 <ModelMenuRow
                   models={model.models}
                   model={model.model}
                   paying={model.paying}
                   onModel={model.pickModel}
+                  running={model.fallback?.label}
                   disabled={!settled || model.loading}
                 />
                 <MenuPickRow

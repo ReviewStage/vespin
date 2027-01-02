@@ -35,6 +35,11 @@ tags: [agents, managers]
     centerElement: true
 - waitForAnimationToEnd
 - takeScreenshot: model-fallback-settings
+- assertVisible: "Gemini 4 Neon isn't in the plan\\. Running on Gemini 4 Hydrogen\\."
+- tapOn: ".*Gemini 4 Hydrogen"
+- waitForAnimationToEnd
+- takeScreenshot: model-fallback-settings-menu
+- assertVisible: ".*Running.*"
 - launchApp:
     clearState: true
     arguments:
@@ -70,3 +75,4 @@ tags: [agents, managers]
     file: subflows/raise-sheet.yaml
 - waitForAnimationToEnd
 - takeScreenshot: model-fallback-sheet
+- assertVisible: "Gemini 4 Neon isn't in the plan\\. Running on Gemini 4 Hydrogen\\."

@@ -237,6 +237,12 @@ export function menuModelOptions(
 ): readonly PickOption[] {
   return models.map((model) => ({
     ...model,
-    act: keys === undefined ? undefined : providerOutOfRoomWords(keys, model.provider, now),
+    act:
+      [
+        model.hint,
+        keys === undefined ? undefined : providerOutOfRoomWords(keys, model.provider, now),
+      ]
+        .filter((words) => words !== undefined)
+        .join(FOOTER_JOINED) || undefined,
   }));
 }

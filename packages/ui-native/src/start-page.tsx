@@ -11,6 +11,7 @@ import {
 import {
   accessibilityIdentifier,
   accessibilityLabel,
+  accessibilityValue,
   buttonStyle,
   controlSize,
   foregroundStyle,
@@ -39,7 +40,7 @@ import { GlassDock } from "./glass-bar.js";
 import { GLYPH, type Glyph, glyphImage } from "./glyph.js";
 import { dropPictures, replayShownGlyph, type TakeDroppedPictures } from "./interactions.js";
 import { choiceContent, type MenuChoice } from "./list-row.js";
-import { HarnessMark } from "./marks.js";
+import { AttentionDot, HarnessMark } from "./marks.js";
 import { SCROLL_BAR, Scroll } from "./scroll.js";
 import { Text } from "./text.js";
 import { useColors } from "./tokens/colors.js";
@@ -52,7 +53,11 @@ type MenuChipProps = {
   readonly label: string;
   readonly testId?: string | undefined;
 } & (
-  | { readonly harness: ModelProvider | undefined; readonly onOpen: () => void }
+  | {
+      readonly harness: ModelProvider | undefined;
+      readonly fallback?: string | undefined;
+      readonly onOpen: () => void;
+    }
   | {
       readonly title: string;
       readonly choices: readonly MenuChoice[];
@@ -115,10 +120,14 @@ export function MenuChip(props: MenuChipProps) {
           ...CHIP_STYLE,
           tint(colors.TEXT),
           ...(compact ? [accessibilityLabel(label)] : []),
+          ...(props.fallback === undefined ? [] : [accessibilityValue(props.fallback)]),
           ...found,
         ]}
       >
-        <ChipOpens>{compact ? <ChipMark harness={props.harness} /> : words}</ChipOpens>
+        <ChipOpens>
+          {compact ? <ChipMark harness={props.harness} /> : words}
+          {props.fallback === undefined ? null : <AttentionDot />}
+        </ChipOpens>
       </SwiftUIButton>
     );
   }
