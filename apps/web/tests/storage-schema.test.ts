@@ -36,7 +36,6 @@ const DECLARED_TABLES = [
   "agent_boot",
   "agent_browser_tab",
   "agent_delegation",
-  "agent_environment_variable",
   "agent_message_reaction",
   "agent_milestone",
   "agent_pull_request",
