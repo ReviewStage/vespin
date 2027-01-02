@@ -4077,6 +4077,32 @@ it.effect(
     }),
 );
 
+it.effect(
+  "a launch the service never answers names the tasks the kept account inbox stands on",
+  () =>
+    Effect.gen(function* () {
+      const stateRoot = yield* temporaryDirectoryScoped("compose-agents-account-inbox-");
+      const before = yield* olderLaunch(stateRoot);
+      before.sealAccount(LIVE_ANSWERED);
+      before.live.account.set({
+        items: [],
+        taskless: [],
+        tasks: [{ taskId: TASK_ID, items: 1, updatedAt: 1 }],
+        automations: [],
+        failedRuns: [],
+      });
+      yield* Effect.scoped(Effect.andThen(before.accountInboxFollow, settled));
+      yield* before.quit;
+
+      const after = yield* olderLaunch(stateRoot);
+      after.sealAccount(undefined);
+      yield* after.accountInboxFollow;
+      yield* settled;
+      assert.deepEqual(after.keptNamed, [[TASK_ID]]);
+      yield* after.quit;
+    }).pipe(Effect.provide(localPlatform)),
+);
+
 it.effect("a reply in the thread of a send still in flight reaches the service after it", () =>
   Effect.gen(function* () {
     let minted = 0;
