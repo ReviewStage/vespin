@@ -27,15 +27,18 @@ env:
           visible: "Claude plan 1"
           timeout: 15000
       - waitForAnimationToEnd
+      - assertVisible: "Usage"
+      - assertNotVisible: "Plans & API keys"
       - takeScreenshot: home-usage-opened
-      - launchApp:
-          clearState: true
-          arguments:
-            fixture: inbox
-            providerAccounts: "true"
+      - tapOn:
+          id: "BackButton"
       - extendedWaitUntil:
-          visible: "Chief of Staff"
-          timeout: 30000
+          visible:
+            id: "home-tile-usage"
+          timeout: 15000
+      - assertNotVisible: "Claude plan 1"
+      - waitForAnimationToEnd
+      - takeScreenshot: home-usage-back
 - runFlow: subflows/account-settings.yaml
 - waitForAnimationToEnd
 - scrollUntilVisible:

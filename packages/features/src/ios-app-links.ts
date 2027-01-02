@@ -95,6 +95,7 @@ const IOS_ROUTE = {
   AUTOMATION: "/automations",
   AUTOMATION_RUNS: "runs",
   DRAFTS: "/drafts",
+  USAGE: "/usage",
 } as const;
 
 type IosRoutedPlace = Extract<
@@ -262,6 +263,8 @@ export function iosInboxMessageRoute(itemId: string, messageId: string): string 
 }
 
 export const IOS_DRAFTS_ROUTE = IOS_ROUTE.DRAFTS;
+
+export const IOS_USAGE_ROUTE = IOS_ROUTE.USAGE;
 
 export function iosAgentRoute(agentId: string): string {
   return `${IOS_ROUTE.AGENTS}/${encodeURIComponent(agentId)}`;
