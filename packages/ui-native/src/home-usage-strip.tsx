@@ -25,9 +25,15 @@ const styles = StyleSheet.create({
     gap: SPACE.S3,
   },
   row: { flexDirection: "row", gap: SPACE.S3 },
-  cell: { flex: 1, gap: GLYPH_GAP.REGULAR },
-  head: { flexDirection: "row", alignItems: "center", gap: GLYPH_GAP.COMPACT },
-  label: { flex: 1 },
+  cell: { flex: 1, justifyContent: "space-between", gap: GLYPH_GAP.REGULAR },
+  head: { flexDirection: "row", flexWrap: "wrap", columnGap: GLYPH_GAP.COMPACT },
+  name: {
+    flexDirection: "row",
+    alignItems: "center",
+    flexGrow: 1,
+    maxWidth: "100%",
+    gap: GLYPH_GAP.COMPACT,
+  },
   words: { flexShrink: 0 },
   track: {
     height: LAYOUT_SIZE.USAGE_BAR.HEIGHT,
@@ -39,21 +45,17 @@ const styles = StyleSheet.create({
 
 function StripMeter({ meter }: { readonly meter: UsageStripMeter }) {
   const colors = useColors();
-  const large = useAccessibilitySize();
   const mark = useScaledSize(MARK_SIZE.SMALL_GLYPH);
 
   return (
     <View style={styles.cell}>
       <View style={styles.head}>
-        <HarnessPhoto harness={meter.provider} size={mark} ink={colors.TEXT} />
-        <RowWords
-          size={ROLE_SIZE.STAMP}
-          ink={colors.TEXT_MUTED}
-          lines={large ? undefined : 1}
-          style={styles.label}
-        >
-          {meter.label}
-        </RowWords>
+        <View style={styles.name}>
+          <HarnessPhoto harness={meter.provider} size={mark} ink={colors.TEXT} />
+          <RowWords size={ROLE_SIZE.STAMP} ink={colors.TEXT_MUTED}>
+            {meter.label}
+          </RowWords>
+        </View>
         <RowWords size={ROLE_SIZE.STAMP} ink={colors.TEXT} lines={1} figures style={styles.words}>
           {meter.words}
         </RowWords>

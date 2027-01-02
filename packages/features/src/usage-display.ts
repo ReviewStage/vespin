@@ -61,7 +61,7 @@ export interface StoredUsagePreferences {
   readonly usageProviderOrder?: string | undefined;
 }
 
-export interface UsageWindow {
+interface UsageWindow {
   readonly id: string;
   readonly provider: CredentialProvider;
   readonly planId: string;

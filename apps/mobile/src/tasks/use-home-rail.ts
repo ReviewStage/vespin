@@ -17,7 +17,7 @@ import { useHomeTiles } from "./use-home-tiles.js";
 
 const USAGE_TILE = { KEY: "usage", LABEL: "Usage" } as const;
 
-export interface HomeRail {
+interface HomeRail {
   readonly tiles: readonly HomeTileShown[];
   readonly usage: HomeUsageShown | undefined;
 }
@@ -30,6 +30,8 @@ export function useHomeRail(workspaceId: string | undefined): HomeRail {
   const now = useMinute();
 
   return useMemo(() => {
+    if (settings?.usageInSidebar === false) return { tiles, usage: undefined };
+
     const onPress = () => openSettings(SETTINGS_ROUTE.PLANS_AND_KEYS);
 
     const meters =
