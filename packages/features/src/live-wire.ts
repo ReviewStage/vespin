@@ -75,7 +75,7 @@ export const liveSocketTraceSchema = EffectSchema.Struct({
   ),
 });
 
-export const liveSocketAskSchema = EffectSchema.Struct({
+const liveSocketAskSchema = EffectSchema.Struct({
   id: liveSocketAskIdSchema,
   path: EffectSchema.String.check(
     EffectSchema.isMaxLength(LIVE_SOCKET_PATH_MAX_CHARS),
