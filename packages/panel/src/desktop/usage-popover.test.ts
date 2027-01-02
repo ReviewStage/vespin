@@ -102,6 +102,35 @@ function openPopover(): Promise<readonly AnyAct[]> {
   return draw(createElement(UsagePopover, { anchor, open: true, onOpenChange: () => undefined }));
 }
 
+const foot = ({ shown, account }: { shown: boolean; account: AccountSnapshot }) =>
+  createElement(SidebarFoot, {
+    account,
+    updates: {
+      update: {
+        status: UPDATE_STATUS.IDLE,
+        currentVersion: "1.0.0",
+        installSupported: true,
+        upToDate: false,
+      },
+      build: { packaged: false },
+      onCheck: async () => undefined,
+      onInstall: () => undefined,
+      onMoveToApplications: () => undefined,
+      onOpenLatest: () => undefined,
+    },
+    shown,
+    settingsOpen: false,
+    callDocked: false,
+    workspaceId: SHOWN_WORKSPACE,
+    onSettings: undefined,
+    onSettingsPreload: () => undefined,
+    onSignOut: async () => undefined,
+  });
+
+const here = { shown: true, account: signedInAs(ACCOUNT).account };
+
+const popover = () => document.querySelector('[role=dialog][aria-label="Usage"]');
+
 const button = (label: string) =>
   vi.waitFor(() => {
     const found = document.querySelector<HTMLElement>(`button[aria-label="${label}"]`);
@@ -216,33 +245,6 @@ test.each([
   { gone: "the sidebar hides", shown: false, account: signedInAs(ACCOUNT).account },
   { gone: "the member signs out", shown: true, account: { status: ACCOUNT_STATUS.SIGNED_OUT } },
 ])("Usage opened from the account menu stays closed once $gone and returns", async (away) => {
-  const foot = ({ shown, account }: { shown: boolean; account: AccountSnapshot }) =>
-    createElement(SidebarFoot, {
-      account,
-      updates: {
-        update: {
-          status: UPDATE_STATUS.IDLE,
-          currentVersion: "1.0.0",
-          installSupported: true,
-          upToDate: false,
-        },
-        build: { packaged: false },
-        onCheck: async () => undefined,
-        onInstall: () => undefined,
-        onMoveToApplications: () => undefined,
-        onOpenLatest: () => undefined,
-      },
-      shown,
-      settingsOpen: false,
-      callDocked: false,
-      workspaceId: SHOWN_WORKSPACE,
-      onSettings: undefined,
-      onSettingsPreload: () => undefined,
-      onSignOut: async () => undefined,
-    });
-
-  const popover = () => document.querySelector('[role=dialog][aria-label="Usage"]');
-  const here = { shown: true, account: signedInAs(ACCOUNT).account };
   await draw(foot(here));
   act(() => document.querySelector<HTMLElement>("button[aria-haspopup=menu]")?.click());
 
@@ -262,4 +264,27 @@ test.each([
   await redraw(foot(away));
   await redraw(foot(here));
   await vi.waitFor(() => expect(popover()).toBeNull());
+});
+
+test("the sidebar's strip opens Usage, whose switch takes the strip away and leaves Usage open", async () => {
+  const sent = await draw(foot(here));
+  const strip = await button("Usage: Claude 5-hour 38%, Codex 5-hour 38%");
+  act(() => strip.click());
+  const options = await button("Usage options");
+  act(() => options.click());
+
+  const shown = await vi.waitFor(() => {
+    const found = document.querySelector<HTMLElement>("[role=switch]");
+
+    if (found === null) throw new Error("No Show in sidebar switch");
+
+    return found;
+  });
+
+  act(() => shown.click());
+  await settle();
+
+  expect(writes(sent)).toEqual([{ field: "usageInSidebar", value: false }]);
+  expect(strip.isConnected).toBe(false);
+  expect(popover()).not.toBeNull();
 });
