@@ -543,7 +543,10 @@ export function PictureRowFace({
   return (
     <HStack
       spacing={SPACE_OFF_GRID.S2_5}
-      modifiers={[SwiftModifiers.contentShape(SwiftModifiers.shapes.rectangle())]}
+      modifiers={[
+        frame({ minHeight: side }),
+        SwiftModifiers.contentShape(SwiftModifiers.shapes.rectangle()),
+      ]}
     >
       <WordsAndEnd
         words={<Text modifiers={[foregroundStyle(colors.TEXT)]}>{label}</Text>}
