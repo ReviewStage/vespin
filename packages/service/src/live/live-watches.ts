@@ -31,7 +31,7 @@ export interface LiveWatches {
 }
 
 function wakeOf(woken: readonly SlotWoken[]): LiveSocketWake {
-  const wake = [...new Set(woken.map(({ slot }) => slot))];
+  const wake = woken.map(({ slot }) => slot);
 
   const x = woken
     .flatMap(({ txids }) => txids)
@@ -49,6 +49,14 @@ export const liveWatches = Effect.fnUntraced(function* (
   const slots = new Map<number, Scope.Closeable>();
   const heard = yield* Queue.unbounded<SlotWoken>();
 
+  const unwatch = (slot: number) =>
+    Effect.suspend(() => {
+      const standing = slots.get(slot);
+      slots.delete(slot);
+
+      return standing === undefined ? Effect.void : Scope.close(standing, Exit.void);
+    });
+
   const pushed = Effect.gen(function* () {
     yield* Queue.peek(heard);
     yield* Effect.yieldNow;
@@ -57,18 +65,12 @@ export const liveWatches = Effect.fnUntraced(function* (
       ({ slot, standing }) => slots.get(slot) === standing,
     );
 
-    if (woken.length > 0) yield* send(wakeOf(woken));
+    if (woken.length === 0) return;
+    yield* Effect.forEach(woken, ({ slot }) => unwatch(slot), { discard: true });
+    yield* send(wakeOf(woken));
   });
 
   yield* Effect.forkScoped(Effect.forever(pushed));
-
-  const unwatch = (slot: number) =>
-    Effect.suspend(() => {
-      const standing = slots.get(slot);
-      slots.delete(slot);
-
-      return standing === undefined ? Effect.void : Scope.close(standing, Exit.void);
-    });
 
   const open = Effect.fnUntraced(function* (slot: number) {
     yield* unwatch(slot);
@@ -91,7 +93,6 @@ export const liveWatches = Effect.fnUntraced(function* (
 
           return watch.next.pipe(
             Effect.flatMap((txids) => Queue.offer(heard, { slot, standing, txids })),
-            Effect.forever,
             Effect.forkIn(standing),
             Effect.asVoid,
           );

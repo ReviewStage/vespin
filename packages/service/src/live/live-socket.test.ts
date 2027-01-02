@@ -259,52 +259,69 @@ it.layer(getTestDB())("the live socket", (it) => {
       ),
   );
 
-  it.effect("a watched one-shot read is pushed a wake for its topics until it is unwatched", () =>
-    Effect.scoped(
-      Effect.gen(function* () {
-        const dana = yield* openAccount;
-        const task = yield* startTask(dana, { name: "Teammate invitations" });
-        const { connected, notified, notifyWhileAnswering } = yield* pushingService;
-        const host = yield* connected(dana);
-        const unwatching = yield* connected(dana);
-        const record = readOf("/api/live/task-record", dana, { ...UNHELD, id: task.id });
-        const tasks = readOf("/api/live/tasks", dana, { ...UNHELD, [LIVE_POLL.SYNC]: "" });
+  it.effect(
+    "a watched one-shot read is pushed one wake for its topics, unless it is unwatched first",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const dana = yield* openAccount;
+          const task = yield* startTask(dana, { name: "Teammate invitations" });
+          const { connected, notified, notifyWhileAnswering } = yield* pushingService;
+          const host = yield* connected(dana);
+          const unwatching = yield* connected(dana);
+          const record = readOf("/api/live/task-record", dana, { ...UNHELD, id: task.id });
+          const tasks = readOf("/api/live/tasks", dana, { ...UNHELD, [LIVE_POLL.SYNC]: "" });
 
-        assert.equal(yield* host.statusOf({ id: 1, path: record, watch: 4 }), 200);
-        assert.equal(yield* host.statusOf({ id: 2, path: tasks, watch: 5 }), 200);
-        assert.equal(yield* unwatching.statusOf({ id: 1, path: record }), 200);
+          assert.equal(yield* host.statusOf({ id: 1, path: record, watch: 4 }), 200);
+          assert.equal(yield* host.statusOf({ id: 2, path: tasks, watch: 5 }), 200);
+          assert.equal(yield* unwatching.statusOf({ id: 1, path: record }), 200);
 
-        yield* notified([[TOPIC.TASK, task.id]], "9");
-        assert.deepEqual(yield* host.wake, { wake: [4], x: "9" });
+          yield* notified([[TOPIC.TASK, task.id]], "9");
+          assert.deepEqual(yield* host.wake, { wake: [4], x: "9" });
+          assert.equal(yield* host.statusOf({ id: 3, path: record, watch: 4 }), 200);
 
-        yield* notified([[TOPIC.ACCOUNT, dana]], "10");
-        const both = yield* host.wake;
-        assert.deepEqual(
-          [both.wake.toSorted(), both.x],
-          [[4, 5], "10"],
-          "what moves the reader's own access wakes every watch, in one frame",
-        );
+          yield* notified([[TOPIC.ACCOUNT, dana]], "10");
+          const both = yield* host.wake;
+          assert.deepEqual(
+            [both.wake.toSorted(), both.x],
+            [[4, 5], "10"],
+            "what moves the reader's own access wakes every watch, in one frame",
+          );
 
-        yield* host.ask({ unwatch: 4 });
-        yield* notified([[TOPIC.ACCOUNT, dana]], "11");
-        assert.deepEqual(yield* host.wake, { wake: [5], x: "11" });
+          yield* notified(
+            [
+              [TOPIC.TASK, task.id],
+              [TOPIC.WORKSPACE, task.workspaceId],
+            ],
+            "11",
+          );
+          assert.equal(
+            yield* host.statusOf({ id: 4, path: record, watch: 4 }),
+            200,
+            "a woken watch hears nothing more until its read is admitted again",
+          );
+          assert.equal(yield* host.statusOf({ id: 5, path: tasks, watch: 5 }), 200);
 
-        assert.equal(
-          yield* unwatching.statusOf({ id: 2, path: record }),
-          200,
-          "a socket that watches nothing is sent its answers alone",
-        );
+          yield* host.ask({ unwatch: 4 });
+          yield* notified([[TOPIC.ACCOUNT, dana]], "12");
+          assert.deepEqual(yield* host.wake, { wake: [5], x: "12" });
 
-        yield* notifyWhileAnswering([[TOPIC.TASK, task.id]], "12");
-        assert.equal(yield* host.statusOf({ id: 3, path: record, watch: 4 }), 200);
-        yield* TestClock.adjust("200 millis");
-        assert.deepEqual(
-          yield* host.wake,
-          { wake: [4], x: "12" },
-          "a write that lands while the read is answered is not missed",
-        );
-      }),
-    ),
+          assert.equal(
+            yield* unwatching.statusOf({ id: 2, path: record }),
+            200,
+            "a socket that watches nothing is sent its answers alone",
+          );
+
+          yield* notifyWhileAnswering([[TOPIC.TASK, task.id]], "13");
+          assert.equal(yield* host.statusOf({ id: 6, path: record, watch: 4 }), 200);
+          yield* TestClock.adjust("200 millis");
+          assert.deepEqual(
+            yield* host.wake,
+            { wake: [4], x: "13" },
+            "a write that lands while the read is answered is not missed",
+          );
+        }),
+      ),
   );
 
   it.effect("a read refused or of another's workspace is never woken by it", () =>
