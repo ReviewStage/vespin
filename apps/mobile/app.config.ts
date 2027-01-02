@@ -41,7 +41,7 @@ import type { ManagerFaceColor } from "@repo/features/manager-face";
 import type { MANAGER_FACE_GLYPH_INK } from "@repo/features/manager-face-ink";
 import type { TaskSectionIconColor } from "@repo/features/task-section-wire";
 import type { SentryEnvironment } from "@repo/host/sentry-environment";
-import { Predicate, Struct } from "effect";
+import { Predicate } from "effect";
 import type { ConfigContext, ExpoConfig } from "expo/config";
 import {
   IOSConfig,
@@ -210,19 +210,23 @@ const COLLECTED_DATA = {
   OtherDiagnosticData: [DATA_PURPOSE.APP],
 } as const;
 
-const collectedData = (types: readonly (keyof typeof COLLECTED_DATA)[]) =>
-  types.map((type) => ({
+type CollectedData = {
+  readonly [Type in keyof typeof COLLECTED_DATA]?: readonly (typeof DATA_PURPOSE)[keyof typeof DATA_PURPOSE][];
+};
+
+const collectedData = (collected: CollectedData) =>
+  Object.entries(collected).map(([type, purposes]) => ({
     NSPrivacyCollectedDataType: `NSPrivacyCollectedDataType${type}`,
     NSPrivacyCollectedDataTypeLinked: true,
     NSPrivacyCollectedDataTypeTracking: false,
-    NSPrivacyCollectedDataTypePurposes: [...COLLECTED_DATA[type]],
+    NSPrivacyCollectedDataTypePurposes: [...purposes],
   }));
 
 const APP_PRIVACY_MANIFEST: PrivacyManifest = {
   NSPrivacyTracking: false,
   NSPrivacyTrackingDomains: [],
   NSPrivacyAccessedAPITypes: REQUIRED_REASON_APIS,
-  NSPrivacyCollectedDataTypes: collectedData(Struct.keys(COLLECTED_DATA)),
+  NSPrivacyCollectedDataTypes: collectedData(COLLECTED_DATA),
 };
 
 interface XcodeBuildConfiguration {
@@ -394,7 +398,11 @@ const SHARE_EXTENSION: AppExtension = {
     NSPrivacyTracking: false,
     NSPrivacyTrackingDomains: [],
     NSPrivacyAccessedAPITypes: REQUIRED_REASON_APIS,
-    NSPrivacyCollectedDataTypes: collectedData(["OtherUserContent", "PhotosorVideos"]),
+    NSPrivacyCollectedDataTypes: collectedData({
+      UserID: [DATA_PURPOSE.APP],
+      OtherUserContent: [DATA_PURPOSE.APP],
+      PhotosorVideos: [DATA_PURPOSE.APP],
+    }),
   },
   ATTRIBUTES: {
     NSExtensionActivationRule: {
