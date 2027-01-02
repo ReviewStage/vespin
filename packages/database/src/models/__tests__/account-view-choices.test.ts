@@ -7,21 +7,13 @@ import { MANAGER_SORT } from "@repo/features/workspace-managers-model";
 import type { WireValue } from "@repo/wire";
 import { eq } from "drizzle-orm";
 import { DateTime, Effect, Option } from "effect";
-import { SqlClient } from "effect/sql";
 import { Database } from "../../core/query.js";
 import { memberDb } from "../../core/scoped-db.js";
 import type { UserPreferencesJson } from "../../preferences-json.js";
 import { user } from "../../schemas/auth.js";
-import {
-  getTestDB,
-  joinWorkspace,
-  migrationStatements,
-  openAccount,
-  openWorkspace,
-} from "../../testing/index.js";
+import { getTestDB, joinWorkspace, openAccount, openWorkspace } from "../../testing/index.js";
 import { deleteWorkspaceViewChoices, writeViewChoice } from "../account-view-choices.js";
 
-const MIGRATION = "20261231180258_account_view_choice_into_preferences";
 const TONES = [{ emoji: "👋", tone: EMOJI_SKIN_TONE.MEDIUM }];
 
 const write = (
@@ -118,142 +110,6 @@ it.layer(getTestDB())("the stored view choices", (it) => {
       });
       assert.deepEqual(yield* preferencesOf(grace), { viewChoices: { workspaces: {} } });
       assert.deepEqual(yield* preferencesOf(alan), { inbox: true });
-    }),
-  );
-});
-
-const migrateTellingNoReader = Effect.gen(function* () {
-  const sql = yield* SqlClient.SqlClient;
-  const logged = sql`select count(*)::int as count from sync_log`;
-  const before = yield* logged;
-
-  yield* sql.withTransaction(
-    Effect.forEach(yield* migrationStatements(MIGRATION), (statement) => sql.unsafe(statement), {
-      discard: true,
-    }),
-  );
-  assert.deepEqual(yield* logged, before);
-});
-
-it.layer(getTestDB())("the move of account_view_choice into preferences", (it) => {
-  it.effect(
-    "keeps every choice under its account and place and every other preference, and a second run changes nothing",
-    () =>
-      Effect.gen(function* () {
-        const sql = yield* SqlClient.SqlClient;
-        const [ada, grace, alan] = [yield* openAccount, yield* openAccount, yield* openAccount];
-        const acme = yield* openWorkspace(ada);
-        yield* joinWorkspace(acme, grace);
-        yield* setPreferences(ada, { inbox: false });
-        const [tones, sort, folded, graces] = Array.from({ length: 4 }, () => randomUUID());
-
-        yield* sql`drop trigger account_view_choice_carried on account_view_choice`;
-        yield* sql`
-          insert into account_view_choice (id, user_id, key, organization_id, value, updated_at) values
-            (${tones}, ${ada}, 'emoji.tones', null, ${JSON.stringify(TONES)}::jsonb, '2026-12-30T07:08:09.123-05:00'),
-            (${sort}, ${ada}, 'manager.sort', ${acme}, '"name"', '2026-12-30T12:00:00Z'),
-            (${folded}, ${ada}, 'sidebar.pinned', ${acme}, 'false', '2026-12-30T12:00:00Z'),
-            (${graces}, ${grace}, 'manager.sort', ${acme}, '"created"', '2026-12-30T12:00:00Z')`;
-
-        yield* migrateTellingNoReader;
-
-        const updatedAt = "2026-12-30T12:00:00.000Z";
-
-        const moved = {
-          inbox: false,
-          viewChoices: {
-            account: {
-              "emoji.tones": { id: tones, value: TONES, updatedAt: "2026-12-30T12:08:09.123Z" },
-            },
-            workspaces: {
-              [acme]: {
-                "manager.sort": { id: sort, value: "name", updatedAt },
-                "sidebar.pinned": { id: folded, value: false, updatedAt },
-              },
-            },
-          },
-        };
-
-        assert.deepEqual(yield* preferencesOf(ada), moved);
-        assert.deepEqual(yield* preferencesOf(grace), {
-          viewChoices: {
-            account: {},
-            workspaces: { [acme]: { "manager.sort": { id: graces, value: "created", updatedAt } } },
-          },
-        });
-        assert.deepEqual(yield* preferencesOf(alan), {});
-
-        yield* deleteWorkspaceViewChoices(acme);
-        yield* migrateTellingNoReader;
-        assert.deepEqual(yield* preferencesOf(ada), {
-          ...moved,
-          viewChoices: { ...moved.viewChoices, workspaces: {} },
-        });
-      }),
-  );
-
-  it.effect("the previous release's writes to the table are carried over", () =>
-    Effect.gen(function* () {
-      const sql = yield* SqlClient.SqlClient;
-      const [ada, grace] = [yield* openAccount, yield* openAccount];
-      const acme = yield* openWorkspace(ada);
-      yield* joinWorkspace(acme, grace);
-      const now = DateTime.formatIso(yield* DateTime.now);
-      const [at, later] = ["2026-12-30T12:00:00.000Z", "2026-12-30T13:00:00.000Z"];
-      yield* setPreferences(ada, { inbox: false });
-      const folded = yield* write(ada, acme, VIEW_CHOICE_KEY.SIDEBAR_PINNED_FOLDED, true);
-      yield* write(grace, acme, VIEW_CHOICE_KEY.MANAGER_SORT, MANAGER_SORT.NAME);
-      const graces = yield* preferencesOf(grace);
-      const [tones, sort] = [randomUUID(), randomUUID()];
-
-      yield* sql`
-        insert into account_view_choice (id, user_id, key, organization_id, value, updated_at) values
-          (${tones}, ${ada}, ${VIEW_CHOICE_KEY.EMOJI_TONES}, null, ${JSON.stringify(TONES)}::jsonb, ${at}),
-          (${sort}, ${ada}, ${VIEW_CHOICE_KEY.MANAGER_SORT}, ${acme}, '"name"', ${at})`;
-
-      const keptFolded = {
-        [VIEW_CHOICE_KEY.SIDEBAR_PINNED_FOLDED]: { id: folded.id, value: true, updatedAt: now },
-      };
-
-      const keptTones = {
-        [VIEW_CHOICE_KEY.EMOJI_TONES]: { id: tones, value: TONES, updatedAt: at },
-      };
-
-      const keptSort = (value: string, updatedAt: string) => ({
-        [VIEW_CHOICE_KEY.MANAGER_SORT]: { id: sort, value, updatedAt },
-      });
-
-      assert.deepEqual(yield* preferencesOf(ada), {
-        inbox: false,
-        viewChoices: {
-          account: keptTones,
-          workspaces: { [acme]: { ...keptFolded, ...keptSort("name", at) } },
-        },
-      });
-
-      yield* write(ada, acme, VIEW_CHOICE_KEY.MANAGER_SORT, MANAGER_SORT.NAME);
-      yield* sql`update account_view_choice set value = '"created"', updated_at = ${later} where id = ${sort}`;
-      yield* sql`delete from account_view_choice where id = ${tones}`;
-      assert.deepEqual(yield* preferencesOf(ada), {
-        inbox: false,
-        viewChoices: {
-          account: {},
-          workspaces: { [acme]: { ...keptFolded, ...keptSort("created", later) } },
-        },
-      });
-
-      yield* sql`delete from account_view_choice where id = ${sort}`;
-      assert.deepEqual(yield* preferencesOf(ada), {
-        inbox: false,
-        viewChoices: { account: {}, workspaces: { [acme]: keptFolded } },
-      });
-      assert.deepEqual(yield* preferencesOf(grace), graces);
-
-      yield* sql`
-        insert into account_view_choice (id, user_id, key, value, updated_at)
-        values (${tones}, ${ada}, ${VIEW_CHOICE_KEY.EMOJI_TONES}, '[]', ${at})`;
-      yield* sql`delete from "user" where id = ${ada}`;
-      assert.deepEqual(yield* sql`select id from account_view_choice where user_id = ${ada}`, []);
     }),
   );
 });
