@@ -49,6 +49,7 @@ import {
   taskWithLead,
   turnKindWords,
 } from "./turn-context.js";
+import { managerWorkingState } from "./working-state.js";
 import { workingStyleChangedWords } from "./working-style-lines.js";
 
 export interface CoderTurn {
@@ -237,6 +238,18 @@ const reactionsOf = (
     Effect.orElseSucceed(() => ({ reactedAt: handed.reactedAt, text: undefined })),
   );
 
+const workingStateOf = (agent: Agent, handed: TurnHanded, now: number) => {
+  if (handed.compacted !== true || agent.kind !== AGENT_KIND.MANAGER) {
+    return Effect.succeed({ owed: false, text: undefined });
+  }
+
+  return managerWorkingState(agent, now).pipe(
+    Effect.map((text) => ({ owed: false, text })),
+    Effect.tapError(logStoreFailure),
+    Effect.orElseSucceed(() => ({ owed: true, text: undefined })),
+  );
+};
+
 const promptBased = (turn: CoderTurn, handed: TurnHanded, held: Option.Option<PromptHeld>) => {
   const told = turn.fresh === true ? handedToldPrompt(handed) : handed;
 
@@ -288,6 +301,7 @@ export function coderTurnMessage<R = never>(
     const workingStyle = yield* workingStyleOf(agent, based);
     const rules = yield* rulesOf(agent, based);
     const reactions = yield* reactionsOf(admitted, agent, turn, handed, now);
+    const workingState = yield* workingStateOf(agent, handed, now);
 
     const next: TurnHanded = {
       ...(taskHanded === undefined ? undefined : { task: taskHanded }),
@@ -301,6 +315,7 @@ export function coderTurnMessage<R = never>(
         : { prefixWorkingStyle: based.prefixWorkingStyle }),
       ...(based.prefixTokens === undefined ? undefined : { prefixTokens: based.prefixTokens }),
       ...(based.toldPrompt === true ? { toldPrompt: true } : undefined),
+      ...(workingState.owed ? { compacted: true } : undefined),
     };
 
     const parts = [
@@ -312,6 +327,7 @@ export function coderTurnMessage<R = never>(
       reactions.text,
       task?.text,
       memories,
+      workingState.text,
     ].filter((part) => part !== undefined);
 
     return { text: parts.length === 0 ? undefined : parts.join("\n\n"), handed: next, clock };

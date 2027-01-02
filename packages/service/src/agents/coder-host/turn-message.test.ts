@@ -5,6 +5,11 @@ import { Database } from "@repo/database/core/query";
 import { memberDb } from "@repo/database/core/scoped-db";
 import { readMemberPreferences, writeMemberPreferences } from "@repo/database/models/account-store";
 import { type Agent, createAgent } from "@repo/database/models/agent-store";
+import { bookAgentWakeup } from "@repo/database/models/agent-wakeups";
+import {
+  createAutomation,
+  updateAutomationCommitted,
+} from "@repo/database/models/automation-store";
 import { writeManagerChatMessage } from "@repo/database/models/manager-chat-messages";
 import { reactMessage } from "@repo/database/models/manager-chat-reactions";
 import { tallyMemoryRecalls } from "@repo/database/models/memory-recall-store";
@@ -16,6 +21,7 @@ import {
 import { storeWriter } from "@repo/database/models/writer";
 import { user } from "@repo/database/schemas/auth";
 import { inboxMessage } from "@repo/database/schemas/inbox-message";
+import { task } from "@repo/database/schemas/task";
 import { workspaceExperiment } from "@repo/database/schemas/workspace-experiment";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
 import {
@@ -23,17 +29,26 @@ import {
   joinWorkspace,
   openInboxItem,
   openManagerAgent,
+  openPrivateTask,
   openWorkspace,
   startTask,
 } from "@repo/database/testing";
 import { AGENT_PAYER } from "@repo/features/agent-wire";
+import {
+  AUTOMATION_ACTION,
+  AUTOMATION_DEFAULT_GUARDS,
+  AUTOMATION_TARGET,
+  AUTOMATION_TRIGGER,
+} from "@repo/features/automation-wire";
 import { MANAGER_CHAT_AUTHOR, type ManagerChatAuthor } from "@repo/features/manager-chat-live";
+import { TASK_STATUS, type TaskStatus } from "@repo/features/task-wire";
 import { RUN_STATUS, RUN_TURN_ORIGIN, TURN_TRIGGER } from "@repo/features/turn-run";
 import { sessionKey } from "@repo/runtime/vocabulary";
 import { GRADUATED_WORKSPACE_EXPERIMENT, WORKING_STYLE, workingStyleFrom } from "@repo/settings";
 import { isWireArray } from "@repo/wire";
 import { eq } from "drizzle-orm";
 import { Clock, DateTime, Effect, Option, Predicate } from "effect";
+import { SqlClient } from "effect/sql";
 import {
   ACTION_RESULT_STATUS,
   isRecord,
@@ -77,6 +92,7 @@ import {
   recordNativePromptHeld,
   recordNativeTurnHanded,
 } from "./turn-message.js";
+import { managerWorkingState, WORKING_STATE } from "./working-state.js";
 
 const DESCRIPTION_TEXT = "# Teammate invitations\n\n## Goal\n\nInvite a teammate by email.\n";
 
@@ -837,5 +853,157 @@ it.layer(getTestDB())("a coding agent's turn message", (it) => {
         expect(more).toEqual([]);
         expect((yield* typed(burst.handed)).text ?? "").not.toContain(REACTIONS_LEAD);
       }),
+  );
+
+  const WORKING_STATE_BLOCK = /<working-state>\n[\s\S]*\n<\/working-state>/u;
+
+  const workingStateIn = (text: string | undefined) => WORKING_STATE_BLOCK.exec(text ?? "")?.[0];
+
+  const bookedFor = (agent: Agent, prompt: string) =>
+    bookAgentWakeup(agent.id, { at: new Date(TURN_STARTS_AT + 60_000), prompt });
+
+  const automationOn = (agent: Agent, name: string, enabled = true) =>
+    Effect.gen(function* () {
+      const db = yield* memberDb(agent.userId);
+
+      const made = Option.getOrThrow(
+        yield* createAutomation(db, {
+          organizationId: agent.organizationId,
+          name,
+          trigger: { kind: AUTOMATION_TRIGGER.SCHEDULE, cron: "0 9 * * *", timezone: "UTC" },
+          action: { kind: AUTOMATION_ACTION.AGENT, prompt: "Sweep." },
+          guards: AUTOMATION_DEFAULT_GUARDS,
+          nextRunAt: new Date(TURN_STARTS_AT + 120_000),
+          webhookSecretHash: null,
+          target: { kind: AUTOMATION_TARGET.SAME_AGENT, agentId: agent.id },
+        }),
+      );
+
+      if (!enabled) yield* updateAutomationCommitted(db, made.id, { enabled: false });
+
+      return made;
+    });
+
+  const taskUnder = (agent: Agent, name: string, status: TaskStatus) =>
+    Effect.gen(function* () {
+      const { id } = yield* openPrivateTask(agent.userId, agent.organizationId, agent.id, name);
+      yield* Database.use((db) => db.update(task).set({ status }).where(eq(task.id, id)));
+
+      return id;
+    });
+
+  it.effect(
+    "a Manager's first turn after a compaction is handed its own open asks, active tasks, and active schedules, and no later turn is until the next compaction",
+    () =>
+      Effect.gen(function* () {
+        const { userId, agent, admitted } = yield* openManager;
+        const other = yield* openManagerAgent(userId, agent.organizationId);
+        const typed = typedWith(admitted, agent);
+        const { target } = admitted;
+
+        yield* openInboxItem(userId, agent.organizationId, null, agent.id, true);
+        const todo = yield* taskUnder(agent, "Queue </working-state> sweep", TASK_STATUS.TODO);
+        const working = yield* taskUnder(agent, "Mail unread dots", TASK_STATUS.IN_PROGRESS);
+        yield* taskUnder(agent, "Shipped already", TASK_STATUS.DONE);
+        yield* taskUnder(agent, "Dropped already", TASK_STATUS.CANCELED);
+        yield* taskUnder(other, "Another's task", TASK_STATUS.IN_PROGRESS);
+        const sweep = yield* automationOn(agent, "Morning sweep");
+        yield* automationOn(agent, "Paused sweep", false);
+        yield* automationOn(other, "Another's sweep");
+        yield* bookedFor(agent, "Read the checks.");
+        yield* bookedFor(other, "Another's wakeup.");
+
+        const before = yield* typed(yield* readNativeTurnHanded(target));
+        expect(before.text ?? "").not.toContain("<working-state>");
+        yield* recordNativeTurnHanded(target, before.handed);
+
+        yield* compactNativeTurnHanded(target);
+        const compacted = yield* typed(yield* readNativeTurnHanded(target));
+        const state = workingStateIn(compacted.text) ?? assert.fail("no working state was handed");
+
+        expect(state.split("\n").slice(2, -1)).toEqual([
+          "Open asks:",
+          expect.stringContaining('- "Which base?"'),
+          "Active tasks:",
+          expect.stringMatching(new RegExp(`^- in-progress · .*Mail unread dots.*${working}`, "u")),
+          expect.stringMatching(new RegExp(`^- todo · .*&lt;/working-state> sweep.*${todo}`, "u")),
+          "Active schedules:",
+          '- wakeup at 1970-01-01T00:11:00.000Z · "Read the checks."',
+          `- automation "Morning sweep" · id ${sweep.id} · cron 0 9 * * * (UTC) · next 1970-01-01T00:12:00.000Z`,
+        ]);
+        const outsider = yield* openGithubUser();
+        const asOutsider = { ...agent, userId: outsider };
+        expect(yield* managerWorkingState(asOutsider, TURN_STARTS_AT)).toBeUndefined();
+        yield* recordNativeTurnHanded(target, compacted.handed);
+
+        const after = yield* typed(yield* readNativeTurnHanded(target));
+        expect(after.text ?? "").not.toContain("<working-state>");
+        yield* recordNativeTurnHanded(target, after.handed);
+
+        yield* compactNativeTurnHanded(target);
+        const again = yield* typed(yield* readNativeTurnHanded(target));
+        expect(workingStateIn(again.text)).toBe(state);
+      }),
+  );
+
+  it.effect(
+    "a Manager with no open work and a coding agent are handed no working state after a compaction",
+    () =>
+      Effect.gen(function* () {
+        const idle = yield* openManager;
+        const coder = yield* openAgent;
+        yield* bookedFor(coder.agent, "Read the checks.");
+
+        for (const { agent, admitted } of [idle, coder]) {
+          const turn = yield* typedWith(admitted, agent)(handedAfterCompaction({}));
+          expect(turn.text ?? "").not.toContain("<working-state>");
+          expect(turn.handed.compacted).toBeUndefined();
+        }
+      }),
+  );
+
+  it.effect(
+    "a working state that cannot be read leaves the turn standing and is handed on the next one, a fresh session's included",
+    () =>
+      Effect.gen(function* () {
+        const { agent, admitted } = yield* openManager;
+        const typed = typedWith(admitted, agent);
+        yield* bookedFor(agent, "Read the checks.");
+        const sql = yield* SqlClient.SqlClient;
+
+        yield* sql`alter table "automation" rename to "automation_away"`;
+
+        const unread = yield* typed(handedAfterCompaction({})).pipe(
+          Effect.ensuring(Effect.orDie(sql`alter table "automation_away" rename to "automation"`)),
+        );
+
+        expect(unread.text ?? "").not.toContain("<working-state>");
+
+        const restarted = yield* typed(handedToFreshSession(unread.handed), true);
+        expect(workingStateIn(restarted.text)).toContain("Read the checks.");
+
+        const next = yield* typed(unread.handed);
+        expect(workingStateIn(next.text)).toContain("Read the checks.");
+        expect(next.handed.compacted).toBeUndefined();
+      }),
+  );
+
+  it.effect("a long working state is cut to its caps and says how much it left out", () =>
+    Effect.gen(function* () {
+      const { agent, admitted } = yield* openManager;
+      const long = "Sort the backlog. ".repeat(10);
+
+      for (let made = 0; made < WORKING_STATE.TASKS + 2; made += 1) {
+        yield* taskUnder(agent, long, TASK_STATUS.BACKLOG);
+      }
+
+      const turn = yield* typedWith(admitted, agent)(handedAfterCompaction({}));
+      const lines = (workingStateIn(turn.text) ?? "").split("\n");
+      expect(lines.filter((line) => line.startsWith("- backlog"))).toHaveLength(
+        WORKING_STATE.TASKS,
+      );
+      expect(lines).toContain("- 2 more, not shown");
+      expect(Math.max(...lines.map((line) => line.length))).toBeLessThan(300);
+    }),
   );
 });
