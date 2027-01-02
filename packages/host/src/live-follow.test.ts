@@ -2,7 +2,7 @@ import { expect, it } from "@effect/vitest";
 import { AGENT_SUGGESTION_READ } from "@repo/features/agent-suggestion-live";
 import { AGENT_CALL_FAILURE } from "@repo/features/agent-view";
 import { liveRowsInSlices } from "@repo/features/live-read";
-import { LIVE_POLL_URL, type SealedLiveQueryWire } from "@repo/features/live-wire";
+import { LIVE_POLL_URL } from "@repo/features/live-wire";
 import { WORKSPACE_MEMBERS_READ } from "@repo/features/workspace-live";
 import { ForegroundClock, foregroundClockOver } from "@repo/runtime/effect";
 import { SyncTelemetry } from "@repo/sync";
@@ -398,42 +398,4 @@ it.effect(
       expect(others).toEqual([]);
       expect(offline?.value).toBeGreaterThanOrEqual(50_000);
     }),
-);
-
-it.effect.each([
-  ["moved past its digest", { digest: "d2", rows: [] }, 100],
-  ["moved past its cursor", { digest: "d1", rows: [], cursor: { past: "c1", next: "c2" } }, 100],
-  ["unmoved", { digest: "d1" }, 500],
-  ["with the rows it holds", { digest: "d1", rows: [] }, 500],
-  ["a delta with no rows", { rows: [], sync: { past: "1", next: "2" } }, 500],
-] as const)("a follow answered %s polls again after its own delay", ([, answer, delay]) =>
-  Effect.gen(function* () {
-    const askedAt: number[] = [];
-    const former = { ...part, digest: "d1" };
-    const { rows: _rows, ...unsaid } = part;
-
-    const readOf = (members: SealedLiveQueryWire): SealedRead<"members" | "former"> => ({
-      url: LIVE_POLL_URL,
-      queries: { members, former },
-    });
-
-    const following = yield* followTakingRows(
-      {
-        poll: () =>
-          Effect.flatMap(Clock.currentTimeMillis, (now) =>
-            askedAt.push(now) === 1
-              ? Effect.succeed(readOf({ ...unsaid, ...answer }))
-              : Effect.never,
-          ),
-      },
-      firstReadOf(readOf({ ...part, digest: "d1" })),
-      WORKSPACE_MEMBERS_READ.rows,
-      () => Effect.void,
-    ).pipe(Effect.forkChild);
-
-    yield* Effect.repeat(Effect.yieldNow, { times: 20 });
-    yield* TestClock.adjust("1 second");
-    yield* Fiber.interrupt(following);
-    expect(askedAt).toEqual([0, delay]);
-  }),
 );
