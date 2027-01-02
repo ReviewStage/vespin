@@ -28,11 +28,12 @@ import {
 import type { AgentBrief, AgentContext } from "@repo/features/agent-wire";
 import { useState } from "react";
 import { useAccessibilitySize, useScaledSize } from "./accessibility.js";
-import { FOLD_HEARD, FoldCaret } from "./fold-caret.js";
+import { FoldCaret } from "./fold-caret.js";
 import { font } from "./font.js";
 import { GLYPH, glyphImage } from "./glyph.js";
 import { BUZZ, buzz } from "./haptics.js";
 import { HarnessMark } from "./marks.js";
+import { FOLD_HEARD } from "./row-look.js";
 import { PressedRow, RowLead, VALUE_INK, ValueRow, WordsAndEnd } from "./settings-form.js";
 import { Text } from "./text.js";
 import { type BrandColors, useColors } from "./tokens/colors.js";
