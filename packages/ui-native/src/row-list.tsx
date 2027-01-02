@@ -92,7 +92,6 @@ import {
 import { FilterChip, type ListScopes, ScopeControl, TextMenu } from "./button.js";
 import { DockEndRoom } from "./dock-end-room.js";
 import { FadingScroll } from "./fading-scroll.js";
-import { feedPlaceHeld } from "./feed-card-model.js";
 import { FeedRowsContext, OUT_OF_SIGHT, useFeedSight } from "./feed-rows.js";
 import { FoldCaret } from "./fold-caret.js";
 import { font } from "./font.js";
@@ -125,6 +124,7 @@ import {
   useNewAbove,
 } from "./new-above.js";
 import { OFFLINE_READ, useServiceReached } from "./offline-read-model.js";
+import { feedPlaceHeld } from "./place-held.js";
 import { ProblemLine } from "./problem-line.js";
 import {
   ReadingSidesContext,

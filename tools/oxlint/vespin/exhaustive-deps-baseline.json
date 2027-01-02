@@ -3,7 +3,6 @@
   "apps/mobile/src/app/(app)/settings/skill.tsx": 1,
   "apps/mobile/src/inbox/use-inbox.ts": 3,
   "apps/mobile/src/inbox/use-thread-answer.ts": 2,
-  "apps/mobile/src/screens/inbox-feed.tsx": 1,
   "apps/mobile/src/screens/page-screens.tsx": 1,
   "apps/mobile/src/screens/pull-request-files-screens.tsx": 1,
   "apps/mobile/src/split-columns.tsx": 1,

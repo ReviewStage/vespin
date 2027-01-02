@@ -6,7 +6,7 @@ import { act, createElement, createRef } from "react";
 import { ScrollView } from "react-native";
 import { create } from "react-test-renderer";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { feedPlaceHeld } from "./feed-card-model.js";
+import { feedPlaceHeld } from "./place-held.js";
 
 const WINDOW = { width: 400, height: 800 };
 
@@ -77,4 +77,14 @@ it("keeps the row being read in place as rows above it grow twice before a scrol
   manager.modifyChildrenLayout(rowSizes(LANDED_HEIGHT.LAST), ROWS.length);
   act(() => correct());
   expect(scrollBy).toHaveBeenLastCalledWith(2 * (LANDED_HEIGHT.LAST - LANDED_HEIGHT.NEXT));
+});
+
+it("keeps a list's rows mounted as it starts holding its place", () => {
+  const before = feedPlaceHeld(false);
+  const after = feedPlaceHeld(true);
+
+  expect(before.maintainVisibleContentPosition.disabled).toBe(true);
+  expect(after.maintainVisibleContentPosition.disabled).toBe(false);
+  expect(before.overrideProps.maintainVisibleContentPosition).toBeDefined();
+  expect(after.overrideProps).toBe(before.overrideProps);
 });

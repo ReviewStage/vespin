@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  agentAsksWaiting,
   CATCH_UP_BACK,
   CATCH_UP_LEFT,
   CATCH_UP_SEND,
@@ -21,7 +22,6 @@ import {
   catchUpSlots,
   catchUpTally,
   catchUpUndo,
-  managerInboxLine,
 } from "./catch-up-model.js";
 import { inboxRowOf } from "./inbox-digest.js";
 import { EMPTY_INBOX_DRAFT, inboxThreadSend } from "./inbox-draft.js";
@@ -1315,7 +1315,7 @@ describe("catchUpDelivery and catchUpTally offline status", () => {
   });
 });
 
-describe("managerInboxLine", () => {
+describe("agentAsksWaiting", () => {
   const MANAGER = "manager-1";
   const NOW = 100;
 
@@ -1346,8 +1346,8 @@ describe("managerInboxLine", () => {
     ],
   });
 
-  const lineOf = (items: readonly InboxItem[]) =>
-    managerInboxLine(
+  const waitingOf = (items: readonly InboxItem[]) =>
+    agentAsksWaiting(
       inboxFeedEntries({
         groups: [{ holder: undefined, items: items.map(inboxRowOf) }],
         threads: [],
@@ -1368,16 +1368,13 @@ describe("managerInboxLine", () => {
     { ...asking("someone-else"), waitsOn: { userId: "reader-2", name: "Ada" } },
   ];
 
-  it("shows nothing for a Manager whose items none need the reader", () => {
-    expect(lineOf(quiet)).toBeUndefined();
+  it("counts nothing for an agent whose items none need the reader", () => {
+    expect(waitingOf(quiet)).toBe(0);
   });
 
-  it("counts only the Manager's own asks that wait on the reader", () => {
+  it("counts only the agent's own asks that wait on the reader", () => {
     const others = { ...asking("other-manager"), agentId: "manager-2" };
 
-    expect(lineOf([...quiet, asking("ask-1"), asking("ask-2"), others])).toEqual({
-      words: "Inbox",
-      waiting: 2,
-    });
+    expect(waitingOf([...quiet, asking("ask-1"), asking("ask-2"), others])).toBe(2);
   });
 });
