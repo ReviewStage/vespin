@@ -856,6 +856,30 @@ const machineTurnPayerOf = Effect.fnUntraced(function* (
   return first === undefined ? ON_MACHINE_LOGIN : rowPayer(provider, first);
 });
 
+export const payerOpensNow = /* @__PURE__ */ Effect.fnUntraced(function* (
+  userId: string,
+  agent: Pick<Agent, "organizationId" | "model"> & PlacedAgent,
+): Effect.fn.Return<boolean, StoreFailure, DatabaseServices> {
+  if (!runsInSandbox(agent)) return true;
+  const provider = yield* providerOfModel(agent.model);
+  const deployment = yield* deploymentEnvironment;
+  const onPreview = yield* previewPayerOf(userId, provider, agent);
+
+  if (onPreview !== PREVIEW_PAYER.OFF) return onPreview === PREVIEW_PAYER.STAND_IN;
+  const environment = deployment === undefined ? undefined : keyEnvironmentOn(agent, deployment);
+
+  if (yield* paysOnStandIn(userId, provider, environment)) return true;
+  const lookup = apiKeyLookupOf(agent);
+  const reach = yield* keyReachOf(userId, agent);
+  const stood = yield* payersOf(userId, agent.organizationId, provider, reach, lookup, agent.model);
+
+  if (firstPayerRow(stood.ordered, stood.now) !== undefined) return true;
+
+  if (stood.keys.length > 0 || lookup === API_KEY_LOOKUP.WORKSPACE_ONLY) return false;
+
+  return yield* keepsApiKey(userId, provider, stood.rows, stood.environment);
+});
+
 export const launchPayerOf = /* @__PURE__ */ Effect.fnUntraced(function* (
   userId: string,
   agent: Pick<Agent, "id" | "deviceId" | "organizationId" | "model"> &

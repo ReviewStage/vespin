@@ -14,9 +14,15 @@ import {
   readAgentRouting,
   readVisibleAgent,
 } from "@repo/database/models/agent-store";
+import { ensureChiefOfStaff } from "@repo/database/models/chief-of-staff";
 import { registerDevice, saveCommandDeviceSettings } from "@repo/database/models/device-store";
 import { listManagerMembers } from "@repo/database/models/manager-member-store";
-import { removeProviderKey } from "@repo/database/models/provider-key-store";
+import { parseKeyRing, sealProviderKey } from "@repo/database/models/provider-key-seal";
+import {
+  removeProviderKey,
+  saveProviderKey,
+  setPlanStatus,
+} from "@repo/database/models/provider-key-store";
 import {
   claimRuntimeSession,
   recordedRuntimeSession,
@@ -29,7 +35,7 @@ import { user } from "@repo/database/schemas/auth";
 import { device } from "@repo/database/schemas/device";
 import { chatColumns, inboxMessage } from "@repo/database/schemas/inbox-message";
 import { messages } from "@repo/database/schemas/storage";
-import { MANAGER_MEMBER_ROLE } from "@repo/database/storage-vocabulary";
+import { CONVERSATION_RUNTIME, MANAGER_MEMBER_ROLE } from "@repo/database/storage-vocabulary";
 import {
   createTask,
   DEVICE_LAYOUT,
@@ -55,7 +61,11 @@ import { MACHINE_COMMAND_MODE } from "@repo/features/machine-command-wire";
 import { MANAGER_FACE_CHARACTER, MANAGER_FACE_COLOR } from "@repo/features/manager-face";
 import { MANAGER_TEMPLATE_DRAFT } from "@repo/features/manager-templates";
 import { AGENT_DEFAULT_CHOICE, MODEL_PROVIDER } from "@repo/features/models-wire";
-import { PROVIDER_KEY_KIND, PROVIDER_KEY_PROVIDER } from "@repo/features/provider-key-wire";
+import {
+  PROVIDER_KEY_KIND,
+  PROVIDER_KEY_PROVIDER,
+  PROVIDER_KEY_STATUS,
+} from "@repo/features/provider-key-wire";
 import { REPOSITORY_UNREACHED } from "@repo/features/repository-reach-wire";
 import { memorySandbox } from "@repo/sandbox/testing";
 import { SANDBOX_PROVIDER } from "@repo/wire";
@@ -63,7 +73,7 @@ import type { ManagerCreateRequest } from "@repo/wire/agents";
 import { temporaryDirectory } from "@repo/wire/testing";
 import { FOLDER_FALLBACK_PART } from "@repo/wire/ui-messages";
 import { and, asc, eq, sql } from "drizzle-orm";
-import { Effect, Layer, Option, Redacted, Result } from "effect";
+import { Duration, Effect, Layer, Option, Redacted, Result } from "effect";
 import { USER_ROLE } from "../../admin/admin-access.js";
 import { MESSAGE_CHANNEL } from "../../core.js";
 import { HostedEnvironment } from "../../environment.js";
@@ -105,6 +115,7 @@ import {
   type SessionMessage,
 } from "../sessions/agent-sessions.js";
 import { DeviceWithoutVms, HOST_VM_FALLBACK } from "./device-vm-fallback.js";
+import { introduceMadeManager } from "./manager-intro.js";
 import { startManager } from "./manager-start.js";
 import { acceptedAgentChoice, requestedAsk, type StartAsk, startAgent } from "./start.js";
 
@@ -525,6 +536,78 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
           ).includes("I'll be in charge of {one line on what your instructions have you own}."),
           "an untouched template Manager stores its template key and still introduces its charge",
         );
+      }),
+  );
+
+  it.effect(
+    "a Manager whose owner's only credential is a plan at its limit is sent no introduction, and is sent it once a key connects",
+    () =>
+      Effect.gen(function* () {
+        const owner = yield* openGithubUser();
+        const workspaceId = yield* openWorkspace(owner);
+        const ring = parseKeyRing(AGENT_KEY_RING);
+        assert.ok(Result.isSuccess(ring));
+
+        const planOwner = {
+          userId: owner,
+          provider: PROVIDER_KEY_PROVIDER.ANTHROPIC,
+          kind: PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN,
+        };
+
+        const planId = yield* saveProviderKey({
+          ...planOwner,
+          workspaceId,
+          sealed: sealProviderKey(ring.success, planOwner, Redacted.make("sk-ant-oat01-fixture")),
+          hint: "sk-ant-oat01-…",
+          fastAccess: null,
+          now: new Date(0),
+        });
+
+        yield* setPlanStatus({
+          ...planOwner,
+          workspaceId,
+          status: PROVIDER_KEY_STATUS.LIMIT_REACHED,
+          limitResetsAt: new Date(Duration.toMillis(Duration.hours(2))),
+          savedBy: new Date(0),
+          now: new Date(0),
+          subscriptionId: planId,
+        });
+
+        const made = yield* ensureChiefOfStaff(
+          { userId: owner, workspaceId },
+          {
+            model: AGENT_DEFAULT_CHOICE.model,
+            effort: AGENT_DEFAULT_CHOICE.effort,
+            runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
+            permissionMode: AGENT_PERMISSION_MODE.FULL_ACCESS,
+          },
+        );
+
+        const agentId = Option.getOrThrow(made);
+        const agent = Option.getOrThrow(yield* readAgent(owner, agentId));
+        const { opened, agentSessions } = fakeAgentSessions();
+        const db = yield* Database;
+
+        const introduced = introduceMadeManager(agentSessions, agentId, owner).pipe(
+          Effect.provide(services),
+        );
+
+        yield* introduced;
+
+        const unpaid = yield* db
+          .select({ id: messages.id })
+          .from(messages)
+          .where(eq(messages.conversationId, agent.conversationId));
+
+        expect([opened.length, unpaid]).toEqual([0, []]);
+
+        yield* connectAgentApiKeys(owner, {
+          workspaceId,
+          providers: [PROVIDER_KEY_PROVIDER.ANTHROPIC],
+        });
+        yield* introduced;
+
+        expect(opened.some((each) => each.conversationId === agent.conversationId)).toBe(true);
       }),
   );
 
