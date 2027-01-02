@@ -64,6 +64,7 @@ env:
     direction: UP
 - tapOn:
     id: "usage-on-home"
+    point: "90%, 50%"
 - waitForAnimationToEnd
 - takeScreenshot: settings-usage-off-home
 - runFlow:
