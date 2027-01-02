@@ -3,7 +3,6 @@ import {
   type ProductDictationOutcome,
   productLagMilliseconds,
 } from "@repo/features/analytics";
-import { DICTATION_AUDIO, DICTATION_BOUNDS } from "@repo/features/dictation-wire";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { ACT_KIND } from "@repo/host/acts";
 import {
@@ -14,6 +13,7 @@ import {
   type DictationPhase,
   wordsHandedBack,
 } from "@repo/ui-native";
+import { DICTATION_AUDIO, DICTATION_BOUNDS } from "@repo/wire/dictation";
 import {
   AudioModule,
   getRecordingPermissionsAsync,
@@ -29,10 +29,8 @@ import {
   createDictationAudioCoordinator,
   createDictationPermissionCache,
   createDictationSession,
-  DICTATION_SESSION_PHASE,
   type DictationAudioSeam,
   type DictationSession,
-  type DictationSessionPhase,
 } from "./dictation-audio.js";
 import { DICTATION_STEP, type DictationStep, dictationFailureReport } from "./dictation-failure.js";
 import { reportShownFailure } from "./failure-reports.js";
@@ -103,13 +101,6 @@ const dictationPermission = createDictationPermissionCache({
   requestPermission: requestRecordingPermissionsAsync,
 });
 
-const PHASE_MAP: Record<DictationSessionPhase, DictationPhase> = {
-  [DICTATION_SESSION_PHASE.IDLE]: DICTATION_PHASE.IDLE,
-  [DICTATION_SESSION_PHASE.RECORDING]: DICTATION_PHASE.RECORDING,
-  [DICTATION_SESSION_PHASE.TRANSCRIBING]: DICTATION_PHASE.TRANSCRIBING,
-  [DICTATION_SESSION_PHASE.SENDING]: DICTATION_PHASE.SENDING,
-};
-
 export interface Dictation {
   readonly dictation: ComposerDictation | undefined;
   readonly note: string | undefined;
@@ -170,7 +161,7 @@ export function useDictation(words: string, onWords: (words: string) => void): D
       combineWords: combinedDictationWords,
       setWords: (next) => onWordsRef.current(next),
       restoreWords: (combined) => onWordsRef.current(wordsHandedBack(combined, held.current)),
-      onPhase: (next) => setPhase(PHASE_MAP[next]),
+      onPhase: setPhase,
       onWords: (heard) => onWordsRef.current(combinedDictationWords(held.current, heard)),
       onNote: setNote,
       onBuzz: buzz,

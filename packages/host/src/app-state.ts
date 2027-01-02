@@ -6,7 +6,6 @@ import {
   BROWSER_TABS_PLACE,
   type BrowserTabsPlaceKind,
 } from "@repo/features/agent-browser-tab-wire";
-import type { AgentFollowerWire } from "@repo/features/agent-followers-wire";
 import type { AgentSuggestion } from "@repo/features/agent-suggestion-live";
 import {
   type AgentCallFailure,
@@ -45,7 +44,6 @@ import type { GitHubTokenSummary } from "@repo/features/github-token-wire";
 import type { HostLine } from "@repo/features/host-live";
 import type { InboxSearchPlace } from "@repo/features/inbox-service-search";
 import type { InboxAnswers, InboxItem, InboxThreadOlder } from "@repo/features/inbox-wire";
-import type { InstalledSkillSummary } from "@repo/features/installed-skill-route-wire";
 import type { InstalledSkillContentView } from "@repo/features/installed-skill-view";
 import type { IntegrationStatusesAnswer } from "@repo/features/integration-live";
 import type { IntegrationToolsAnswer } from "@repo/features/integration-wire";
@@ -87,12 +85,10 @@ import {
 } from "@repo/features/tasks-view";
 import type { ViewChoiceLiveRow } from "@repo/features/view-choice-live";
 import type { StandingCall } from "@repo/features/voice-wire";
-import type { WorkspaceVariable } from "@repo/features/workspace-environment-wire";
 import type { WorkspaceIntegrations } from "@repo/features/workspace-integrations-live";
 import type { WorkspaceInvitation } from "@repo/features/workspace-invitation-wire";
 import type { WorkspaceSandboxSetupAnswer } from "@repo/features/workspace-sandbox-setup-wire";
 import type { WorkspaceSandboxSizeAnswer } from "@repo/features/workspace-sandbox-size-wire";
-import type { WorkspaceToolsAnswer } from "@repo/features/workspace-tools-wire";
 import type { WorkspaceMachine, WorkspaceMembersAnswer } from "@repo/features/workspace-wire";
 import type { SessionReplayBootstrap } from "@repo/gateway/window-session";
 import { HOST_CAPABILITY, type HostCapability } from "@repo/settings";
@@ -102,7 +98,11 @@ import type { NotificationsStatus } from "@repo/settings/settings-controls";
 import type { BuildCommit, UpdateSnapshot } from "@repo/settings/update";
 import type { AppSettings } from "@repo/settings/wire";
 import { EXCESS_KEYS, keepIdentity, type UnparsedWireValue } from "@repo/wire";
+import type { AgentFollowerWire } from "@repo/wire/agent-followers";
+import type { WorkspaceToolsAnswer } from "@repo/wire/agents";
 import { readEither } from "@repo/wire/effect";
+import type { InstalledSkillSummary } from "@repo/wire/installed-skills";
+import type { WorkspaceVariable } from "@repo/wire/workspace-environment";
 import {
   Array as Arr,
   Record as EffectRecord,

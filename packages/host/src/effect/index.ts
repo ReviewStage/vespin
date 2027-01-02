@@ -33,7 +33,7 @@ export {
   oauthVaultAccountSourceLayerFor,
 } from "../oauth-account-source.js";
 
-export { type SentryMetrics, sentryTelemetryLayer } from "../sentry-telemetry.js";
+export { sentryTelemetryLayer } from "../sentry-telemetry.js";
 
 export { openTerminalSocketOver } from "../web-socket-terminal.js";
 
@@ -74,7 +74,6 @@ export {
   reporterLayer,
   SecretCipher,
   ServiceOrigin,
-  SettingsChangedElsewhere,
   SignInConsent,
   StateRoot,
   TerminalSocket,

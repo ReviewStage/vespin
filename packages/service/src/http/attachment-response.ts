@@ -1,5 +1,5 @@
 import type { AttachmentBody } from "@repo/database/models/attachment-body";
-import { pictureMediaTypeSchema } from "@repo/features/picture-wire";
+import { pictureMediaTypeSchema } from "@repo/wire/task-files";
 import { Effect, Option, Schema } from "effect";
 import { HttpServerResponse } from "effect/http";
 import { BlobStore, logBlobStoreFailure } from "../storage/blob-store.js";

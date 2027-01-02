@@ -1,7 +1,7 @@
+import type { StatusTone } from "@repo/brand/status-tone";
 import type { ComponentPropsWithRef, MouseEvent, ReactNode } from "react";
 import { ChevronDownIcon, RemoveIcon } from "../../icons/lucide-glyphs.js";
 import { middlePressOf } from "../../middle-press.js";
-import type { StatusTone } from "../../status-tone.js";
 import { TEXT_ELEMENT, TEXT_FONT, TEXT_VARIANT, Text } from "../text/text.js";
 import { Tooltip } from "../tooltip/hint.js";
 import type { VisuallyHiddenUnder } from "../visually-hidden/visually-hidden.js";

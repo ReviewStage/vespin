@@ -1,3 +1,4 @@
+import { STATUS_TONE } from "@repo/brand/status-tone";
 import {
   type ReactNode,
   type Ref,
@@ -9,7 +10,6 @@ import {
 import { isComposingKey } from "../../composing-key.js";
 import { said } from "../../said.js";
 import { ShadcnInput } from "../../shadcn/input.js";
-import { STATUS_TONE } from "../../status-tone.js";
 import { CountFigure } from "../count-figure/count-figure.js";
 import { DisclosureChevron } from "../disclosure/disclosure.js";
 import {

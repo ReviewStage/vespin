@@ -61,7 +61,6 @@ import {
   type TasksCommentMarkAnswer,
 } from "@repo/features/tasks-view";
 import { WORKSPACE_ENVIRONMENT_READ } from "@repo/features/workspace-environment-live";
-import type { WorkspaceEnvironmentAnswer } from "@repo/features/workspace-environment-wire";
 import {
   type IntegrationsConfigured,
   WORKSPACE_INTEGRATIONS_READ,
@@ -79,6 +78,7 @@ import { type EntityPool, entityPool } from "@repo/sync";
 import type { WireBoundaryInput, WireRecord, WireValue } from "@repo/wire";
 import { readEither } from "@repo/wire/effect";
 import { noNetwork } from "@repo/wire/testing";
+import type { WorkspaceEnvironmentAnswer } from "@repo/wire/workspace-environment";
 import { Data, Deferred, Duration, Effect, FiberMap, Predicate, Result, type Scope } from "effect";
 import { TestClock } from "effect/testing";
 import { type AppHeldTasks, type AppHostRead, NO_KEYS_HELD } from "../app-state.js";

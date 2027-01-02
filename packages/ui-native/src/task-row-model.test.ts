@@ -1,9 +1,9 @@
+import { STATUS_TONE } from "@repo/brand/status-tone";
 import { PULL_REQUEST_STATE } from "@repo/features/agent-wire";
 import { TASK_AGENTS_STATUS } from "@repo/features/task-agents-model";
 import { describe, expect, it } from "vitest";
 import { GLYPH } from "./glyph.js";
 import { pullRequestRowMark, taskRowAgentsHeard } from "./task-row-model.js";
-import { STATUS_TONE } from "./tokens/status-tone.js";
 
 describe("pullRequestRowMark", () => {
   it("maps each pull request state to the desktop sidebar glyph, tone, and VoiceOver words", () => {

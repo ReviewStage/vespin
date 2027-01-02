@@ -5,11 +5,11 @@ import {
   type LocalAgentRefusal,
   type RefusedDevice,
 } from "@repo/features/agent-wire";
-import type { BillingRefusal } from "@repo/features/billing-refusal-wire";
 import type { InstalledSkillRefusal } from "@repo/features/installed-skill-wire";
 import type { ModelProvider } from "@repo/features/models-wire";
 import type { RepositoryUnreached } from "@repo/features/repository-reach-wire";
 import { PLAYABLE_VIDEO_TYPE, type PlayableVideoType } from "@repo/features/video-signature";
+import type { BillingRefusal } from "@repo/wire/agents";
 import { MANAGER_PHOTO_REFUSAL_WORDS, type ManagerPhotoRefusal } from "@repo/wire/agents";
 import { readEither } from "@repo/wire/effect";
 import {

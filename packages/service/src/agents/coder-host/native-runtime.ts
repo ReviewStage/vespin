@@ -1,4 +1,5 @@
 import { CONVERSATION_RUNTIME, type ConversationRuntime } from "@repo/database/storage-vocabulary";
+import { Record as EffectRecord } from "effect";
 
 export type NativeRuntime = Exclude<ConversationRuntime, typeof CONVERSATION_RUNTIME.RETIRED>;
 
@@ -15,13 +16,11 @@ const NATIVE_SESSION_PREFIX_BEFORE_RENAME = {
 } as const satisfies Partial<Record<NativeRuntime, string>>;
 
 export function nativeRuntimeOfSession(sessionId: string): NativeRuntime | undefined {
-  for (const prefixes of [NATIVE_SESSION_PREFIX, NATIVE_SESSION_PREFIX_BEFORE_RENAME]) {
-    for (const [runtime, prefix] of Object.entries(prefixes)) {
-      if (sessionId.startsWith(prefix)) {
-        // SAFETY: the keys are the prefix tables' own, each a native runtime.
-        return runtime as NativeRuntime;
-      }
-    }
+  for (const [runtime, prefix] of [
+    ...EffectRecord.toEntries(NATIVE_SESSION_PREFIX),
+    ...EffectRecord.toEntries(NATIVE_SESSION_PREFIX_BEFORE_RENAME),
+  ]) {
+    if (sessionId.startsWith(prefix)) return runtime;
   }
 
   return undefined;

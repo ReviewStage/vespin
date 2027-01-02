@@ -10,7 +10,6 @@ import {
   meterWords,
   type StoredUsagePreferences,
   USAGE_DISPLAY_MODE,
-  USAGE_MOVE,
   usageDisplay,
   usagePinToggled,
   usageProviderMoved,
@@ -107,58 +106,46 @@ describe("usageDisplay", () => {
 });
 
 describe("usagePinToggled", () => {
-  it("keeps the other default pins on the first change, and pins of plans not shown after it", () => {
-    expect(JSON.parse(usagePinToggled(shown({}), undefined, "anthropic:10080"))).toEqual([
+  const toggled = (stored: StoredUsagePreferences, id: string) =>
+    pinned({ pinnedUsageWindows: usagePinToggled(shown(stored), stored, id) });
+
+  it("keeps the other default pins on a member's first pin and first unpin", () => {
+    expect(toggled({}, "anthropic:10080")).toEqual([
       "anthropic:300",
+      "anthropic:10080",
       "openai:300",
       "google:300:Gemini models",
-      "anthropic:10080",
     ]);
-    expect(JSON.parse(usagePinToggled(shown({}), undefined, "openai:300"))).toEqual([
-      "anthropic:300",
-      "google:300:Gemini models",
-    ]);
-    const stored = JSON.stringify(["anthropic:300", "cursor:300"]);
-    expect(
-      JSON.parse(usagePinToggled(shown({ pinnedUsageWindows: stored }), stored, "anthropic:300")),
-    ).toEqual(["cursor:300"]);
+    expect(toggled({}, "openai:300")).toEqual(["anthropic:300", "google:300:Gemini models"]);
+  });
+
+  it("keeps a stored pin whose window is not drawn now", () => {
+    const stored = { pinnedUsageWindows: JSON.stringify(["cursor:300"]) };
+
+    expect(usagePinToggled(shown(stored), stored, "openai:300")).toBe(
+      JSON.stringify(["cursor:300", "openai:300"]),
+    );
   });
 });
 
 describe("usageProviderMoved", () => {
-  const { ANTHROPIC, CURSOR, GOOGLE, OPENAI } = MODEL_PROVIDER;
-  const providers = [ANTHROPIC, OPENAI, CURSOR, GOOGLE];
-  const drawn = [ANTHROPIC, OPENAI, GOOGLE];
+  it("moves a drawn provider among the drawn ones and leaves the rest in place", () => {
+    const { ANTHROPIC, CURSOR, GOOGLE, OPENAI } = MODEL_PROVIDER;
+    const stored = { usageProviderOrder: JSON.stringify([ANTHROPIC, CURSOR, OPENAI, GOOGLE]) };
+    const drawn = [ANTHROPIC, OPENAI, GOOGLE];
 
-  it("moves a provider past the next one shown, and nowhere past either end", () => {
-    expect(
-      JSON.parse(usageProviderMoved({ providers }, drawn, OPENAI, USAGE_MOVE.DOWN) ?? ""),
-    ).toEqual([ANTHROPIC, CURSOR, GOOGLE, OPENAI]);
-    expect(
-      JSON.parse(usageProviderMoved({ providers }, drawn, GOOGLE, USAGE_MOVE.UP) ?? ""),
-    ).toEqual([ANTHROPIC, GOOGLE, OPENAI, CURSOR]);
-    expect(usageProviderMoved({ providers }, drawn, ANTHROPIC, USAGE_MOVE.UP)).toBeUndefined();
-    expect(usageProviderMoved({ providers }, drawn, GOOGLE, USAGE_MOVE.DOWN)).toBeUndefined();
-  });
-
-  it("keeps going the same way when moved again from the order it left", () => {
-    const once = usageProviderMoved({ providers }, drawn, ANTHROPIC, USAGE_MOVE.DOWN);
-    const after = shown({ usageProviderOrder: once });
-
-    expect(JSON.parse(usageProviderMoved(after, drawn, ANTHROPIC, USAGE_MOVE.DOWN) ?? "")).toEqual([
-      OPENAI,
-      CURSOR,
-      GOOGLE,
-      ANTHROPIC,
-    ]);
+    expect(usageProviderMoved(shown(stored), drawn, 2, 0)).toBe(
+      JSON.stringify([GOOGLE, CURSOR, ANTHROPIC, OPENAI]),
+    );
+    expect(usageProviderMoved(shown(stored), drawn, 3, 0)).toBeUndefined();
   });
 });
 
 describe("meterWords", () => {
   it("reads a percentage and a cap as what is used or what is left, adding up to 100", () => {
     expect(meterWords(38.5, USAGE_DISPLAY_MODE.USED)).toBe("39%");
-    expect(meterWords(38.5, USAGE_DISPLAY_MODE.REMAINING)).toBe("61% left");
-    expect(meterWords(80, USAGE_DISPLAY_MODE.REMAINING)).toBe("20% left");
+    expect(meterWords(38.5, USAGE_DISPLAY_MODE.REMAINING)).toBe("61%");
+    expect(meterWords(80, USAGE_DISPLAY_MODE.REMAINING)).toBe("20%");
     expect(meterPercent(104, USAGE_DISPLAY_MODE.REMAINING)).toBe(0);
   });
 });

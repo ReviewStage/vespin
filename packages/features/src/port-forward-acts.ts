@@ -1,7 +1,7 @@
+import { portShareRequestSchema } from "@repo/wire/agent-ports";
 import { Schema as EffectSchema } from "effect";
 import { operationsContract } from "./contract/operations.js";
 import { answerView } from "./hosted-failure.js";
-import { portShareRequestSchema } from "./listening-ports-wire.js";
 
 export const PORT_FORWARD_STATE = {
   LISTENING: "listening",

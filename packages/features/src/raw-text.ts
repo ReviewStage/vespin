@@ -1,11 +1,4 @@
 import type { CreatingCall } from "@repo/wire/messages";
-import { markedPictures, wordsWithPictures } from "./chat-picture-places.js";
-import { HARNESS_SPEC } from "./harness-spec.js";
-import { inboxAskingThread } from "./inbox-digest.js";
-import type { InboxItem, InboxMessage } from "./inbox-wire.js";
-import type { ManagerChatAttachment } from "./manager-chat-live.js";
-import type { EditVersion } from "./manager-chat-view.js";
-import { formatBytes } from "./number-format.js";
 import {
   SENT_BLOCK,
   SENT_TURN_HARNESS,
@@ -14,7 +7,14 @@ import {
   type SentTurn,
   type SentTurnHarness,
   type SentTurnSource,
-} from "./sent-turn-wire.js";
+} from "@repo/wire/messages";
+import { markedPictures, wordsWithPictures } from "./chat-picture-places.js";
+import { HARNESS_SPEC } from "./harness-spec.js";
+import { inboxAskingThread } from "./inbox-digest.js";
+import type { InboxItem, InboxMessage } from "./inbox-wire.js";
+import type { ManagerChatAttachment } from "./manager-chat-live.js";
+import type { EditVersion } from "./manager-chat-view.js";
+import { formatBytes } from "./number-format.js";
 
 export const RAW_TEXT_WORDS = {
   VIEW: "View raw text",

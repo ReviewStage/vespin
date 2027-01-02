@@ -24,9 +24,9 @@ import {
   REACTION,
 } from "@repo/features/pull-request-write-wire";
 import { taskSummaryOf } from "@repo/features/task-list-live";
-import type { WorkspaceToolsAnswer } from "@repo/features/workspace-tools-wire";
 import { entityPool, ephemeral, NOT_KEPT } from "@repo/sync";
 import { TURN_STATUS } from "@repo/wire";
+import type { WorkspaceToolsAnswer } from "@repo/wire/agents";
 import { MANAGER_BACKGROUND_KIND } from "@repo/wire/agents";
 import { Deferred, Effect, Fiber, Queue } from "effect";
 import { vi } from "vitest";

@@ -10,7 +10,6 @@ import { ATTACHMENT_VIEW, attachmentView, type FileChip } from "@repo/features/a
 import { descriptionAttachmentAddress } from "@repo/features/description-attachment-link";
 import { startsLikePdf } from "@repo/features/media-signature";
 import { formatBytes } from "@repo/features/number-format";
-import { PICTURE_BOUNDS } from "@repo/features/picture-wire";
 import { FAILURE_CONDITION, FAILURE_SURFACE } from "@repo/features/shown-failure";
 import {
   PICTURE_KEEP_FAILURE,
@@ -19,6 +18,7 @@ import {
 } from "@repo/features/tasks-view";
 import { ACT_KIND } from "@repo/host/acts";
 import { STATUS_TONE } from "@repo/ui";
+import { PICTURE_BOUNDS } from "@repo/wire/task-files";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Predicate } from "effect";
 import { ImagePlusIcon } from "lucide-react";

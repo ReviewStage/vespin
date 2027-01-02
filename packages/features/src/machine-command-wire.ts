@@ -4,10 +4,10 @@ import {
   MACHINE_COMMAND_MODE_LIST,
   machineCommandModeSchema,
 } from "@repo/wire/agents";
+import { MAX_REQUEST_DATA_URL_BYTES } from "@repo/wire/media";
 import { Effect, Schema as EffectSchema, Option } from "effect";
 import { deviceMachineFields, machineSignUpFields } from "./device-agent-wire.js";
 import { RECORDING_FAILURE, RECORDING_LIMITS } from "./recording-wire.js";
-import { MAX_REQUEST_DATA_URL_BYTES } from "./request-body-limit.js";
 import { wireUuidSchema } from "./service-wire.js";
 
 export {

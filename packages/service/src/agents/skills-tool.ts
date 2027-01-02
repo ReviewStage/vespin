@@ -3,10 +3,6 @@ import type { Agent } from "@repo/database/models/agent-store";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
 import { INBOX_ASK, INBOX_BOUNDS, SETUP_CARD } from "@repo/features/inbox-wire";
 import {
-  type InstalledSkillSummary,
-  SKILL_PASTE_KIND,
-} from "@repo/features/installed-skill-route-wire";
-import {
   INSTALLED_SKILL_REFUSAL,
   INSTALLED_SKILL_SCOPE,
   INSTALLED_SKILL_SOURCE,
@@ -19,6 +15,7 @@ import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
 import type { ManagingRole } from "@repo/settings/settings-anchors";
 import { ACTION_RESULT_STATUS, type UnparsedWireValue } from "@repo/wire";
 import { describeWire } from "@repo/wire/effect";
+import { type InstalledSkillSummary, SKILL_PASTE_KIND } from "@repo/wire/installed-skills";
 import { Effect, Result, Schema } from "effect";
 import { HOSTED_API_ERROR } from "../core.js";
 import type { HostedRefusal } from "../http/http-effect.js";

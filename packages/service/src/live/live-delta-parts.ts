@@ -16,7 +16,7 @@ import {
 } from "@repo/features/live-wire";
 import { Effect, Record as EffectRecord, Option, Predicate } from "effect";
 import { SqlClient } from "effect/sql";
-import { heldOrStanding } from "../http/held-read.js";
+import { heldOrStanding, inLookLane, unheldLook } from "../http/held-read.js";
 import {
   HOSTED_REFUSAL,
   type HostedRefusal,
@@ -201,8 +201,11 @@ const deltaParts = /* @__PURE__ */ Effect.fnUntraced(function* <Read extends Any
 
   if (delta === undefined) return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
   const past = yield* syncIdOf(sync);
-  const topics = yield* topicsOf(query, params);
-  const reached = delta.reach === undefined ? topics : yield* topicsNamed(delta.reach(params));
+  const topics = yield* topicsOf(query, params, unheld);
+
+  const reached =
+    delta.reach === undefined ? topics : yield* topicsNamed(delta.reach(params), unheld);
+
   const accounts = new Set(reached.flatMap(([kind, id]) => (kind === TOPIC.ACCOUNT ? [id] : [])));
   const whole = new Set(delta.whole.map((table) => table.name));
   const withheldHealedAt = delta.withheld === undefined ? undefined : yield* WithheldHealedAt;
@@ -242,6 +245,8 @@ const deltaParts = /* @__PURE__ */ Effect.fnUntraced(function* <Read extends Any
     const view = yield* freshTail;
 
     if (Option.isNone(view)) return ownWake;
+
+    if (unheld && view.value.behind === 0) return true;
 
     if (tailMoves(view.value, unsettled, ownWake)) return true;
     yield* countLook(query.name, LOOK_KIND.SKIPPED);
@@ -341,18 +346,22 @@ const deltaParts = /* @__PURE__ */ Effect.fnUntraced(function* <Read extends Any
   const moved = ({ standing, narrowed }: DeltaLook<PartOf<Read>>) =>
     standing.whole || Option.exists(narrowed, carriesAny);
 
+  const poll = query.look ?? LIVE_POLL_HOLD.WATCHED_LOOK;
+
+  const standingLook = unheld
+    ? unheldLook(look, topics, poll, {
+        holds: (at) => at.standing.heldBack && !moved(at),
+        mayMove,
+      })
+    : look;
+
   const held =
     past === undefined || unheld
-      ? { read: yield* look, heardAt: Option.none<bigint>() }
-      : yield* heldOrStanding(
-          look,
-          moved,
-          topics,
-          query.look ?? LIVE_POLL_HOLD.WATCHED_LOOK,
-          LIVE_READ_HOLD,
-          undefined,
-          { holds: ({ standing: { unsettled } }) => unsettled, mayMove },
-        );
+      ? { read: yield* standingLook, heardAt: Option.none<bigint>() }
+      : yield* heldOrStanding(look, moved, topics, poll, LIVE_READ_HOLD, undefined, {
+          holds: ({ standing: { unsettled } }) => unsettled,
+          mayMove,
+        });
 
   const { standing, narrowed } = held.read;
 
@@ -367,7 +376,7 @@ const deltaParts = /* @__PURE__ */ Effect.fnUntraced(function* <Read extends Any
   const next = String(standing.settled);
   const heldBack = standing.heldBack ? ({ heldBack: true } as const) : undefined;
 
-  const answer = yield* Effect.gen(function* () {
+  const answering = Effect.gen(function* () {
     if (standing.whole && paged && delta.page !== undefined) {
       return yield* pagedParts(
         delta.page,
@@ -406,6 +415,8 @@ const deltaParts = /* @__PURE__ */ Effect.fnUntraced(function* <Read extends Any
       queries: wokenBy(queries, [...new Set([...passed, ...standing.window.txids])]),
     };
   });
+
+  const answer = yield* unheld && standing.whole ? inLookLane(answering) : answering;
 
   if (query.woken !== undefined && Option.isSome(held.heardAt)) {
     yield* query.woken(held.heardAt.value);
@@ -470,7 +481,9 @@ export const liveDeltaParts = /* @__PURE__ */ Effect.fnUntraced(
     if (page === undefined) return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
     const token = yield* pageTokenOf(asked.page);
 
-    return yield* pagedParts(page, params, token.at, token.after, PARTS_READ.SIDE_BY_SIDE);
+    const next = pagedParts(page, params, token.at, token.after, PARTS_READ.SIDE_BY_SIDE);
+
+    return yield* asked.unheld ? inLookLane(next) : next;
   },
   (effect, query) => Effect.withSpan(effect, `web/live/${query.name}`),
 );

@@ -39,6 +39,7 @@ import {
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { useMutation } from "@tanstack/react-query";
 import {
+  ChartColumnIcon,
   LifeBuoyIcon,
   LogOutIcon,
   MailIcon,
@@ -46,7 +47,7 @@ import {
   NewspaperIcon,
   UserRoundIcon,
 } from "lucide-react";
-import { useMemo } from "react";
+import { useMemo, useRef, useState } from "react";
 import { pressMutation } from "../act-mutations.js";
 import { ACTOR_KIND, type Actor, accountActor, SOMEONE_REASON } from "../actor-model.js";
 import { ACTOR_SIZE, ActorMark, type ActorSize } from "../actor-ref.js";
@@ -67,6 +68,7 @@ import {
 import { ActionMenu, type MenuAction, type MenuEntry } from "./action-menu.js";
 import { OfflineMark } from "./offline-mark.js";
 import { usePlacePreload } from "./place-preload.js";
+import { USAGE_WORDS, UsagePopover } from "./usage-popover.js";
 
 const ISSUES_URL = "https://github.com/stageinc/vespin/issues";
 
@@ -233,6 +235,7 @@ function accountMenuGroups(
   helpItems: MenuAction[],
   acts: {
     onProfile: (() => void) | undefined;
+    onUsage: () => void;
     onOpenChangelog: () => void;
     onSignOut: () => void;
   },
@@ -242,8 +245,14 @@ function accountMenuGroups(
       ? []
       : [{ label: ACCOUNT_WORDS.PROFILE, icon: <UserRoundIcon />, onSelect: acts.onProfile }];
 
+  const usage = signedIn
+    ? [{ label: USAGE_WORDS.TITLE, icon: <ChartColumnIcon />, onSelect: acts.onUsage }]
+    : [];
+
+  const own = [...profile, ...usage];
+
   const groups: MenuEntry[][] = [
-    ...(profile.length === 0 ? [] : [profile]),
+    ...(own.length === 0 ? [] : [own]),
     [
       { label: "What's new", icon: <NewspaperIcon />, onSelect: acts.onOpenChangelog },
       ...(finger
@@ -272,6 +281,7 @@ function accountMenuGroups(
 
 function useAccountMenuGroups(
   account: AccountSnapshot,
+  onUsage: () => void,
   onSignOut: () => Promise<void>,
 ): MenuEntry[][] {
   const { mutate: openChangelog } = useMutation(pressMutation(ACT_KIND.UPDATE_OPEN_CHANGELOG));
@@ -281,6 +291,7 @@ function useAccountMenuGroups(
 
   return accountMenuGroups(account.status === ACCOUNT_STATUS.SIGNED_IN, finger, helpItems, {
     onProfile,
+    onUsage,
     onOpenChangelog: () => openChangelog(),
     onSignOut: () => void signOutSayingFailure(onSignOut),
   });
@@ -297,11 +308,17 @@ function AccountMenu({
 }): React.JSX.Element {
   const signedIn = account.status === ACCOUNT_STATUS.SIGNED_IN;
   const { drawn, close, trigger } = useMenu(shown);
-  const groups = useAccountMenuGroups(account, onSignOut);
+  const row = useRef<HTMLButtonElement>(null);
+  const [usageOpen, setUsageOpen] = useState(false);
+
+  if (usageOpen && !(shown && signedIn)) setUsageOpen(false);
+
+  const groups = useAccountMenuGroups(account, () => setUsageOpen(true), onSignOut);
 
   return (
     <>
       <NavItem
+        ref={row}
         variant={NAV_ITEM_VARIANT.IDENTITY}
         icon={<AccountAvatar account={account} size={ACTOR_SIZE.ROW} />}
         menu={trigger(riseAbove)}
@@ -321,6 +338,7 @@ function AccountMenu({
           onClose={close}
         />
       )}
+      {signedIn ? <UsagePopover anchor={row} open={usageOpen} onOpenChange={setUsageOpen} /> : null}
     </>
   );
 }

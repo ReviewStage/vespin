@@ -7,7 +7,7 @@ import {
   laterList,
   laterShown,
 } from "@repo/features/later-model";
-import { LATER_SUBJECT, type LaterRow, type LaterSubject } from "@repo/features/later-wire";
+import { LATER_SUBJECT, type LaterRow, type LaterSubject } from "@repo/wire/later";
 import { Clock, Effect, Option } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
 import { answer, usage } from "../output.js";

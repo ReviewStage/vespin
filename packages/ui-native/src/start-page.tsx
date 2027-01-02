@@ -30,10 +30,10 @@ import {
   type ComposerDictation,
   type ComposerMenu,
   type ComposerPills,
-  DICTATION_PHASE,
 } from "./composer.js";
 import { type SkillSuggestion, SkillSuggestions } from "./composer-head.js";
 import type { ComposerSend } from "./composer-press.js";
+import { DICTATION_PHASE } from "./dictation-model.js";
 import { font } from "./font.js";
 import { GlassDock } from "./glass-bar.js";
 import { GLYPH, type Glyph, glyphImage } from "./glyph.js";

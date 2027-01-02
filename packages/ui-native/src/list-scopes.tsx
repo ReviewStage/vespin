@@ -1,17 +1,10 @@
 import { HStack, Spacer, VStack } from "@expo/ui/swift-ui";
-import * as SwiftModifiers from "@expo/ui/swift-ui/modifiers";
 import {
   accessibilityLabel,
-  buttonStyle,
-  fixedSize,
   foregroundStyle,
-  labelStyle,
   lineLimit,
-  menuIndicator,
-  menuStyle,
   monospacedDigit,
   padding,
-  tint,
 } from "@expo/ui/swift-ui/modifiers";
 import { useAccessibilitySize } from "./accessibility.js";
 import { type FieldMenu, FilterChip, type ListScopes, ScopeControl, TextMenu } from "./button.js";
@@ -19,7 +12,6 @@ import { FadingScroll } from "./fading-scroll.js";
 import { font } from "./font.js";
 import { Island } from "./island.js";
 import { useRowInset } from "./layout-margin.js";
-import { type BarMenu, BarMenuButton } from "./split-view.js";
 import { Text } from "./text.js";
 import { useColors } from "./tokens/colors.js";
 import { SPACE } from "./tokens/space.js";
@@ -37,43 +29,6 @@ export type ListFilters = {
   readonly tally?: string | undefined;
   readonly order?: Omit<ListFilter, "set"> | undefined;
 };
-
-function ScopeRow({
-  scopes,
-  menu,
-}: {
-  readonly scopes: ListScopes;
-  readonly menu?: BarMenu | undefined;
-}) {
-  const colors = useColors();
-
-  if (menu === undefined) {
-    return <ScopeControl {...scopes} />;
-  }
-
-  return (
-    <HStack
-      spacing={SPACE.S2}
-      alignment="center"
-      modifiers={[padding({ horizontal: SPACE.S4, top: SPACE.S1, bottom: SPACE.S2 })]}
-    >
-      <ScopeControl {...scopes} inset={false} />
-      <BarMenuButton
-        menu={menu}
-        modifiers={[
-          menuStyle("button"),
-          buttonStyle("bordered"),
-          SwiftModifiers.buttonBorderShape("circle"),
-          tint(colors.TEXT),
-          menuIndicator("hidden"),
-          labelStyle("iconOnly"),
-          fixedSize(),
-          accessibilityLabel(menu.label),
-        ]}
-      />
-    </HStack>
-  );
-}
 
 function TallyRow({
   tally,
@@ -146,12 +101,10 @@ function FilterRow({ filters }: { readonly filters: ListFilters }) {
 
 export function ListScopeRows({
   scopes,
-  scopesMenu,
   narrowing,
   filters,
 }: {
   readonly scopes?: ListScopes | undefined;
-  readonly scopesMenu?: BarMenu | undefined;
   readonly narrowing?: ListScopes | undefined;
   readonly filters?: ListFilters | undefined;
 }) {
@@ -160,8 +113,8 @@ export function ListScopeRows({
   return (
     <Island>
       <VStack alignment="leading" spacing={0}>
-        {scopes === undefined ? null : <ScopeRow scopes={scopes} menu={scopesMenu} />}
-        {narrowing === undefined ? null : <ScopeRow scopes={narrowing} />}
+        {scopes === undefined ? null : <ScopeControl {...scopes} />}
+        {narrowing === undefined ? null : <ScopeControl {...narrowing} />}
         {filters === undefined ? null : <FilterRow filters={filters} />}
       </VStack>
     </Island>

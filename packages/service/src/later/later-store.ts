@@ -18,8 +18,8 @@ import {
 } from "@repo/database/schemas/inbox-message";
 import { inboxMessageAlias } from "@repo/database/schemas/inbox-message-alias";
 import { laterItem } from "@repo/database/schemas/later-item";
-import { LATER_BOUNDS, type LaterRow, laterSubjectRowSchema } from "@repo/features/later-wire";
 import { Viewer } from "@repo/wire";
+import { LATER_BOUNDS, type LaterRow, laterSubjectRowSchema } from "@repo/wire/later";
 import { and, eq, exists, inArray, isNotNull, or, type SQL, sql } from "drizzle-orm";
 import { Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";

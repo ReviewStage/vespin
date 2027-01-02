@@ -8,7 +8,6 @@ import {
   MANAGER_TEMPLATES,
   type ManagerTemplate,
 } from "@repo/features/manager-templates";
-import type { ManagerCreateRequest } from "@repo/features/manager-wire";
 import {
   type CatalogModel,
   type MacOffer,
@@ -52,6 +51,7 @@ import {
 } from "@repo/ui";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { ACTION_RESULT_STATUS, type ActionResult } from "@repo/wire";
+import type { ManagerCreateRequest } from "@repo/wire/agents";
 import { useMutation } from "@tanstack/react-query";
 import { useMemo, useRef, useState } from "react";
 import { useAgentDefault } from "../account-choices.js";

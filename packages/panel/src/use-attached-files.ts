@@ -18,11 +18,11 @@ import {
   writableName,
   writtenMarkers,
 } from "@repo/features/file-marker";
-import { isStillGif } from "@repo/features/gif-frames";
 import { pastedFile } from "@repo/features/long-paste";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { MAX_MEDIA_FILE_BYTES } from "@repo/features/video-signature";
 import { DROP_PAYLOAD, type DropTarget, useDropTarget } from "@repo/ui";
+import { isStillGif } from "@repo/wire/media";
 import { useEffect, useRef, useState } from "react";
 import { droppedFileReader } from "./app-platform.js";
 import { attachmentKindOf, countAttachmentTooLarge } from "./attachment-too-large.js";

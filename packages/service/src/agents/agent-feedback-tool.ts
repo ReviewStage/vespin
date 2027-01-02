@@ -1,9 +1,9 @@
 import type { DatabaseServices } from "@repo/database/core/query";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
 import { FEEDBACK_LIMITS } from "@repo/features/feedback";
-import { agentFeedbackRequestSchema } from "@repo/features/feedback-wire";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import type { WireRecord } from "@repo/wire";
+import { agentFeedbackRequestSchema } from "@repo/wire/account";
 import { describeWire } from "@repo/wire/effect";
 import { Effect, Result, Schema } from "effect";
 import type * as HttpClient from "effect/http/HttpClient";

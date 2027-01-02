@@ -15,9 +15,7 @@ import {
   type StoredUsagePreferences,
   USAGE_DISPLAY_MODE_LABEL,
   USAGE_DISPLAY_MODE_LIST,
-  USAGE_MOVE,
   type UsageDisplay,
-  type UsageMove,
   usageDisplay,
   usagePinToggled,
   usageProviderMoved,
@@ -195,7 +193,9 @@ function PlanLimitsSections({
     return plan === undefined ? [] : [{ provider, plan }];
   });
 
-  const store = (field: typeof FIELD.PINS | typeof FIELD.ORDER, value: string) =>
+  const store = (field: typeof FIELD.PINS | typeof FIELD.ORDER, value: string | undefined) => {
+    if (value === undefined) return;
+
     void writes.run(field, value, () =>
       write(() => acts[ACT_KIND.SETTING_UPDATE]({ field, value }), {
         refused: actionRefused,
@@ -203,6 +203,7 @@ function PlanLimitsSections({
         subject: { kind: WRITE_SUBJECT.SETTING, id: field },
       }).then((landed) => (landed ? undefined : true)),
     );
+  };
 
   const newestPins = () => writes.newest(FIELD.PINS, stored.pinnedUsageWindows);
 
@@ -215,21 +216,18 @@ function PlanLimitsSections({
 
   const moveAct = (
     provider: CredentialProvider,
-    move: UsageMove,
+    by: number,
     label: string,
     symbol: Glyph,
   ): MenuRowAct => ({
     label,
     symbol,
     onPress: () => {
-      const order = usageProviderMoved(
-        newestDisplay(),
-        shown.map((one) => one.provider),
-        provider,
-        move,
-      );
+      const newest = newestDisplay();
+      const drawn = newest.providers.filter((each) => shown.some((one) => one.provider === each));
+      const from = drawn.indexOf(provider);
 
-      if (order !== undefined) store(FIELD.ORDER, order);
+      store(FIELD.ORDER, usageProviderMoved(newest, drawn, from, from + by));
     },
   });
 
@@ -255,12 +253,17 @@ function PlanLimitsSections({
       }
       windows={display.windows.filter(({ planId }) => planId === plan.id)}
       moves={[
-        ...(at === 0 ? [] : [moveAct(provider, USAGE_MOVE.UP, MOVE_WORDS.UP, GLYPH.MOVE_UP)]),
+        ...(at === 0 ? [] : [moveAct(provider, -1, MOVE_WORDS.UP, GLYPH.MOVE_UP)]),
         ...(at === shown.length - 1
           ? []
-          : [moveAct(provider, USAGE_MOVE.DOWN, MOVE_WORDS.DOWN, GLYPH.MOVE_DOWN)]),
+          : [moveAct(provider, 1, MOVE_WORDS.DOWN, GLYPH.MOVE_DOWN)]),
       ]}
-      onPin={(id) => store(FIELD.PINS, usagePinToggled(display, newestPins(), id))}
+      onPin={(id) =>
+        store(
+          FIELD.PINS,
+          usagePinToggled(display, { ...stored, pinnedUsageWindows: newestPins() }, id),
+        )
+      }
     />
   ));
 }

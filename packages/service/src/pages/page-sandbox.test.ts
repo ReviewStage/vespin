@@ -17,8 +17,8 @@ import {
 import { hostedPageFramePath } from "@repo/features/hosted-page-frame";
 import { linkOf as appLinkOf, LINK_DESTINATION } from "@repo/features/link-grammar";
 import { PAGE_SANDBOX_ORIGIN } from "@repo/features/page-frame";
-import { PAGE_FRAME_STATUS } from "@repo/features/page-frame-answer";
 import { agentPageOwner, PAGE_SHOWER, taskPageOwner } from "@repo/features/page-wire";
+import { PAGE_FRAME_STATUS } from "@repo/wire/task-files";
 import { Clock, type Context, Duration, Effect, Layer, Option, Redacted } from "effect";
 import { HttpRouter } from "effect/http";
 import { SqlClient } from "effect/sql";

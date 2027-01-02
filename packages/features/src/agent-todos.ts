@@ -1,3 +1,4 @@
+import type { DrawnCall } from "@repo/agent-runner/native-tool-calls";
 import { isMiddleCut, isRecord, isWireString, type WireValue } from "@repo/wire";
 import { TOOL_PART_STATE } from "@repo/wire/ui-messages";
 import { AGENT_PART, type AgentPart, agentParts, isTaskCall, isTodos } from "./agent-parts.js";
@@ -8,7 +9,6 @@ import {
   type AgentTodos,
   type AgentTranscriptMessage,
 } from "./agent-wire.js";
-import type { DrawnCall } from "./native-tool-calls.js";
 import { todosView } from "./tool-call-model.js";
 
 type Todos = AgentTodos["todos"];

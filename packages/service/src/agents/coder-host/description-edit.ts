@@ -29,12 +29,11 @@ import {
   readNotes,
 } from "@repo/features/description-notes";
 import { placeholderLinksIn } from "@repo/features/mention-link";
-import { PICTURE_BOUNDS } from "@repo/features/picture-wire";
 import { DESCRIPTION_ACTOR } from "@repo/features/task-wire";
-import { trimmedText } from "@repo/features/text-schema";
 import { MAX_MEDIA_FILE_BYTES } from "@repo/features/video-signature";
-import { isWireArray } from "@repo/wire";
+import { isWireArray, trimmedText } from "@repo/wire";
 import { describeWire, readEither } from "@repo/wire/effect";
+import { PICTURE_BOUNDS } from "@repo/wire/task-files";
 import { Data, Effect, Option, Result, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import { ACTION_RESULT_STATUS, EXCESS_KEYS, isRecord, type UnparsedWireValue } from "../../core.js";

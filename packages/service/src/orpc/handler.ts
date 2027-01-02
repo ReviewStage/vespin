@@ -12,8 +12,8 @@ import {
 } from "@repo/features/client-identity";
 import { getBodyCap, type HostedContract, isNavigable } from "@repo/features/contract";
 import { HOST_WIRE } from "@repo/features/host-wire";
-import { FUNCTION_BODY_LIMIT_BYTES } from "@repo/features/request-body-limit";
 import { HTTP_METHOD } from "@repo/wire";
+import { FUNCTION_BODY_LIMIT_BYTES } from "@repo/wire/media";
 import { isMutation } from "@repo/wire/operation";
 import { Clock, Context, Effect, Metric, Option } from "effect";
 import { answeredWithSessionCookies, SessionCookies } from "../auth/session-cookies.js";

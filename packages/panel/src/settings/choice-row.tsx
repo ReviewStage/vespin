@@ -6,6 +6,7 @@ import {
   SETTINGS_ROW_REACH,
   Select,
   SettingsRow,
+  type SettingsRowControls,
   usePhoneSettingsRows,
 } from "@repo/ui";
 import type { ShownError } from "@repo/ui/reported-failure";
@@ -18,6 +19,7 @@ export function ChoiceRow<Value extends string>({
   items,
   value,
   anchor,
+  controls,
   onChange,
 }: {
   label: string;
@@ -27,6 +29,7 @@ export function ChoiceRow<Value extends string>({
   items: readonly { readonly value: Value; readonly label: string }[];
   value: Value;
   anchor?: string | undefined;
+  controls?: SettingsRowControls | undefined;
   onChange: (value: Value) => void;
 }): React.JSX.Element {
   const phone = usePhoneSettingsRows();
@@ -38,6 +41,7 @@ export function ChoiceRow<Value extends string>({
       adornment={<SavedTick saves={saves} />}
       description={detail}
       error={error}
+      controls={controls}
       reach={SETTINGS_ROW_REACH.VALUE}
     >
       {(control) =>

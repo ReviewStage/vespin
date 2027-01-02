@@ -1,7 +1,7 @@
 import { isRecord, isWireString, type UnparsedWireValue } from "@repo/wire";
 import { FEEDBACK_MESSAGE_MAX_CHARS, feedbackReplyToSchema } from "@repo/wire/account";
+import { PICTURE_TYPE, type PictureType } from "@repo/wire/task-files";
 import { Option, Schema } from "effect";
-import { PICTURE_TYPE, type PictureType } from "../picture-wire.js";
 
 export const FEEDBACK_KIND = {
   FEEDBACK: "feedback",

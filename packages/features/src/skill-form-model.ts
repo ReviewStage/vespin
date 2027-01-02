@@ -4,7 +4,7 @@ import {
   type InstalledSkillSummary,
   SKILL_DRAFT_KIND,
   SKILL_PASTE_KIND,
-} from "./installed-skill-route-wire.js";
+} from "@repo/wire/installed-skills";
 import {
   INSTALLED_SKILL_CALL_FAILURE,
   type InstalledSkillDraftView,

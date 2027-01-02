@@ -40,10 +40,6 @@ import {
   type TasksWorkspaceTokenRepositoriesSetParams,
 } from "@repo/features/tasks-view";
 import { WORKSPACE_ENVIRONMENT_READ } from "@repo/features/workspace-environment-live";
-import type {
-  WorkspaceEnvironmentAnswer,
-  WorkspaceVariablesSaveRequest,
-} from "@repo/features/workspace-environment-wire";
 import { WORKSPACE_INTEGRATIONS_READ } from "@repo/features/workspace-integrations-live";
 import type { WorkspaceInvitation } from "@repo/features/workspace-invitation-wire";
 import {
@@ -68,6 +64,10 @@ import {
 } from "@repo/features/workspace-wire";
 import { GATEWAY_EVENT, GATEWAY_METHOD } from "@repo/gateway";
 import { declaredWrite, type EntityPool, keptOf } from "@repo/sync";
+import type {
+  WorkspaceEnvironmentAnswer,
+  WorkspaceVariablesSaveRequest,
+} from "@repo/wire/workspace-environment";
 import {
   Clock,
   Duration,

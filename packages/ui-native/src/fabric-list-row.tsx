@@ -1,3 +1,4 @@
+import { STATUS_TONE } from "@repo/brand/status-tone";
 import type { InboxLineKind } from "@repo/features/inbox-list-model";
 import type { MatchRange } from "@repo/features/search-tokens";
 import { type ReactNode, useContext } from "react";
@@ -25,7 +26,6 @@ import {
 } from "./thread-row-look.js";
 import { toneWash, useColors } from "./tokens/colors.js";
 import { GLYPH_GAP, MARK_SIZE, ROW_INSET, SPACE_OFF_GRID } from "./tokens/space.js";
-import { STATUS_TONE } from "./tokens/status-tone.js";
 import { ROLE_SIZE } from "./tokens/type.js";
 
 const styles = StyleSheet.create({

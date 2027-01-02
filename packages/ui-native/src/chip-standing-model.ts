@@ -1,3 +1,4 @@
+import type { StatusTone } from "@repo/brand/status-tone";
 import { entityWordHeard } from "@repo/features/entity-kind";
 import type { LinkStanding } from "@repo/features/link-standing-model";
 import { githubCommentLabel } from "@repo/features/mention-link";
@@ -5,7 +6,6 @@ import { pullRequestMarkState } from "@repo/features/pull-request-model";
 import type { Glyph, MarkLook } from "./glyph.js";
 import { ISSUE_LOOK, PULL_REQUEST_LOOK } from "./inbox-line-model.js";
 import type { MarkdownChip } from "./markdown-model.js";
-import type { StatusTone } from "./tokens/status-tone.js";
 
 export interface StandingLook {
   readonly glyph: Glyph;

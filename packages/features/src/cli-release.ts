@@ -23,7 +23,7 @@ export interface CliRelease {
   readonly SHA256: { readonly [target in HostTarget]: string };
 }
 
-export const CLI_RELEASE: CliRelease | undefined = {
+export const CLI_RELEASE: CliRelease = {
   VERSION: "0.21.0",
   SHA256: {
     [HOST_TARGET.LINUX_X64]: "68f64094d1cfccb0ea35428c0a2042135990cab0407c0f3a43951e2e2916f6a7",

@@ -1,4 +1,4 @@
-import { SENT_BLOCK } from "@repo/features/sent-turn-wire";
+import { SENT_BLOCK } from "@repo/wire/messages";
 import { describe, expect, it } from "vitest";
 import { sentBlocksOf } from "./sent-turn.js";
 

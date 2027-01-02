@@ -13,9 +13,7 @@ import {
   githubRepositoriesAnswerSchema,
   workspaceTokenRepositorySchema,
 } from "@repo/features/github-repositories-wire";
-import { workspaceLinearAnswerSchema } from "@repo/features/linear-install-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
-import { workspaceSentryAnswerSchema } from "@repo/features/sentry-install-wire";
 import {
   workspaceSlackBotAnswerSchema,
   workspaceSlackBotChannelsAnswerSchema,
@@ -43,12 +41,6 @@ import {
   workspacePeopleFollowSchema,
 } from "@repo/features/tasks-view";
 import {
-  workspaceEnvironmentAnswerSchema,
-  workspaceVariableDeleteRequestSchema,
-  workspaceVariablePutRequestSchema,
-  workspaceVariablesSaveRequestSchema,
-} from "@repo/features/workspace-environment-wire";
-import {
   workspaceInvitationSchema,
   workspaceInviteBatchAnswerSchema,
 } from "@repo/features/workspace-invitation-wire";
@@ -70,6 +62,14 @@ import {
   workspaceSchema,
 } from "@repo/features/workspace-wire";
 import { ACT } from "@repo/sync";
+import {
+  workspaceEnvironmentAnswerSchema,
+  workspaceVariableDeleteRequestSchema,
+  workspaceVariablePutRequestSchema,
+  workspaceVariablesSaveRequestSchema,
+} from "@repo/wire/workspace-environment";
+import { workspaceLinearAnswerSchema } from "@repo/wire/workspace-linear";
+import { workspaceSentryAnswerSchema } from "@repo/wire/workspace-sentry";
 import { Schema as EffectSchema } from "effect";
 import { contractOf, declaredActs, hostAct } from "./declared-act.js";
 import { followsContractOf, HOLD, liveFollow, liveFollows } from "./live-follow.js";

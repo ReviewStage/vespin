@@ -1,4 +1,4 @@
-import { DICTATION_AUDIO, type DictationAudio } from "@repo/features/dictation-wire";
+import { DICTATION_AUDIO, type DictationAudio } from "@repo/wire/dictation";
 import { readEither } from "@repo/wire/effect";
 import { Data, Duration, Effect, Option, Redacted, Result, Schema } from "effect";
 import * as HttpClient from "effect/http/HttpClient";

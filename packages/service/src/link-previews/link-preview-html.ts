@@ -1,4 +1,4 @@
-import { LINK_PREVIEW_BOUNDS } from "@repo/features/link-preview-wire";
+import { LINK_PREVIEW_BOUNDS } from "@repo/wire/link-previews";
 import { decodeHTMLStrict } from "entities";
 import { type DefaultTreeAdapterTypes, defaultTreeAdapter, html as htmlNames, parse } from "parse5";
 import { webPageAddressOf } from "./link-address.js";

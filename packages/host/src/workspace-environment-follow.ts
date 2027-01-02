@@ -6,11 +6,6 @@ import {
   type WorkspaceEnvironmentLiveAnswer,
   workspaceVariablesOf,
 } from "@repo/features/workspace-environment-live";
-import type {
-  WorkspaceEnvironmentAnswer,
-  WorkspaceVariable,
-  WorkspaceVariablesSaveRequest,
-} from "@repo/features/workspace-environment-wire";
 import {
   type EntityPool,
   ephemeral,
@@ -22,6 +17,11 @@ import {
   type WriteDeclaration,
   type Written,
 } from "@repo/sync";
+import type {
+  WorkspaceEnvironmentAnswer,
+  WorkspaceVariable,
+  WorkspaceVariablesSaveRequest,
+} from "@repo/wire/workspace-environment";
 import { Effect, Schema, type Scope, type Types } from "effect";
 import {
   type AppWorkspaceEnvironment,

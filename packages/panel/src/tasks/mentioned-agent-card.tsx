@@ -23,22 +23,6 @@ const TASK_WORDS = {
 
 const NO_PULL_REQUESTS: AgentsControl["pullRequests"] = new Map();
 
-function useListedModel(agentId: string): string | undefined {
-  return useTaskListRow(useTaskListCollections().agents, agentId)?.model;
-}
-
-type ModelDrawer = (model: string | undefined) => ReactNode;
-
-export function ReadAgentModel({
-  agentId,
-  children,
-}: {
-  agentId: string;
-  children: ModelDrawer;
-}): ReactNode {
-  return children(useListedModel(agentId));
-}
-
 const TASK_LEAD = "On";
 
 function TaskChipLine({ taskId, name }: { taskId: string; name: string }): React.JSX.Element {

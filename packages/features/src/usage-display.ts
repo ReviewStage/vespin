@@ -49,6 +49,8 @@ export const usageListJson = Schema.fromJsonString(
 
 const decodeUsageList = Schema.decodeUnknownOption(usageListJson);
 
+const encodeUsageList = Schema.encodeUnknownOption(usageListJson);
+
 function usageListFrom(stored: UnparsedWireValue): readonly string[] | undefined {
   return Option.getOrUndefined(decodeUsageList(stored));
 }
@@ -134,33 +136,39 @@ export function usageDisplay(
 }
 
 export function usagePinToggled(
-  { windows }: Pick<UsageDisplay, "windows">,
-  stored: string | undefined,
+  display: Pick<UsageDisplay, "windows">,
+  stored: StoredUsagePreferences,
   id: string,
-): string {
+): string | undefined {
   const pins =
-    usageListFrom(stored) ?? windows.flatMap((window) => (window.pinned ? [window.id] : []));
+    usageListFrom(stored.pinnedUsageWindows) ??
+    display.windows.flatMap((window) => (window.pinned ? [window.id] : []));
 
-  return JSON.stringify(pins.includes(id) ? pins.filter((pin) => pin !== id) : [...pins, id]);
+  return Option.getOrUndefined(
+    encodeUsageList(pins.includes(id) ? pins.filter((pin) => pin !== id) : [...pins, id]),
+  );
 }
 
-export const USAGE_MOVE = { UP: -1, DOWN: 1 } as const;
-
-export type UsageMove = (typeof USAGE_MOVE)[keyof typeof USAGE_MOVE];
-
 export function usageProviderMoved(
-  { providers }: Pick<UsageDisplay, "providers">,
+  display: Pick<UsageDisplay, "providers">,
   shown: readonly CredentialProvider[],
-  provider: CredentialProvider,
-  move: UsageMove,
+  from: number,
+  to: number,
 ): string | undefined {
-  const order = providers.filter((one) => shown.includes(one));
-  const to = order[order.indexOf(provider) + move];
+  const moved = [...shown];
+  const [provider] = moved.splice(from, 1);
 
-  if (to === undefined) return undefined;
+  if (provider === undefined || to < 0 || to > moved.length) return undefined;
+  moved.splice(to, 0, provider);
 
-  return JSON.stringify(
-    providers.filter((one) => one !== provider).toSpliced(providers.indexOf(to), 0, provider),
+  const places = moved.values();
+
+  return Option.getOrUndefined(
+    encodeUsageList(
+      display.providers.map((each) =>
+        shown.includes(each) ? (places.next().value ?? each) : each,
+      ),
+    ),
   );
 }
 
@@ -171,7 +179,5 @@ export function meterPercent(usedPercent: number, mode: UsageDisplayMode): numbe
 }
 
 export function meterWords(usedPercent: number, mode: UsageDisplayMode): string {
-  const words = percentWords(meterPercent(usedPercent, mode));
-
-  return mode === USAGE_DISPLAY_MODE.REMAINING ? `${words} left` : words;
+  return percentWords(meterPercent(usedPercent, mode));
 }

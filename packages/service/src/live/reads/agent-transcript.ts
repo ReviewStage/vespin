@@ -57,6 +57,7 @@ import {
   workerTranscriptHead,
 } from "../../agents/transcript-head.js";
 import { unparsedWire } from "../../core.js";
+import { withReadsJoined } from "../../db/joined-reads.js";
 import { HOSTED_REFUSAL } from "../../http/http-effect.js";
 import { answerMeasured, MEASURED_READ } from "../answer-span.js";
 import {
@@ -689,7 +690,7 @@ export const agentTranscriptRead = bindLiveRead(AGENT_TRANSCRIPT_READ, {
                   workerTranscriptHead(agent, target, callId),
                 );
 
-          return yield* head.pipe(
+          return yield* withReadsJoined(head).pipe(
             Effect.map((answered) => ({ head: answered })),
             Effect.catch((failure) =>
               Effect.as(

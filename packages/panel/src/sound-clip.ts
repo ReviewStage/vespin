@@ -1,5 +1,4 @@
 import type { AccountSounds } from "@repo/features/account-preferences-live";
-import { sniffAudioType } from "@repo/features/audio-signature";
 import {
   SOUND_CLIP_BOUNDS,
   SOUND_CLIP_SLOT,
@@ -9,6 +8,7 @@ import {
 import { ACT_KIND } from "@repo/host/acts";
 import type { AppStateSnapshot } from "@repo/host/app-state";
 import { COMPLETION_SOUND, type CustomCompletionSound } from "@repo/wire/app-settings";
+import { sniffAudioType } from "@repo/wire/media";
 import { Result } from "effect";
 import { Base64 } from "effect/encoding";
 import { useEffect } from "react";

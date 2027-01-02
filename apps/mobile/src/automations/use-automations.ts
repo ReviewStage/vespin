@@ -13,7 +13,6 @@ import {
 } from "@repo/features/automation-words";
 import { LINK_DESTINATION, linkOf } from "@repo/features/link-grammar";
 import { LIVE_READ } from "@repo/features/live-wire";
-import type { WorkspaceSentry } from "@repo/features/sentry-install-wire";
 import { takesOverAutomation } from "@repo/features/workspace-role";
 import type { Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
@@ -31,6 +30,7 @@ import {
   workspaceIntegrationsQuery,
 } from "@repo/host/react";
 import { BUZZ, GLYPH, ROW_ACTION_TONE, type RowAction } from "@repo/ui-native";
+import type { WorkspaceSentry } from "@repo/wire/workspace-sentry";
 
 import { randomUUID } from "expo-crypto";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";

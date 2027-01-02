@@ -5,7 +5,6 @@ import {
   settleTurnDescriptionNotes,
 } from "@repo/database/models/agent-store";
 import { INBOX_TOOL } from "@repo/features/inbox-wire";
-import { pictureTypeSchema } from "@repo/features/picture-wire";
 import type { SandboxRegistry } from "@repo/sandbox";
 import {
   ACTION_RESULT_STATUS,
@@ -14,6 +13,7 @@ import {
   unparsedWire,
   type WireRecord,
 } from "@repo/wire";
+import { pictureTypeSchema } from "@repo/wire/task-files";
 import { Effect, Exit, Option, Result, Schema } from "effect";
 import type { HttpClient } from "effect/http";
 import { DRAFT_MCP_SERVER_TOOL, runDraftMcpServer } from "../../custom-mcp/draft-tool.js";

@@ -1,7 +1,3 @@
-import { Schema as EffectSchema } from "effect";
-import { operationsContract } from "./contract/operations.js";
-import { failureFactsSchema } from "./failure-facts.js";
-import { answerView, failureSetOf } from "./hosted-failure.js";
 import {
   installedSkillCreateRequestSchema,
   installedSkillDraftRequestSchema,
@@ -11,7 +7,11 @@ import {
   installedSkillPreviewRequestSchema,
   installedSkillPreviewSchema,
   installedSkillWrittenAnswerSchema,
-} from "./installed-skill-route-wire.js";
+} from "@repo/wire/installed-skills";
+import { Schema as EffectSchema } from "effect";
+import { operationsContract } from "./contract/operations.js";
+import { failureFactsSchema } from "./failure-facts.js";
+import { answerView, failureSetOf } from "./hosted-failure.js";
 import { INSTALLED_SKILL_REFUSAL } from "./installed-skill-wire.js";
 import { HOSTED_API_ERROR, wireUuidSchema } from "./service-wire.js";
 import { skillFormSchema } from "./skill-form.js";
