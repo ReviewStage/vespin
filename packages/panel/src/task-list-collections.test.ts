@@ -2,7 +2,7 @@
 
 import assert from "node:assert/strict";
 import { AGENT_KIND, AGENT_STATUS, type ListedAgent } from "@repo/features/agent-wire";
-import type { TaskSummary } from "@repo/features/task-wire";
+import { TASK_STATUS, type TaskSummary } from "@repo/features/task-wire";
 import { CODE_UNIT_INDEX, taskListFollowing } from "@repo/host/task-list-following";
 import { QueryClient } from "@tanstack/react-query";
 import { Activity, act, createElement } from "react";
@@ -19,6 +19,7 @@ import {
   useNamedTasks,
   useNamedTasksAtRest,
   useSidebarAgentsOf,
+  useTaskAgentsPending,
   useTaskListRows,
   useTasksAbout,
   useTasksBelow,
@@ -185,17 +186,26 @@ test("a Manager that moved workspace while its reader was hidden reads in its ne
   assert.equal(drawn.get("chief"), "second");
 });
 
-test("an agent not listed yet stays pending until the list has loaded, whether or not it is in it", () => {
+test("an agent not listed yet and a settled task's agents stay pending until the list has loaded", () => {
   const following = taskListFollowing();
   const archived: ListedAgent = { ...agent("archived", "archived"), archivedAt: 2 };
-  following.write(1, { tasks: [], taskAgents: [] }, false);
+  const done: TaskSummary = { ...task("done"), status: TASK_STATUS.DONE };
+  following.write(1, { tasks: [done], taskAgents: [] }, false);
 
-  let drawn: { readonly agent: boolean; readonly gone: boolean; readonly row: boolean } | undefined;
+  let drawn:
+    | {
+        readonly agent: boolean;
+        readonly gone: boolean;
+        readonly agents: boolean;
+        readonly row: boolean;
+      }
+    | undefined;
 
   function Probe() {
     drawn = {
       agent: useAgentPending(archived.id),
       gone: useAgentPending("gone"),
+      agents: useTaskAgentsPending(done.id),
       row: useTaskListRows().agent(archived.id) !== undefined,
     };
 
@@ -214,16 +224,16 @@ test("an agent not listed yet stays pending until the list has loaded, whether o
     ),
   );
 
-  assert.deepEqual(drawn, { agent: true, gone: true, row: false });
+  assert.deepEqual(drawn, { agent: true, gone: true, agents: true, row: false });
   act(() =>
     following.deliver({ version: 2, moved: [{ key: ["taskAgents"], rows: [{ ...archived }] }] }),
   );
 
-  assert.deepEqual(drawn, { agent: false, gone: true, row: true });
+  assert.deepEqual(drawn, { agent: false, gone: true, agents: true, row: true });
 
   act(() => following.loaded(true));
 
-  assert.deepEqual(drawn, { agent: false, gone: false, row: true });
+  assert.deepEqual(drawn, { agent: false, gone: false, agents: false, row: true });
 });
 
 test("the tasks page, the palette, a person's page and the open menu list a workspace's tasks in one order", () => {

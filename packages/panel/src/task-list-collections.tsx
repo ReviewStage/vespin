@@ -1,6 +1,6 @@
 import { AGENT_KIND, AGENT_STATUS, type ListedAgent } from "@repo/features/agent-wire";
 import { sidebarAgentPlace } from "@repo/features/sidebar-agents-model";
-import type { TaskSummary } from "@repo/features/task-wire";
+import { TASK_SETTLED, type TaskSummary } from "@repo/features/task-wire";
 import {
   renamedTask,
   renamedTasks,
@@ -58,6 +58,8 @@ const NOTHING_HEARD = (): void => {};
 
 const RELEASED_QUERY_GC_MS = 1;
 
+const SETTLED_STATUSES: ReadonlySet<string | undefined> = new Set(TASK_SETTLED);
+
 export function useTaskListLoaded(): boolean {
   const { standing } = useTaskListCollections();
 
@@ -69,6 +71,16 @@ export function useAgentPending(agentId: string | undefined): boolean {
   const loaded = useTaskListLoaded();
 
   return agentId !== undefined && listed === undefined && !loaded;
+}
+
+export function useTaskAgentsPending(taskId: string | undefined): boolean {
+  const settled = useTaskListRowAs(useTaskListCollections().tasks, taskId, (task) =>
+    SETTLED_STATUSES.has(task?.status),
+  );
+
+  const loaded = useTaskListLoaded();
+
+  return settled && !loaded;
 }
 
 export function useTaskListRowAs<Row extends object, Picked>(
