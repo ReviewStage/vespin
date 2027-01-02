@@ -454,7 +454,7 @@ const prepareAgy = Effect.fn("agent-runner/gemini/prepareAgy")(function* (
     catch: (cause) =>
       new AcpFailed({
         failure: RUNNER_FAILURE.CRASHED,
-        detail: `agy's AGENTS.md rules could not be written: ${detailOf(cause)}`,
+        detail: `agy's rules and hooks could not be written: ${detailOf(cause)}`,
       }),
   });
 

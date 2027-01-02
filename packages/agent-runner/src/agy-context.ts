@@ -31,7 +31,9 @@ const RULE_PREFIX = "vespin-";
 
 const OVERFLOW_RULE = /^vespin-(?:AGENTS|GEMINI)\.md-\d+\.md$/u;
 
-const HOOK_NAME = "vespin-agents-md";
+const HOOK_NAME = { CONTEXT: "vespin-agents-md", SCHEDULE: "vespin-schedule" } as const;
+
+const OUR_HOOKS: ReadonlySet<string> = new Set(Object.values(HOOK_NAME));
 
 const STATE_FOLDER = join(AGY_FOLDER.IN_HOME, "vespin-agents-md");
 
@@ -40,6 +42,14 @@ const FOLDERS_FILE = "folders";
 const CLAIM = { LOADED: "loaded", PENDING: "pending" } as const;
 
 const TOUCHING_TOOLS = "^(read_file|edit_file|write_file)$";
+
+const SCHEDULE_TOOL = "^schedule$";
+
+const SCHEDULE_DENIED = {
+  decision: "deny",
+  reason:
+    "The schedule tool is off here: its timers hold the turn open and end with it. Use the save_automation MCP tool for recurring work, or the schedule_wakeup MCP tool to wake once later, then end your turn.",
+} as const;
 
 const HOOK_EVENT = { AFTER_TOOL: "PostToolUse", BEFORE_MODEL: "PreInvocation" } as const;
 
@@ -193,6 +203,17 @@ function hooksOf(home: string, cwd: string, relay: RelayCommand) {
   };
 }
 
+const SCHEDULE_HOOKS = {
+  PreToolUse: [
+    {
+      matcher: SCHEDULE_TOOL,
+      hooks: [
+        { type: "command", command: `printf '%s' ${quoted(JSON.stringify(SCHEDULE_DENIED))}` },
+      ],
+    },
+  ],
+} as const;
+
 function writeHooks(home: string, cwd: string, relay: RelayCommand): void {
   const path = join(home, HOOKS_FILE);
   const nested = nestedFoldersOf(cwd);
@@ -202,8 +223,15 @@ function writeHooks(home: string, cwd: string, relay: RelayCommand): void {
     ? (Option.getOrUndefined(decodeHooks(readFileSync(path, "utf8"))) ?? {})
     : {};
 
-  const kept = Object.fromEntries(Object.entries(standing).filter(([name]) => name !== HOOK_NAME));
-  const ours = nested.length === 0 ? {} : { [HOOK_NAME]: hooksOf(home, cwd, relay) };
+  const kept = Object.fromEntries(
+    Object.entries(standing).filter(([name]) => !OUR_HOOKS.has(name)),
+  );
+
+  const ours = {
+    [HOOK_NAME.SCHEDULE]: SCHEDULE_HOOKS,
+    ...(nested.length === 0 ? undefined : { [HOOK_NAME.CONTEXT]: hooksOf(home, cwd, relay) }),
+  };
+
   const state = join(home, STATE_FOLDER);
   mkdirSync(state, { recursive: true, mode: 0o700 });
   writeFileSync(join(state, FOLDERS_FILE), nested.map((folder) => `${folder}/\n`).join(""), {
