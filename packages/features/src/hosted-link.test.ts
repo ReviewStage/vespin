@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { it } from "@effect/vitest";
+import { SentSendTrace } from "@repo/sync/send-trace";
 import {
   fakeCloudApi,
   HTTP_STATUS,
@@ -23,7 +24,6 @@ import {
 import { WRITE_UNTAKEN, writeUntakenOf } from "./keyed-write.js";
 import { MODEL_PROVIDER } from "./models-wire.js";
 import { REPOSITORY_UNREACHED } from "./repository-reach-wire.js";
-import { SentSendTrace } from "./sentry-tracing.js";
 import { HOSTED_API_ERROR } from "./service-wire.js";
 
 const BASE_URL = "https://app.test";

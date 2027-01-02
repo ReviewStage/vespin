@@ -2,7 +2,7 @@ import { ACT_UNREACHED_WORDS, loadingWords } from "@repo/features/words";
 import { ACT_KIND } from "@repo/host/acts";
 import { selectAppSettingsView } from "@repo/host/app-state-reads";
 import { APP_SETTING_SCHEMA } from "@repo/settings";
-import { LoadingRow, type RowGround, ToggleRow, useAsyncAction } from "@repo/ui-native";
+import { LoadingRow, ToggleRow, useAsyncAction } from "@repo/ui-native";
 import { actionRefused } from "@repo/wire";
 
 import { type ReactNode, useState } from "react";
@@ -19,7 +19,7 @@ export interface UsageDataSwitch {
   readonly refusal: string | undefined;
 }
 
-export function useUsageDataSwitch(loadingGround: RowGround | undefined): UsageDataSwitch {
+export function useUsageDataSwitch(carded: boolean): UsageDataSwitch {
   const acts = useHostActs();
   const write = useWrite();
   const settings = useAppState(selectAppSettingsView);
@@ -48,7 +48,7 @@ export function useUsageDataSwitch(loadingGround: RowGround | undefined): UsageD
 
   const row =
     settings === undefined ? (
-      <LoadingRow words={loadingWords("your settings")} ground={loadingGround} />
+      <LoadingRow words={loadingWords("your settings")} carded={carded} />
     ) : (
       <ToggleRow
         key={round}

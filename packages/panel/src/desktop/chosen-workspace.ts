@@ -1,6 +1,7 @@
 import type { Workspace } from "@repo/features/workspace-wire";
 import { Schema } from "effect";
 import { useState } from "react";
+import { switches } from "../switch-watch.js";
 import { keptKey, keptNow, useKept } from "../use-kept.js";
 
 const storedChoice = Schema.fromJsonString(Schema.String);
@@ -33,6 +34,7 @@ export function useChosenWorkspace(
       return;
     }
 
+    switches.workspacePressed(workspaceId);
     keep(workspaceId);
   };
 

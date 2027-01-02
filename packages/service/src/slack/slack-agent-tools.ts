@@ -23,6 +23,7 @@ import {
   type SlackReach,
   slackMessageAuthor,
 } from "./slack-reach.js";
+import { SLACK_RATE_LIMITED } from "./slack-web-api.js";
 
 const READ_LIMIT = { DEFAULT: 15, MAX: 50 } as const;
 
@@ -33,8 +34,6 @@ const NAMES_AT_ONCE = 4;
 const REACTORS_NAMED = 20;
 
 const CUT_MARK = "…";
-
-const SLACK_RATE_LIMITED = "ratelimited";
 
 const SLACK_TOOL_REFUSAL = {
   NOT_AGENT: "Refused: only a coding agent acts in Slack as the bot.",

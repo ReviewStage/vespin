@@ -23,7 +23,6 @@ import {
   type PickOption,
   PUSH_ROW_GOES,
   PushRow,
-  type RowGround,
   STANDING_TONE,
   useMinute,
 } from "@repo/ui-native";
@@ -73,37 +72,23 @@ export function useFreshKeys(shown: boolean, workspaceId?: string | undefined): 
 interface ModelPlanProps {
   readonly paying: ModelPaying;
   readonly models: readonly ModelOption[];
-  readonly ground?: RowGround | undefined;
   readonly onConnect: () => void;
 }
 
-export function ModelPlanSection({ paying, models, ground, onConnect }: ModelPlanProps) {
+export function ModelPlanSection({ paying, models, onConnect }: ModelPlanProps) {
   const { own, payer, provider, plan, managesUsage } = paying;
 
   if (own && provider !== undefined && unconnected(models, provider)) {
     return (
       <ListSection>
-        <PushRow
-          ground={ground}
-          label={connectWords(provider)}
-          goes={PUSH_ROW_GOES.PAGE}
-          onPress={onConnect}
-        />
+        <PushRow label={connectWords(provider)} goes={PUSH_ROW_GOES.PAGE} onPress={onConnect} />
       </ListSection>
     );
   }
 
   if (payer === undefined) return null;
 
-  return (
-    <PayerSection
-      payer={payer}
-      provider={provider}
-      plan={plan}
-      managesUsage={managesUsage}
-      ground={ground}
-    />
-  );
+  return <PayerSection payer={payer} provider={provider} plan={plan} managesUsage={managesUsage} />;
 }
 
 export function AllPlanSections({
@@ -136,7 +121,6 @@ export function AllPlanSections({
           provider={plan.provider}
           plan={plan}
           managesUsage={plan.kind === PROVIDER_KEY_KIND.CHATGPT_OAUTH}
-          ground={section.ground}
         />
       ))}
     </>
@@ -148,13 +132,11 @@ function PayerSection({
   provider,
   plan,
   managesUsage,
-  ground,
 }: {
   readonly payer: { readonly mark: PayerMark; readonly whose: string };
   readonly provider: ModelProvider | undefined;
   readonly plan: SubscriptionKeySummary | undefined;
   readonly managesUsage: boolean;
-  readonly ground: RowGround | undefined;
 }) {
   const now = useMinute();
   const manageUsage = useManageChatGptUsage();
@@ -167,15 +149,13 @@ function PayerSection({
   return (
     <ListSection footer={footer === "" ? undefined : footer} footerComesAndGoes>
       <NoteRow
-        ground={ground}
         harness={payer.mark === PAYER_MARK.PLAN ? provider : undefined}
         symbol={payer.mark === PAYER_MARK.MAC ? GLYPH.MAC : GLYPH.KEY}
         words={payer.whose}
       />
-      {meters === undefined ? null : <PlanMeterRows rows={meters.rows} now={now} ground={ground} />}
+      {meters === undefined ? null : <PlanMeterRows rows={meters.rows} now={now} />}
       {managesUsage ? (
         <PushRow
-          ground={ground}
           label={CREDENTIAL_WORDS.MANAGE_USAGE}
           goes={PUSH_ROW_GOES.OUT}
           onPress={manageUsage}

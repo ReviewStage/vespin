@@ -16,6 +16,7 @@ import {
 } from "./account-queues.js";
 import type { AccountSql, SqlStatement } from "./account-sql.js";
 import { accountHeldKept, type HeldKeptStore } from "./held-kept.js";
+import { keptResetCounted } from "./kept-openings.js";
 import type { Parking } from "./kept-parking.js";
 import type { SqlitePrimitives, SqliteValue } from "./kept-sqlite.js";
 import { type KeptWords, keptWordsIn, keptWordsOnceOpen } from "./kept-words.js";
@@ -49,7 +50,13 @@ import {
   USER_VERSION,
 } from "./local-tables.js";
 import { OTHER_DATABASE } from "./other-database.js";
-import { SQLITE_STORE, storageTelemetry, timed, timedEffect } from "./storage-telemetry.js";
+import {
+  SQLITE_MIGRATION_NAME,
+  SQLITE_STORE,
+  storageTelemetry,
+  timed,
+  timedEffect,
+} from "./storage-telemetry.js";
 
 const ACCOUNT_DATABASE_REPORT = {
   DAMAGED: "host.accountDatabase.damaged",
@@ -379,7 +386,7 @@ export const openAccountDatabase = Effect.fn("host/openAccountDatabase")(functio
     Effect.acquireRelease(
       Effect.flatMap(opening, (database) =>
         timedEffect(tablesReady(database.sql, hashes, earlier, salvaged), (timing) =>
-          telemetry.migrated(SQLITE_STORE.ACCOUNT, timing),
+          telemetry.migrated(SQLITE_STORE.ACCOUNT, SQLITE_MIGRATION_NAME.TABLES, timing),
         ).pipe(
           Effect.onError(() => closed(database)),
           Effect.as(database),
@@ -399,6 +406,7 @@ export const openAccountDatabase = Effect.fn("host/openAccountDatabase")(functio
       ).pipe(Effect.orElseSucceed(() => NOTHING_LEFT));
 
       yield* Effect.tryPromise(setAside);
+      yield* keptResetCounted;
 
       return yield* ready(salvaged);
     });
@@ -420,7 +428,7 @@ export const openAccountDatabase = Effect.fn("host/openAccountDatabase")(functio
   return {
     rows: accountRows(sql),
     queues: accountQueues(sql),
-    held: accountHeldKept(sql),
+    held: accountHeldKept(sql, telemetry),
     words: async () => {
       try {
         await earlier.words(sql);

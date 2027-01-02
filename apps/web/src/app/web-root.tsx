@@ -84,7 +84,11 @@ export async function mountWebApp(
       ? Layer.unwrap(
           Effect.tryPromise(() => import("./worker-host")).pipe(
             Effect.map(({ composeWebInWorker }) =>
-              composeWebInWorker({ ...host, captureException: sentry.captureException }),
+              composeWebInWorker({
+                ...host,
+                captureException: sentry.captureException,
+                metrics: sentry.metrics,
+              }),
             ),
             Effect.catch((unloaded) =>
               Effect.as(

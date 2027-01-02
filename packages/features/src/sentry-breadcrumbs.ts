@@ -12,6 +12,17 @@ interface BreadcrumbText {
   readonly data?: { readonly url?: unknown };
 }
 
+interface RequestBreadcrumb {
+  readonly type?: string;
+  readonly category?: string;
+  readonly message?: string;
+  readonly data?: {
+    readonly url?: unknown;
+    readonly method?: unknown;
+    readonly status_code?: unknown;
+  };
+}
+
 interface EventText {
   readonly message?: string;
   readonly request?: { readonly url?: string };
@@ -49,6 +60,12 @@ const BEARER_PARAMETERS = [
   "vercel-blob-delegation",
   "vercel-blob-signature",
 ] as const;
+
+const REQUEST_TYPE = "http";
+
+const REQUEST_CATEGORIES: ReadonlySet<string | undefined> = new Set(["http", "fetch", "xhr"]);
+
+const REQUEST_PROTOCOLS: ReadonlySet<string> = new Set(["http:", "https:"]);
 
 const MINIDUMP = {
   ATTACHMENT_TYPE: "event.minidump",
@@ -135,6 +152,43 @@ export function withoutAccessTokens<Crumb extends BreadcrumbText>(breadcrumb: Cr
   return breadcrumb.message === undefined
     ? breadcrumb
     : { ...breadcrumb, message: elementWithoutWords(breadcrumb.message) };
+}
+
+function requestAddress(address: string): string | null {
+  if (!URL.canParse(address)) return null;
+  const { protocol, origin, pathname } = new URL(address);
+
+  if (!REQUEST_PROTOCOLS.has(protocol)) return null;
+
+  const path = pathname
+    .split("/")
+    .map((segment) => (segment.includes("%") ? REDACTED : segment))
+    .join("/");
+
+  return scrubbedUrl(`${origin}${path}`);
+}
+
+export function requestWithoutSecrets<Crumb extends RequestBreadcrumb>(
+  breadcrumb: Crumb,
+): Crumb | null {
+  if (breadcrumb.type !== REQUEST_TYPE && !REQUEST_CATEGORIES.has(breadcrumb.category)) {
+    return breadcrumb;
+  }
+
+  const { url, method, status_code: status } = breadcrumb.data ?? {};
+  const address = Predicate.isString(url) ? requestAddress(url) : null;
+
+  if (address === null) return null;
+
+  return {
+    ...breadcrumb,
+    message: undefined,
+    data: {
+      url: address,
+      ...(Predicate.isString(method) && { method }),
+      ...(Predicate.isNumber(status) && { status_code: status }),
+    },
+  };
 }
 
 export function eventWithoutAccessTokens<Event extends EventText>(event: Event): Event | null {

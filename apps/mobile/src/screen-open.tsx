@@ -3,6 +3,7 @@ import { PlaceholderScope } from "@repo/ui-native";
 import { type NativeStackNavigationProp, useIsFocused, useNavigation } from "expo-router";
 import { type ReactNode, useCallback } from "react";
 import { recordSurfaceOpen } from "./crash-reports.js";
+import { usePushOpenReady } from "./push-open.js";
 import { markRigOpen } from "./rig-opens.js";
 import { type SurfaceOpenTiming, useSurfaceOpenSpan } from "./surface-open-span.js";
 
@@ -35,6 +36,10 @@ export function useScreenOpenSpan(
     record: recordSurfaceOpen,
     mark: markRigOpen,
   });
+}
+
+export function usePushTargetReady(route: string | undefined, ready: boolean): void {
+  usePushOpenReady(route, useIsFocused(), ready);
 }
 
 export function FocusedPlaceholderScope({

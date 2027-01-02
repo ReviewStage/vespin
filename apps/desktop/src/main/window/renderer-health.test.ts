@@ -1,6 +1,14 @@
+import { EventEmitter } from "node:events";
+import { PRODUCT_EVENT } from "@repo/features/analytics";
 import { Effect } from "effect";
 import { expect, test, vi } from "vitest";
-import { AppProcesses, reportMemoryReading, sampleProcessMemory } from "./renderer-health";
+import {
+  AppProcesses,
+  followResponsiveness,
+  reportMemoryReading,
+  sampleProcessMemory,
+  unresponsivePanelReporter,
+} from "./renderer-health";
 
 const KILOBYTES_PER_MEGABYTE = 1e6 / 1024;
 
@@ -68,4 +76,52 @@ test("every five minutes each kind of process reports its memory, and main its h
 
   await vi.advanceTimersByTimeAsync(5 * 60_000);
   expect(distribution).toHaveBeenCalledTimes(10);
+});
+
+test("a panel that stops responding is counted by how long it was stuck and whether it came back", async (t) => {
+  vi.useFakeTimers();
+  t.onTestFinished(() => void vi.useRealTimers());
+  const counted: unknown[] = [];
+
+  const window = Object.assign(new EventEmitter(), {
+    webContents: { getURL: () => "file:///Users/dana/index.html", getOSProcessId: () => 1 },
+  });
+
+  const following = Effect.runPromise(
+    followResponsiveness(
+      window,
+      unresponsivePanelReporter(
+        () => undefined,
+        (name, properties) => void counted.push({ name, properties }),
+      ),
+    ).pipe(
+      Effect.provideService(AppProcesses, {
+        metrics: () => [],
+        windows: () => [],
+        heapUsedBytes: () => 0,
+      }),
+    ),
+  );
+
+  await vi.advanceTimersByTimeAsync(0);
+  window.emit("unresponsive");
+  await vi.advanceTimersByTimeAsync(17_200);
+  window.emit("responsive");
+  await vi.advanceTimersByTimeAsync(0);
+  window.emit("unresponsive");
+  await vi.advanceTimersByTimeAsync(64_000);
+  window.emit("closed");
+  await vi.advanceTimersByTimeAsync(1);
+  await following;
+
+  expect(counted).toEqual([
+    {
+      name: PRODUCT_EVENT.PANEL_UNRESPONSIVE,
+      properties: { recovered: true, elapsed_seconds: 15 },
+    },
+    {
+      name: PRODUCT_EVENT.PANEL_UNRESPONSIVE,
+      properties: { recovered: false, elapsed_seconds: 60 },
+    },
+  ]);
 });

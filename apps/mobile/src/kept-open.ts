@@ -5,12 +5,17 @@ import {
   type ProductEventPropertiesFor,
   type ProductFileProtection,
   type ProductKeptOpened,
+  type ProductLaunchedIn,
 } from "@repo/features/analytics";
-import { protectedDataAvailable, protectionOf } from "./file-protection-module.js";
 import type { HostCount } from "./host/host-provider.js";
-import { launchBeganAway } from "./launch-state.js";
 
 type KeptOpen = ProductEventPropertiesFor<typeof PRODUCT_SURFACE_EVENT.KEPT_OPEN>;
+
+interface KeptOpenDevice {
+  readonly launchedIn: ProductLaunchedIn;
+  readonly protectedDataAvailable: () => Promise<boolean>;
+  readonly protectionOf: (file: string) => string;
+}
 
 const IOS_FILE_PROTECTION: ReadonlyMap<string, ProductFileProtection> = new Map([
   [
@@ -33,26 +38,31 @@ function handToHost(): void {
   waiting = undefined;
 }
 
-export function keptOpenBegun(file: string): (opened: ProductKeptOpened) => void {
-  if (noted || !launchBeganAway()) return () => undefined;
-  noted = true;
-  const available = protectedDataAvailable();
+export function keptOpenBegunOn(
+  device: KeptOpenDevice,
+): (file: string) => (opened: ProductKeptOpened) => void {
+  return (file) => {
+    if (noted) return () => undefined;
+    noted = true;
+    const available = device.protectedDataAvailable();
 
-  return (opened) => {
-    available.then(
-      (isAvailable) => {
-        waiting = {
-          file_protection:
-            IOS_FILE_PROTECTION.get(protectionOf(file)) ?? PRODUCT_FILE_PROTECTION.NONE,
-          protected_data: isAvailable
-            ? PRODUCT_PROTECTED_DATA.AVAILABLE
-            : PRODUCT_PROTECTED_DATA.UNAVAILABLE,
-          kept_opened: opened,
-        };
-        handToHost();
-      },
-      () => undefined,
-    );
+    return (opened) => {
+      available.then(
+        (isAvailable) => {
+          waiting = {
+            file_protection:
+              IOS_FILE_PROTECTION.get(device.protectionOf(file)) ?? PRODUCT_FILE_PROTECTION.NONE,
+            protected_data: isAvailable
+              ? PRODUCT_PROTECTED_DATA.AVAILABLE
+              : PRODUCT_PROTECTED_DATA.UNAVAILABLE,
+            kept_opened: opened,
+            launched_in: device.launchedIn,
+          };
+          handToHost();
+        },
+        () => undefined,
+      );
+    };
   };
 }
 

@@ -1,6 +1,12 @@
+import {
+  PRODUCT_CATCHUP_FALLBACK_REASON,
+  type ProductCatchupFallbackReason,
+} from "@repo/features/analytics";
 import type { SlicedLiveRows } from "@repo/features/live-read";
 import { LIVE_SIGNED_OUT } from "@repo/features/live-wire";
+import { SyncTelemetry } from "@repo/sync";
 import { Effect, type Schema } from "effect";
+import { CatchupFallbacks } from "./catchup-fallbacks.js";
 import {
   firstRead,
   followTakingRows,
@@ -10,8 +16,22 @@ import {
   type SealedRead,
   type SyncStanding,
 } from "./live-follow.js";
+import {
+  CURSOR_DROP,
+  type CursorDrop,
+  LIVE_READ_METRIC,
+  liveReadMetricName,
+} from "./live-read-metrics.js";
 
 const WHOLE = "";
+
+const FALLBACK_OF_DROP = {
+  [CURSOR_DROP.LIST_REPLACED]: PRODUCT_CATCHUP_FALLBACK_REASON.LIST_REPLACED,
+  [CURSOR_DROP.UNANSWERED]: PRODUCT_CATCHUP_FALLBACK_REASON.UNANSWERED,
+  [CURSOR_DROP.SIGNED_OUT]: undefined,
+  [CURSOR_DROP.ROWS_REFUSED]: PRODUCT_CATCHUP_FALLBACK_REASON.ROWS_REFUSED,
+  [CURSOR_DROP.BROKEN]: PRODUCT_CATCHUP_FALLBACK_REASON.BROKEN,
+} as const satisfies Record<CursorDrop, ProductCatchupFallbackReason | undefined>;
 
 export interface DeltaCursor {
   readonly get: () => string | undefined;
@@ -44,22 +64,39 @@ export function followedDelta<Part extends string, Rows, Drawn>({
   unanswered,
 }: FollowedDelta<Part, Rows, Drawn>): Effect.Effect<void> {
   let drawn = drawnIn();
+  let askedWhole = false;
+  const read = liveReadMetricName(rows);
+
+  const drop = (reason: CursorDrop): Effect.Effect<void> =>
+    Effect.gen(function* () {
+      const telemetry = yield* SyncTelemetry;
+      const countFallback = yield* CatchupFallbacks;
+
+      if (cursor.get() !== undefined) {
+        telemetry.count(LIVE_READ_METRIC.CURSOR_DROPS, 1, { read, reason });
+        const fallback = FALLBACK_OF_DROP[reason];
+
+        if (fallback !== undefined) countFallback(fallback);
+      }
+
+      cursor.drop();
+    });
 
   const asked = (sync: string): Effect.Effect<SealedRead<Part> | LiveFailure> =>
-    Effect.suspend(() => {
+    Effect.gen(function* () {
       const now = drawnIn();
 
-      if (now !== drawn) cursor.drop();
+      if (now !== drawn) yield* drop(CURSOR_DROP.LIST_REPLACED);
       drawn = now;
 
-      const answer = cursor.get() === undefined ? ask(WHOLE, now) : ask(sync, now);
+      askedWhole = cursor.get() === undefined;
+      const sealed = yield* askedWhole ? ask(WHOLE, now) : ask(sync, now);
 
-      return Effect.map(answer, (sealed) => {
-        if (!("failure" in sealed)) return sealed;
-        cursor.drop();
+      if (!("failure" in sealed)) return sealed;
+      const gone = sealed.failure === LIVE_SIGNED_OUT.failure;
+      yield* drop(gone ? CURSOR_DROP.SIGNED_OUT : CURSOR_DROP.UNANSWERED);
 
-        return { failure: sealed.failure, gone: sealed.failure === LIVE_SIGNED_OUT.failure };
-      });
+      return { failure: sealed.failure, gone };
     });
 
   const taken = (carried: Rows, standing: SyncStanding | undefined) =>
@@ -67,11 +104,14 @@ export function followedDelta<Part extends string, Rows, Drawn>({
       if (drawnIn() !== drawn) return Effect.void;
       const stood = cursor.get();
 
-      return Effect.map(take(carried, standing, drawn), (resumes) => {
-        if (!resumes) cursor.drop();
-        else if (standing !== undefined && standing.next !== "" && cursor.get() === stood) {
+      return Effect.flatMap(take(carried, standing, drawn), (resumes) => {
+        if (!resumes) return drop(CURSOR_DROP.ROWS_REFUSED);
+
+        if (standing !== undefined && standing.next !== "" && cursor.get() === stood) {
           cursor.set(standing.next);
         }
+
+        return Effect.void;
       });
     });
 
@@ -84,20 +124,22 @@ export function followedDelta<Part extends string, Rows, Drawn>({
       return first.gone !== true;
     }
 
+    const countFallback = yield* CatchupFallbacks;
+
     return yield* followTakingRows(
       { poll: (_after, _cursor, sync) => asked(sync ?? WHOLE) },
       first,
       rows,
       taken,
     ).pipe(
-      Effect.as(false),
-      Effect.catch((broken) =>
-        Effect.sync(() => {
-          cursor.drop();
+      Effect.provideService(CatchupFallbacks, (reason) => {
+        const countedAsDropped =
+          askedWhole && reason === PRODUCT_CATCHUP_FALLBACK_REASON.ANSWERED_WHOLE;
 
-          return broken.reason !== LIVE_GONE;
-        }),
-      ),
+        if (!countedAsDropped) countFallback(reason);
+      }),
+      Effect.as(false),
+      Effect.catch((broken) => Effect.as(drop(CURSOR_DROP.BROKEN), broken.reason !== LIVE_GONE)),
     );
   });
 

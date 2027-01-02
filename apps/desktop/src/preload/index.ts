@@ -17,6 +17,7 @@ import type { UnparsedWireValue } from "@repo/wire";
 import { contextBridge, ipcRenderer, webUtils } from "electron";
 import { INTRODUCTION } from "../introduction";
 import type { PortOpening } from "../window-line";
+import { timedInvoke } from "./timed-invoke";
 
 ipcRenderer.on(INTRODUCTION.PREPARE, (_event, playing: boolean) => {
   document.body.inert = playing;
@@ -54,6 +55,8 @@ window.addEventListener(
   }),
 );
 
+const invoked = timedInvoke(ipcRenderer);
+
 const bridge: Record<string, CallableFunction> = {};
 
 const preloadOwn: ReadonlySet<string> = new Set(PRELOAD_OWN_METHODS);
@@ -63,7 +66,7 @@ for (const [method, { kind, channel }] of Object.entries(BRIDGE_CHANNEL)) {
 
   bridge[method] =
     kind === "invoke"
-      ? (...args: UnparsedWireValue[]) => ipcRenderer.invoke(channel, ...args)
+      ? (...args: UnparsedWireValue[]) => invoked(channel, ...args)
       : (...args: UnparsedWireValue[]) => ipcRenderer.send(channel, ...args);
 }
 
@@ -109,7 +112,7 @@ const droppedFiles: DroppedFiles = {
     const path = pathOf(file);
 
     if (path === "") return undefined;
-    const bytes: unknown = await ipcRenderer.invoke(BRIDGE_CHANNEL.readDroppedFile.channel, path);
+    const bytes: unknown = await invoked(BRIDGE_CHANNEL.readDroppedFile.channel, path);
 
     return isDroppedFileBytes(bytes) ? bytes : undefined;
   },

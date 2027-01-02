@@ -40,7 +40,6 @@ import {
   PickRows,
   PUSH_ROW_GOES,
   PushRow,
-  ROW_GROUND,
   SCREEN_GROUND,
   Screen,
   SettingsForm,
@@ -293,7 +292,7 @@ function AccessSection({
           onPress={held.retry}
         />
       ) : (
-        <LoadingRow words={MANAGER_MEMBERS_WORDS.READING} ground={ROW_GROUND.RAISED} />
+        <LoadingRow words={MANAGER_MEMBERS_WORDS.READING} carded />
       )}
     </ListSection>
   );

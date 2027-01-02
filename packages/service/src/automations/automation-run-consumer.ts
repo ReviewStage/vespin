@@ -30,7 +30,12 @@ import type { StartServices } from "../agents/coder-host/start.js";
 import { checkInFiringSkipped } from "../agents/idle-check-ins.js";
 import { AUTH_DEPLOYMENT_ENVIRONMENT, DEPLOYMENT_ENVIRONMENT } from "../auth/auth-deployment.js";
 import { deliveredInProcess } from "../queues/in-process-delivery.js";
-import { QUEUE_ACKNOWLEDGED, queueConsumer } from "../queues/queue-consumer.js";
+import {
+  QUEUE_ACKNOWLEDGED,
+  QUEUE_UNDECODABLE,
+  type QueueAnswer,
+  queueConsumer,
+} from "../queues/queue-consumer.js";
 import {
   AutomationCadence,
   type AutomationCadenceService,
@@ -119,18 +124,22 @@ const consumeAutomationRunMessage = /* @__PURE__ */ Effect.fn("web/consumeAutoma
   function* (
     sessionsFor: SessionsForAccount,
     message: WireValue,
-  ): Effect.fn.Return<void, unknown, StartServices> {
+  ): Effect.fn.Return<QueueAnswer, unknown, StartServices> {
     const now = yield* Clock.currentTimeMillis;
     const delivered = yield* Effect.option(decodeDelivered(message));
 
     if (Option.isNone(delivered)) {
-      return yield* Effect.logError("an automation-runs message did not decode; it is dropped");
+      yield* Effect.logError("an automation-runs message did not decode; it is dropped");
+
+      return QUEUE_UNDECODABLE;
     }
 
     yield* consumeFiring(
       sessionsFor,
       "executionId" in delivered.value ? scheduledFiring(delivered.value, now) : delivered.value,
     );
+
+    return QUEUE_ACKNOWLEDGED;
   },
 );
 
@@ -140,7 +149,7 @@ function inProcessCadence(services: Context.Context<StartServices>): AutomationC
   const publish = (firing: AutomationFiringMessage, delay = Duration.zero) =>
     Effect.flatMap(Clock.currentTimeMillis, (now) =>
       deliveredInProcess({
-        job: AUTOMATION_RUNS.TOPIC,
+        queue: AUTOMATION_RUNS.TOPIC,
         consume: () => consumeFiring(routedSessions, firing),
         delay,
         until: now + Duration.toMillis(Duration.sum(delay, AUTOMATION_RUNS.RETAINED_PAST_DUE)),
@@ -207,7 +216,6 @@ export function automationRunsHandler(
 ): (request: Request) => Promise<Response> {
   return queueConsumer(services, AUTOMATION_RUNS.TOPIC, (message) =>
     consumeAutomationRunMessage(routedSessions, message).pipe(
-      Effect.as(QUEUE_ACKNOWLEDGED),
       Effect.tapCause((cause) =>
         Effect.logWarning(`an automation run's delivery will come again: ${causeKind(cause)}`),
       ),

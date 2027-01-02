@@ -23,8 +23,9 @@ import type { ReportAttributes } from "@repo/host/effect";
 import { stallClockMs } from "@repo/host/main-stall";
 import type { SentryEnvironment } from "@repo/host/sentry-environment";
 import { sendLineToSentry } from "@repo/host/sentry-line";
+import { sentryTelemetryLayer } from "@repo/host/sentry-telemetry";
 import * as Sentry from "@sentry/electron/main";
-import { Effect, Exit, type Layer, Schedule, Scope, Stream, type Tracer } from "effect";
+import { Effect, Exit, Layer, Schedule, Scope, Stream, type Tracer } from "effect";
 import { powerMonitor } from "electron";
 import { sentryTracer } from "../../process-sentry";
 import { reportStall, STALLED_PROCESS, watchStalls } from "../../process-stalls";
@@ -39,7 +40,7 @@ import {
   sampleProcessCpu,
   sampleProcessMemory,
   sampleWindowMemory,
-  type UnresponsiveEpisode,
+  unresponsivePanelReporter,
   type WorkingSetCrossing,
 } from "../window/renderer-health";
 import type { DesktopConfig } from "./desktop-config";
@@ -96,7 +97,10 @@ export const mainSentry: SentryCapture = {
   flush: Sentry.flush,
 };
 
-export const mainErrorReporting: Layer.Layer<never> = sentryReporterLayer(mainSentry);
+export const mainErrorReporting: Layer.Layer<never> = Layer.merge(
+  sentryReporterLayer(mainSentry),
+  sentryTelemetryLayer(Sentry.metrics),
+);
 
 export function followUsageDataInReports(
   state: ShellStore,
@@ -114,26 +118,8 @@ export function followUsageDataInReports(
   );
 }
 
-export function reportUnresponsivePanel(episode: UnresponsiveEpisode): Effect.Effect<void> {
-  return Effect.sync(() => {
-    Sentry.captureEvent({
-      level: "warning",
-      message: "A panel window stopped responding",
-      fingerprint: ["panel-unresponsive"],
-      tags: {
-        "window.document": episode.document,
-        "unresponsive.recovered": episode.recovered,
-      },
-      contexts: {
-        unresponsive: {
-          duration_ms: episode.unresponsiveMs,
-          working_set_bytes: episode.workingSetBytes ?? null,
-          recovered: episode.recovered,
-        },
-      },
-    });
-  });
-}
+export const reportUnresponsivePanel = (recordProductEvent: RecordProductEvent) =>
+  unresponsivePanelReporter(Sentry.captureEvent, recordProductEvent);
 
 export const reportRendererGone = rendererGoneReporter(Sentry.captureEvent);
 

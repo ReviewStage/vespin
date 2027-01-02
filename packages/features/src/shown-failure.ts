@@ -1,4 +1,4 @@
-import { cutText, HTTP_STATUS } from "@repo/wire";
+import { cutText, HOSTED_API_ERROR, HTTP_STATUS } from "@repo/wire";
 import { Record as EffectRecord, Predicate } from "effect";
 import { CALL_FAULT, DEADLINE_ERROR_NAME } from "./account-call.js";
 import { redactCredentials } from "./credential-redaction.js";
@@ -315,6 +315,23 @@ export const FAILURE_KIND = {
 } as const;
 
 export type FailureKind = (typeof FAILURE_KIND)[keyof typeof FAILURE_KIND];
+
+const OTHER_CODE = "other";
+
+const UNANSWERED_CODE = "unanswered";
+
+export const SHOWN_FAILURE_CODES = [
+  ...new Set([
+    ...Object.values(FAILURE_CONDITION),
+    ...Object.values(CALL_FAULT),
+    ...Object.values(HOSTED_API_ERROR),
+    UNANSWERED_CODE,
+    DEADLINE_ERROR_NAME,
+    OTHER_CODE,
+  ]),
+];
+
+export type ShownFailureCode = (typeof SHOWN_FAILURE_CODES)[number];
 
 export interface FailureAbout {
   readonly workspaceId?: string | undefined;
@@ -663,6 +680,12 @@ function readReport(report: ShownFailureReport) {
   const trace = hostedTraceOf(chain);
 
   return { chain, facts, code, trace, attributes: attributesOf(report, facts, code, trace) };
+}
+
+export function shownFailureCode(report: ShownFailureReport): ShownFailureCode {
+  const { code } = readReport(report);
+
+  return SHOWN_FAILURE_CODES.find((listed) => listed === code) ?? OTHER_CODE;
 }
 
 export function refusedAnswer<Answer>(answer: Answer): WriteFailure {

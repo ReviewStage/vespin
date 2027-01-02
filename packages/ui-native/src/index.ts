@@ -252,6 +252,8 @@ export { EmojiTonesProvider, useEmojiTones } from "./emoji-tones.js";
 
 export { EmptyState, NoSelection, TRY_AGAIN_WORDS } from "./empty-state.js";
 
+export { type FaceLost, FaceLostProvider } from "./face-lost.js";
+
 export {
   createOfflineAlertGate,
   failureAlertWords,
@@ -364,7 +366,7 @@ export {
 
 export { keptItems, keptMembers, useKept } from "./kept.js";
 
-export { type KeyField, KeyHeardContext } from "./key-heard.js";
+export { FocusHeardContext, type KeyField, KeyHeardContext } from "./key-heard.js";
 
 export { KIND_BADGE, KindBadge, type KindBadgeKind } from "./kind-badge.js";
 
@@ -556,6 +558,8 @@ export type { NativeBareHighlight, NativeWord } from "./pill-field-native.js";
 
 export { PlaceholderScope } from "./placeholder-scope.js";
 
+export { PlaybackToldContext } from "./playback-health.js";
+
 export { ProblemLine } from "./problem-line.js";
 
 export {
@@ -676,6 +680,10 @@ export { NO_GROUND, SCREEN_GROUND, Screen, type ScreenGround, Spacer } from "./s
 
 export { ScreenFailure } from "./screen-failure.js";
 
+export { hearScrolls } from "./scroll-watch.js";
+
+export type { EndedScroll } from "./scroll-watch-model.js";
+
 export { SealedPage } from "./sealed-page.js";
 
 export {
@@ -730,8 +738,6 @@ export {
   PickRows,
   PushRow,
   ReadFailedSection,
-  ROW_GROUND,
-  type RowGround,
   ScriptRow,
   SettingsForm,
   StepperRow,
