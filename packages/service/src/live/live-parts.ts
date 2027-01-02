@@ -45,7 +45,7 @@ export interface ReadParts<Part extends string> {
   readonly queries: Record<Part, SealedLiveQueryWire>;
 }
 
-export type PartRead = (sealer: LiveSealer) => LiveSealer["seal"];
+type PartRead = (sealer: LiveSealer) => LiveSealer["seal"];
 
 function onOneConnection<A, E, R>(sql: SqlClient.SqlClient, effect: Effect.Effect<A, E, R>) {
   return Effect.scoped(
