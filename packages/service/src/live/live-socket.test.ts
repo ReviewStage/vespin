@@ -1,12 +1,27 @@
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import { once } from "node:events";
 import type { AddressInfo } from "node:net";
 import type { Duplex } from "node:stream";
 import { it } from "@effect/vitest";
-import type { Database } from "@repo/database/core/query";
+import { Database } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
+import { writeMemberPreferences } from "@repo/database/models/account-store";
+import { createAgent } from "@repo/database/models/agent-store";
+import { messages as messageTable } from "@repo/database/schemas/storage";
+import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
 import { SyncListener } from "@repo/database/sync/listener";
 import { type SyncTopic, TOPIC } from "@repo/database/sync/notification";
-import { fakeWorkspaceSeams, getTestDB, openAccount, startTask } from "@repo/database/testing";
+import {
+  fakeWorkspaceSeams,
+  getTestDB,
+  openAccount,
+  openWorkspace,
+  startTask,
+} from "@repo/database/testing";
+import { ACCOUNT_PREFERENCES_READ } from "@repo/features/account-preferences-live";
+import { AGENT_TRANSCRIPT_READ } from "@repo/features/agent-transcript-live";
+import { AGENT_CURSOR_START } from "@repo/features/agent-wire";
 import {
   LIVE_POLL,
   LIVE_READ_HOLD,
@@ -16,10 +31,12 @@ import {
   type LiveSocketAsk,
   type LiveSocketClientFrame,
   type LiveSocketWake,
+  liveDigestOf,
   liveSocketAnswerSchema,
   liveSocketWakeSchema,
 } from "@repo/features/live-wire";
 import { TASK_LIST_READ } from "@repo/features/task-list-live";
+import { MESSAGE_ROLE } from "@repo/wire";
 import {
   Array as Arr,
   Cause,
@@ -101,6 +118,10 @@ const hostSocket = Effect.gen(function* () {
   };
 });
 
+const ROW_ID = Schema.Struct({ id: Schema.String });
+
+const PREFERRED = Schema.Struct({ agentEffort: Schema.String });
+
 const UNHELD = { [LIVE_POLL.HOLD]: LIVE_POLL.UNHELD };
 
 const pushingService = Effect.fnUntraced(function* (opening: Effect.Effect<void> = Effect.void) {
@@ -152,15 +173,17 @@ const pushingService = Effect.fnUntraced(function* (opening: Effect.Effect<void>
       ),
     );
 
-    const statusOf = Effect.fnUntraced(function* (ask: LiveSocketAsk) {
+    const answerOf = Effect.fnUntraced(function* (ask: LiveSocketAsk) {
       yield* host.ask(ask);
       const answer = yield* host.answer;
       assert.equal(answer.id, ask.id);
 
-      return answer.status;
+      return answer;
     });
 
-    return { ...host, statusOf };
+    const statusOf = (ask: LiveSocketAsk) => Effect.map(answerOf(ask), ({ status }) => status);
+
+    return { ...host, answerOf, statusOf };
   });
 
   return {
@@ -320,6 +343,144 @@ it.layer(getTestDB())("the live socket", (it) => {
             yield* host.wake,
             { wake: [4], x: "13" },
             "a write that lands while the read is answered is not missed",
+          );
+        }),
+      ),
+  );
+
+  it.effect(
+    "a watched query read past its digest, asked not to hold, is answered at once, without rows until a write wakes it",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const dana = yield* openAccount;
+          const workspaceId = yield* openWorkspace(dana);
+
+          const prefer = (effort: string) =>
+            Effect.flatMap(memberDb(dana), (db) =>
+              writeMemberPreferences(db, workspaceId, {
+                agent: { model: "anthropic/claude-opus-5.5", effort },
+              }),
+            );
+
+          yield* prefer("high");
+          const { connected, notified } = yield* pushingService();
+          const host = yield* connected(dana);
+
+          const asked = Effect.fnUntraced(function* (id: number, after?: string) {
+            const path = readOf("/api/live/account-preferences", dana, {
+              ...UNHELD,
+              workspaceId,
+              ...(after === undefined ? undefined : { [LIVE_POLL.AFTER]: after }),
+            });
+
+            const { status, body } = yield* host.answerOf({ id, path, watch: 4 });
+            assert.equal(status, HOSTED_HTTP_STATUS.OK);
+
+            const { queries } = Schema.decodeUnknownSync(ACCOUNT_PREFERENCES_READ.answer)(
+              JSON.parse(body),
+            );
+
+            return { queries, digest: liveDigestOf(queries) ?? assert.fail("no digest") };
+          });
+
+          const first = yield* asked(1);
+          const unmoved = yield* asked(2, first.digest);
+          assert.equal(unmoved.digest, first.digest);
+
+          for (const part of Object.values(unmoved.queries)) assert.equal(part.rows, undefined);
+
+          yield* prefer("low");
+          yield* notified([[TOPIC.ACCOUNT, dana]], "9");
+          assert.deepEqual(yield* host.wake, { wake: [4], x: "9" });
+
+          const moved = yield* asked(3, first.digest);
+          assert.notEqual(moved.digest, first.digest);
+          const [row] = moved.queries.preferences.rows ?? [];
+          assert.equal(Schema.decodeUnknownSync(PREFERRED)(row).agentEffort, "low");
+        }),
+      ),
+  );
+
+  it.effect(
+    "a watched transcript read past its cursor, asked not to hold, is answered at once, with the lines written since",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const dana = yield* openAccount;
+          const task = yield* startTask(dana, { name: "Teammate invitations" });
+
+          const { agent } = Option.getOrThrow(
+            yield* createAgent(dana, {
+              taskId: task.id,
+              idempotencyKey: randomUUID(),
+              model: "anthropic/claude-opus-5.5",
+              effort: "high",
+              repository: "acme/relay",
+              descriptionSnapshot: "# Teammate invitations\n",
+              prompt: null,
+              runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
+            }),
+          );
+
+          const { connected, notified } = yield* pushingService();
+          const host = yield* connected(dana);
+
+          const asked = Effect.fnUntraced(function* (
+            id: number,
+            past: { readonly cursor: string; readonly after?: string },
+          ) {
+            const path = readOf("/api/live/agent-transcript", dana, {
+              ...UNHELD,
+              ...past,
+              id: agent.id,
+            });
+
+            const { status, body } = yield* host.answerOf({ id, path, watch: 4 });
+            assert.equal(status, HOSTED_HTTP_STATUS.OK);
+
+            const { queries } = Schema.decodeUnknownSync(AGENT_TRANSCRIPT_READ.answer)(
+              JSON.parse(body),
+            );
+
+            return {
+              window: queries.window,
+              after: liveDigestOf(queries) ?? assert.fail("no digest"),
+              cursor: queries.window.cursor?.next ?? assert.fail("no cursor"),
+            };
+          });
+
+          const first = yield* asked(1, { cursor: AGENT_CURSOR_START });
+          const past = { cursor: first.cursor, after: first.after };
+          const unmoved = yield* asked(2, past);
+
+          assert.deepEqual(
+            [unmoved.window.rows, unmoved.window.cursor],
+            [undefined, { past: first.cursor, next: first.cursor }],
+          );
+
+          const messageId = randomUUID();
+
+          yield* Database.use((db) =>
+            db.insert(messageTable).values({
+              id: messageId,
+              userId: dana,
+              conversationId: agent.conversationId,
+              seq: 1,
+              clientId: randomUUID(),
+              role: MESSAGE_ROLE.ASSISTANT,
+              parts: [],
+              placedAt: new Date(0),
+            }),
+          );
+          yield* notified([[TOPIC.CONVERSATION, agent.conversationId]], "9");
+          assert.deepEqual(yield* host.wake, { wake: [4], x: "9" });
+
+          const { window } = yield* asked(3, past);
+          assert.equal(window.cursor?.past, first.cursor);
+          assert.deepEqual(
+            window.rows?.map((row) => Schema.decodeUnknownSync(ROW_ID)(row).id),
+            [messageId],
           );
         }),
       ),

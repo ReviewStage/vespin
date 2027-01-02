@@ -50,18 +50,29 @@ function withoutRows<Part extends string>(read: ReadParts<Part>): ReadParts<Part
   };
 }
 
+interface AskedAfter {
+  readonly [LIVE_POLL.AFTER]?: string;
+  readonly [LIVE_POLL.HOLD]?: string;
+}
+
+interface AskedCursor extends AskedAfter {
+  readonly [LIVE_POLL.CURSOR]?: string;
+}
+
 const heldParts = /* @__PURE__ */ Effect.fnUntraced(function* <Part extends string, R>(
   read: Effect.Effect<ReadParts<Part>, HostedRefusal, R>,
   moved: (standing: ReadParts<Part>) => boolean,
   topics: readonly SyncTopic[],
   look: Duration.Duration,
   gated: Effect.Effect<Option.Option<LookGate>>,
+  unheld: boolean,
   onWoken?: (heardAt: bigint) => Effect.Effect<void>,
 ): Effect.fn.Return<ReadParts<Part>, HostedRefusal, R> {
   const looked = Effect.map(read, (standing) =>
     moved(standing) ? standing : withoutRows(standing),
   );
 
+  if (unheld) return yield* looked;
   const held = yield* heldOrStanding(looked, moved, topics, look, LIVE_READ_HOLD, gated);
 
   if (!held.moved) return held.read;
@@ -97,7 +108,7 @@ function ownLook<A, E, R>(held: HeldLook, look: Effect.Effect<A, E, R>) {
 const queryParts = /* @__PURE__ */ Effect.fnUntraced(function* <Read extends AnyLiveRead>(
   query: BoundLiveRead<Read>,
   params: LiveReadParams<Read>,
-  asked: { readonly [LIVE_POLL.AFTER]?: string },
+  asked: AskedAfter,
   look: Duration.Duration = LIVE_POLL_HOLD.LOOK,
   heldOn?: readonly PartOf<Read>[],
   olderParts?: readonly PartOf<Read>[],
@@ -113,7 +124,8 @@ const queryParts = /* @__PURE__ */ Effect.fnUntraced(function* <Read extends Any
     partsReadOf(after === undefined),
   );
 
-  yield* Effect.annotateCurrentSpan(LIVE_ANSWER_ATTRIBUTE.HELD, after !== undefined);
+  const unheld = asked[LIVE_POLL.HOLD] === LIVE_POLL.UNHELD;
+  yield* Effect.annotateCurrentSpan(LIVE_ANSWER_ATTRIBUTE.HELD, after !== undefined && !unheld);
 
   if (after === undefined) return yield* read;
   const topics = yield* topicsOf(query, params);
@@ -127,6 +139,7 @@ const queryParts = /* @__PURE__ */ Effect.fnUntraced(function* <Read extends Any
     topics,
     look,
     held.gated,
+    unheld,
     query.woken,
   );
 });
@@ -151,7 +164,7 @@ function cursorMoved<Part extends string>(
 const cursorParts = /* @__PURE__ */ Effect.fnUntraced(function* <Read extends AnyLiveRead>(
   query: BoundLiveRead<Read>,
   params: LiveReadParams<Read>,
-  asked: { readonly [LIVE_POLL.AFTER]?: string; readonly [LIVE_POLL.CURSOR]?: string },
+  asked: AskedCursor,
   look: Duration.Duration = LIVE_POLL_HOLD.LOOK,
   onWoken?: (heardAt: bigint) => Effect.Effect<void>,
   followedParts?: readonly PartOf<Read>[],
@@ -204,7 +217,8 @@ const cursorParts = /* @__PURE__ */ Effect.fnUntraced(function* <Read extends An
   const after = asked[LIVE_POLL.AFTER];
   const read = polled(partsReadOf(after === undefined));
 
-  yield* Effect.annotateCurrentSpan(LIVE_ANSWER_ATTRIBUTE.HELD, after !== undefined);
+  const unheld = asked[LIVE_POLL.HOLD] === LIVE_POLL.UNHELD;
+  yield* Effect.annotateCurrentSpan(LIVE_ANSWER_ATTRIBUTE.HELD, after !== undefined && !unheld);
 
   if (after === undefined) return yield* read;
   const topics = yield* topicsOf(query, params);
@@ -216,6 +230,7 @@ const cursorParts = /* @__PURE__ */ Effect.fnUntraced(function* <Read extends An
     topics,
     look,
     held.gated,
+    unheld,
     onWoken,
   );
 });
@@ -223,7 +238,7 @@ const cursorParts = /* @__PURE__ */ Effect.fnUntraced(function* <Read extends An
 export function liveQueryParts<Read extends AnyLiveRead>(
   query: BoundLiveRead<Read>,
   params: LiveReadParams<Read>,
-  asked: { readonly [LIVE_POLL.AFTER]?: string },
+  asked: AskedAfter,
   look?: Duration.Duration,
   heldOn?: readonly PartOf<Read>[],
   olderParts?: readonly PartOf<Read>[],
@@ -236,7 +251,7 @@ export function liveQueryParts<Read extends AnyLiveRead>(
 export function liveCursorParts<Read extends AnyLiveRead>(
   query: BoundLiveRead<Read>,
   params: LiveReadParams<Read>,
-  asked: { readonly [LIVE_POLL.AFTER]?: string; readonly [LIVE_POLL.CURSOR]?: string },
+  asked: AskedCursor,
   look?: Duration.Duration,
   onWoken?: (heardAt: bigint) => Effect.Effect<void>,
   followedParts?: readonly PartOf<Read>[],
