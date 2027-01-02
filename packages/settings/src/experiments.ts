@@ -10,14 +10,14 @@ export type Experiment = (typeof EXPERIMENT)[keyof typeof EXPERIMENT];
 
 export const GRADUATED_WORKSPACE_EXPERIMENT = {
   DESCRIPTIONS: "descriptions",
-  HARNESS_SWITCH: "harness-switch",
-  GEMINI: "gemini",
-  CUSTOM_MCP_SERVERS: "custom-mcp-servers",
 } as const;
 
 export const RETIRED_WORKSPACE_EXPERIMENT = {
   REPLY_BUTTONS: "reply-buttons",
   SANDBOX_INSTABOX: "sandbox-instabox",
+  HARNESS_SWITCH: "harness-switch",
+  GEMINI: "gemini",
+  CUSTOM_MCP_SERVERS: "custom-mcp-servers",
 } as const;
 
 export type RetiredWorkspaceExperiment =
@@ -39,12 +39,6 @@ export const GRADUATED_ACCOUNT_EXPERIMENTS_ON: Readonly<Record<GraduatedAccountE
   };
 
 export const DESCRIPTIONS_GRADUATED_AT = Date.parse("2026-11-30T00:00:00Z");
-
-export const HARNESS_SWITCH_GRADUATED_AT = Date.parse("2026-12-04T00:00:00Z");
-
-export const GEMINI_GRADUATED_AT = Date.parse("2026-12-05T00:00:00Z");
-
-export const CUSTOM_MCP_SERVERS_GRADUATED_AT = Date.parse("2026-12-04T00:00:00Z");
 
 export const WORKSPACE_EXPERIMENT_LIST = [EXPERIMENT.QUIET_TASK_NUDGES] as const;
 

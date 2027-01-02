@@ -23,7 +23,6 @@ export { computerUseAppsOf, computerUseAppsStored, computerUseAppsWith } from ".
 export { SETTINGS_VIEW_COUNTED_AS } from "./counted.js";
 
 export {
-  CUSTOM_MCP_SERVERS_GRADUATED_AT,
   DESCRIPTIONS_GRADUATED_AT,
   EXPERIMENT,
   EXPERIMENT_LIST,
@@ -31,11 +30,9 @@ export {
   type ExperimentChoices,
   experimentChoicesFrom,
   flagOn,
-  GEMINI_GRADUATED_AT,
   GRADUATED_ACCOUNT_EXPERIMENTS_ON,
   GRADUATED_WORKSPACE_EXPERIMENT,
   type GraduatedWorkspaceExperiment,
-  HARNESS_SWITCH_GRADUATED_AT,
   isExperiment,
   isWorkspaceExperiment,
   NO_EXPERIMENTS,
