@@ -14,7 +14,6 @@ import {
   Deferred,
   Duration,
   Effect,
-  Exit,
   Fiber,
   Latch,
   PubSub,
@@ -295,29 +294,40 @@ it.effect("a socket still opening when it goes stale is closed as it opens, and 
 );
 
 it.effect(
-  "an unheld sync read the socket leaves unanswered fails after 8 seconds, where a held one still waits",
+  "an unheld read unanswered for 8 seconds is asked over HTTP and leaves the socket's other reads waiting, and closes only a socket silent for a whole hold",
   () =>
     Effect.scoped(
       Effect.gen(function* () {
-        const { relay, client, poll } = yield* subject;
-        const synced = `${SERVICE}/api/live/messages?userId=user-1&sync=5`;
-        const unheld = `${synced}&hold=false`;
+        const { relay, http, client, poll, counted } = yield* subject;
+        const unheld = `${SERVICE}/api/live/messages?userId=user-1&sync=5&hold=false`;
+
+        const open = Effect.forkChild(
+          Effect.flatMap(client.execute(HttpClientRequest.get(unheld)), ({ text }) => text),
+        );
 
         yield* Fiber.join(yield* poll);
         const socket = yield* relay.opened;
         yield* socket.reading;
 
-        const held = yield* Effect.forkChild(client.execute(HttpClientRequest.get(synced)));
+        const held = yield* poll;
         const ask = yield* socket.asked;
-        yield* TestClock.adjust("8 seconds");
-        expect(held.pollUnsafe(), "a held read still waits").toBeUndefined();
-        yield* socket.answer(ask.id, 200, "{}");
-        expect((yield* Fiber.join(held)).status).toBe(200);
-
-        const opening = yield* Effect.forkChild(client.execute(HttpClientRequest.get(unheld)));
+        const slow = yield* open;
         yield* socket.asked;
         yield* TestClock.adjust("8 seconds");
-        expect(Exit.isFailure(yield* Fiber.await(opening))).toBe(true);
+        expect(yield* Fiber.join(slow)).toBe(HTTP_BODY);
+        expect(http.asked).toStrictEqual([`GET ${TASKS_POLL}`, `GET ${unheld}`]);
+        expect(socket.state.closed, "a slow read is no dead socket").toBe(false);
+        expect(held.pollUnsafe(), "a held read still waits").toBeUndefined();
+        yield* socket.answer(ask.id, 200, "{}");
+        expect(yield* Fiber.join(held)).toStrictEqual({ status: 200, text: "{}" });
+        expect(counted).toEqual([]);
+
+        yield* TestClock.adjust(LIVE_READ_HOLD);
+        const unheard = yield* open;
+        yield* socket.asked;
+        yield* TestClock.adjust("8 seconds");
+        expect(yield* Fiber.join(unheard)).toBe(HTTP_BODY);
+        expect(socket.state.closed, "a socket silent for a whole hold is dead").toBe(true);
       }),
     ),
 );
@@ -360,7 +370,7 @@ it.effect(
         const stalled = yield* poll;
         yield* first.asked;
         yield* TestClock.adjust(Duration.sum(LIVE_READ_HOLD, Duration.seconds(5)));
-        expect(Exit.isFailure(yield* Fiber.await(stalled))).toBe(true);
+        expect(yield* Fiber.join(stalled)).toStrictEqual({ status: 200, text: HTTP_BODY });
         expect(telemetry.of("sync.socket.stalls")).toEqual([{ value: 1, held: true }]);
 
         yield* Fiber.join(yield* poll);

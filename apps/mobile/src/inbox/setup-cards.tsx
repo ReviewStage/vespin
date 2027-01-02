@@ -1,3 +1,4 @@
+import type { CustomMcpSetupProposal } from "@repo/features/custom-mcp-wire";
 import { DESKTOP_DOWNLOAD_URL } from "@repo/features/desktop-download";
 import { EMPTY_INBOX_DRAFT } from "@repo/features/inbox-draft";
 import type { InboxItem } from "@repo/features/inbox-wire";
@@ -11,6 +12,8 @@ import {
 } from "@repo/features/integration-wire";
 import type { ManagerFace } from "@repo/features/manager-face";
 import {
+  customMcpSetupCard,
+  customMcpSetupOf,
   SETUP_ACT,
   SETUP_CARD_WORDS,
   SETUP_PRESS,
@@ -36,6 +39,7 @@ import {
   settingValueLabel,
 } from "@repo/settings/setting-tiers";
 import { SETTINGS_SEARCH_ROW } from "@repo/settings/settings-anchors";
+import { SETTINGS_VIEW } from "@repo/settings/settings-views";
 import {
   GLYPH,
   PERMISSION_MODE_GLYPH,
@@ -45,19 +49,21 @@ import {
 } from "@repo/ui-native";
 import { actionRefused } from "@repo/wire";
 import { useRouter } from "expo-router";
-import type { ReactNode } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { useHostActs } from "../host/host-provider.js";
+import { useCustomMcpServers, useCustomMcpWrites } from "../integrations/use-custom-mcp-servers.js";
 import {
   type IntegrationStatuses,
   useIntegrationStatuses,
 } from "../integrations/use-integration-statuses.js";
 import { connectWrite } from "../integrations/use-integrations-page.js";
 import { openInSafari } from "../open-link.js";
+import { heldNote } from "../refusal-place.js";
 import { SETTINGS_ROUTE } from "../settings-button.js";
 import { phonePage } from "../settings-pages.js";
 import { useAgentRow } from "../tasks/task-windows.js";
 import { useWrite } from "../use-write.js";
-import { proposalEditRoute } from "./proposal-edit-route.js";
+import { proposalEditRoute, proposedCustomMcpRoute } from "./proposal-edit-route.js";
 import type { InboxThreadHeld } from "./use-inbox.js";
 import { useInboxThread } from "./use-inbox.js";
 import { useSetupSettings } from "./use-setup-settings.js";
@@ -158,18 +164,16 @@ function useSetupDoors(provider: IntegrationProvider | undefined) {
 
 function DrawnSetupCard({
   view,
-  mac,
+  mark,
   onAct,
   onEdit,
   onSettings,
   onDismiss,
   note,
   pending,
-  managerFace,
 }: {
   readonly view: SetupCardView;
-  readonly mac: boolean;
-  readonly managerFace?: ManagerFace | undefined;
+  readonly mark: SetupCardMark;
   readonly onAct: (() => void) | undefined;
   readonly onEdit?: (() => void) | undefined;
   readonly onSettings: (() => void) | undefined;
@@ -195,7 +199,7 @@ function DrawnSetupCard({
 
   return (
     <SetupCard
-      mark={markOf(view, mac, managerFace)}
+      mark={mark}
       title={
         view.account === undefined ? view.title : `${view.title}${ACCOUNT_PART}${view.account}`
       }
@@ -216,13 +220,109 @@ function answeringOf(asked: SetupAsked, answer: ThreadAnswer): boolean {
   );
 }
 
-export function SetupAskCard({
-  item,
-  answer,
-}: {
+interface SetupAskCardProps {
   readonly item: InboxItem;
   readonly answer: ThreadAnswer | undefined;
-}): ReactNode {
+}
+
+export function SetupAskCard({ item, answer }: SetupAskCardProps): ReactNode {
+  const asked = setupItemAsked(item);
+  const proposal = asked === undefined ? undefined : customMcpSetupOf(asked.ask);
+
+  return asked === undefined || proposal === undefined ? (
+    <PlainSetupAskCard item={item} answer={answer} />
+  ) : (
+    <CustomMcpAskCard item={item} answer={answer} asked={asked} proposal={proposal} />
+  );
+}
+
+function useCustomMcpSignIn(name: string, workspaceId: string | undefined) {
+  const writes = useCustomMcpWrites(workspaceId);
+  const [busy, setBusy] = useState(false);
+  const [refusal, setRefusal] = useState<string | undefined>(undefined);
+  const [held] = useState(() => heldNote(setRefusal));
+  useEffect(() => {
+    held.hold();
+
+    return held.letGo;
+  }, [held]);
+
+  return {
+    busy,
+    refusal,
+    signIn: () => {
+      setBusy(true);
+      setRefusal(undefined);
+      void writes.signIn(name, held.inPlace).finally(() => setBusy(false));
+    },
+  };
+}
+
+function CustomMcpAskCard({
+  item,
+  answer,
+  asked,
+  proposal,
+}: SetupAskCardProps & {
+  readonly asked: SetupAsked;
+  readonly proposal: CustomMcpSetupProposal;
+}) {
+  const router = useRouter();
+  const settingsOf = useSetupSettings();
+  const own = answer?.readers === true ? answer : undefined;
+  const workspaceId = own?.workspaceId;
+  const servers = useCustomMcpServers(workspaceId).data?.servers;
+  const { busy, refusal, signIn } = useCustomMcpSignIn(proposal.name, workspaceId);
+  const pending = own !== undefined && answeringOf(asked, own);
+
+  const view = customMcpSetupCard(
+    asked,
+    proposal,
+    servers,
+    pending ? { kind: SETUP_PRESS.PENDING } : undefined,
+  );
+
+  const signsIn = view.act === SETUP_ACT.SIGN_IN;
+
+  const onSettings = settingsOf({
+    key: asked.ask.key,
+    destination: {
+      page: SETTINGS_VIEW.CONNECTED_ACCOUNTS,
+      anchor: SETTINGS_SEARCH_ROW.CUSTOM_MCP_SERVERS,
+      ...(answer === undefined ? undefined : { workspaceId: answer.workspaceId }),
+    },
+  });
+
+  if (own === undefined) {
+    return (
+      <DrawnSetupCard
+        view={view}
+        mark={{ glyph: GLYPH.MCP_SERVER }}
+        onAct={undefined}
+        onSettings={onSettings}
+        onDismiss={undefined}
+      />
+    );
+  }
+
+  return (
+    <DrawnSetupCard
+      view={view}
+      mark={{ glyph: GLYPH.MCP_SERVER }}
+      onAct={signsIn ? signIn : () => router.push(proposedCustomMcpRoute(item.id))}
+      onSettings={onSettings}
+      onDismiss={
+        pending
+          ? undefined
+          : () => void own.sendAnswer({ ...EMPTY_INBOX_DRAFT, press: INBOX_REPLY.DECLINED })
+      }
+      note={own.note ?? (signsIn ? refusal : undefined)}
+      pending={pending || busy}
+    />
+  );
+}
+
+function PlainSetupAskCard({ item, answer }: SetupAskCardProps): ReactNode {
   const asked = setupItemAsked(item);
   const provider = asked === undefined ? undefined : setupAskCard(asked.ask, asked.reply).provider;
   const doors = useSetupDoors(provider);
@@ -280,8 +380,7 @@ export function SetupAskCard({
   return (
     <DrawnSetupCard
       view={view}
-      mac={mac}
-      managerFace={manager?.face}
+      mark={markOf(view, mac, manager?.face)}
       onAct={onAct}
       onEdit={editRoute === undefined ? undefined : () => router.push(editRoute)}
       onSettings={settings}
@@ -327,7 +426,7 @@ function SetupResultCard({ result }: { readonly result: SetupResult }) {
   return (
     <DrawnSetupCard
       view={view}
-      mac={false}
+      mark={markOf(view, false, undefined)}
       onAct={doors.undo(result)}
       onSettings={doors.settingsOf(result)}
       onDismiss={undefined}
