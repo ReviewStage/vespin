@@ -27,11 +27,9 @@ import {
   buttonStyle,
   containerRelativeFrame,
   environment,
-  fixedSize,
   foregroundStyle,
   frame,
   imageScale,
-  labelStyle,
   lineLimit,
   listRowBackground,
   listRowInsets,
@@ -39,8 +37,6 @@ import {
   listSectionMargins,
   listSectionSpacing,
   listStyle,
-  menuIndicator,
-  menuStyle,
   monospacedDigit,
   onAppear,
   onDisappear,
@@ -170,7 +166,7 @@ import {
   type SectionProgress,
   type SectionWordsAct,
 } from "./section-look.js";
-import { type BarMenu, BarMenuButton, BarMenuContent } from "./split-view.js";
+import { type BarMenu, BarMenuContent } from "./split-view.js";
 import { OpenSwipeProvider } from "./swipe-row.js";
 import { Text } from "./text.js";
 import { type BrandColors, clearOf, toneColor, useColors } from "./tokens/colors.js";
@@ -262,7 +258,6 @@ type RowListProps = {
   readonly searched?: string | undefined;
   readonly lead?: ReactNode | undefined;
   readonly scopes?: ListScopes | undefined;
-  readonly scopesMenu?: BarMenu | undefined;
   readonly narrowing?: ListScopes | undefined;
   readonly filters?: ListFilters | undefined;
   readonly empty?: ReactNode | undefined;
@@ -331,54 +326,16 @@ function EmptyRow({ children }: { readonly children: ReactNode }) {
   );
 }
 
-function ScopeRow({
-  scopes,
-  menu,
-}: {
-  readonly scopes: ListScopes;
-  readonly menu?: BarMenu | undefined;
-}) {
-  const colors = useColors();
-
-  if (menu === undefined) {
-    return (
-      <HStack
-        modifiers={[
-          listRowInsets({ leading: 0, trailing: 0, top: 0, bottom: 0 }),
-          listRowBackground("clear"),
-          listRowSeparator("hidden"),
-        ]}
-      >
-        <ScopeControl {...scopes} />
-      </HStack>
-    );
-  }
-
+function ScopeRow({ scopes }: { readonly scopes: ListScopes }) {
   return (
     <HStack
-      spacing={SPACE.S2}
-      alignment="center"
       modifiers={[
-        padding({ horizontal: SPACE.S4, top: SPACE.S1, bottom: SPACE.S2 }),
         listRowInsets({ leading: 0, trailing: 0, top: 0, bottom: 0 }),
         listRowBackground("clear"),
         listRowSeparator("hidden"),
       ]}
     >
-      <ScopeControl {...scopes} inset={false} />
-      <BarMenuButton
-        menu={menu}
-        modifiers={[
-          menuStyle("button"),
-          buttonStyle("bordered"),
-          SwiftModifiers.buttonBorderShape("circle"),
-          tint(colors.TEXT),
-          menuIndicator("hidden"),
-          labelStyle("iconOnly"),
-          fixedSize(),
-          accessibilityLabel(menu.label),
-        ]}
-      />
+      <ScopeControl {...scopes} />
     </HStack>
   );
 }
@@ -477,7 +434,6 @@ export function RowList({
   searched,
   lead,
   scopes,
-  scopesMenu,
   narrowing,
   filters,
   empty,
@@ -636,7 +592,7 @@ export function RowList({
                   <RowSidebarPickedContext value={sidebar ? selected : undefined}>
                     {lead === undefined || choosing !== undefined ? null : lead}
                     {scopes === undefined || choosing !== undefined ? null : (
-                      <ScopeRow scopes={scopes} menu={scopesMenu} />
+                      <ScopeRow scopes={scopes} />
                     )}
                     {narrowing === undefined || choosing !== undefined ? null : (
                       <ScopeRow scopes={narrowing} />
@@ -1598,7 +1554,6 @@ export function FabricRowList({
   searched,
   lead,
   scopes,
-  scopesMenu,
   narrowing,
   filters,
   empty,
@@ -1774,7 +1729,6 @@ export function FabricRowList({
                               {lead}
                               <ListScopeRows
                                 scopes={scopes}
-                                scopesMenu={scopesMenu}
                                 narrowing={narrowing}
                                 filters={filters}
                               />

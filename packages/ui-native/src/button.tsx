@@ -613,12 +613,7 @@ function ScopesPicker({
   );
 }
 
-export function ScopeControl({
-  label,
-  scopes,
-  look = SCOPE_LOOK.SEGMENTED,
-  inset = true,
-}: ListScopes & { readonly inset?: boolean | undefined }) {
+export function ScopeControl({ label, scopes, look = SCOPE_LOOK.SEGMENTED }: ListScopes) {
   if (look === SCOPE_LOOK.CHIPS) return <ScopeChips label={label} scopes={scopes} />;
 
   return (
@@ -630,7 +625,7 @@ export function ScopeControl({
         ...(look === SCOPE_LOOK.MENU
           ? [frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" })]
           : []),
-        ...(inset ? [padding({ horizontal: SPACE.S4, top: SPACE.S1, bottom: SPACE.S2 })] : []),
+        padding({ horizontal: SPACE.S4, top: SPACE.S1, bottom: SPACE.S2 }),
       ]}
     />
   );
