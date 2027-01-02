@@ -207,6 +207,7 @@
   --ui-popover-width-narrow: 280px;
   --ui-popover-width-regular: 340px;
   --ui-popover-width-wide: 420px;
+  --ui-popover-width-extra-wide: 500px;
   --ui-tab-max-width: 240px;
 
   --ui-label-fade: 20px;
@@ -429,6 +430,7 @@
   --ui-popover-width-narrow: 280px;
   --ui-popover-width-regular: 340px;
   --ui-popover-width-wide: 420px;
+  --ui-popover-width-extra-wide: 500px;
   --ui-tab-max-width: 240px;
 
   --ui-label-fade: 20px;

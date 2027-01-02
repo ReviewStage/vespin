@@ -5,7 +5,6 @@ import { meterPercent, meterWords, type UsageDisplayMode } from "@repo/features/
 import { loadingWords } from "@repo/features/words";
 import {
   cn,
-  OneLine,
   PROGRESS_SIZE,
   PROGRESS_TONE,
   PROGRESS_WIDTH,
@@ -93,55 +92,18 @@ function MeterBar({
   );
 }
 
-export function StackedUsageMeters({
-  rows,
-  endOf,
-}: {
-  rows: readonly PlanUsageRow[];
-  endOf: (at: number) => React.ReactNode;
-}): React.JSX.Element {
-  const now = useMinute();
-  const mode = useUsageDisplayMode();
-
-  return (
-    <div className="ui-usage-meters flex flex-col gap-ui-6 text-caption">
-      {rows.map((row, at) => (
-        <div key={row.label} className="flex items-center gap-ui-8" data-window={row.label}>
-          <div className="flex min-w-0 flex-1 flex-col gap-ui-4">
-            <span className="flex items-baseline gap-ui-8">
-              <OneLine className="min-w-0 flex-1">{row.label}</OneLine>
-              {row.resetsAt === undefined ? null : (
-                <Time
-                  at={row.resetsAt}
-                  now={now}
-                  look={TIME_LOOK.UNTIL}
-                  hint
-                  className="flex-none text-muted-foreground"
-                />
-              )}
-              <span className="flex-none tabular-nums">{meterWords(row.usedPercent, mode)}</span>
-            </span>
-            <MeterBar row={row} mode={mode} width={PROGRESS_WIDTH.FILL} />
-          </div>
-          <span className="flex size-control-compact flex-none items-center justify-center">
-            {endOf(at)}
-          </span>
-        </div>
-      ))}
-    </div>
-  );
-}
-
 export function UsageMeters({
   rows,
   heard,
   width = USAGE_METERS_WIDTH.METER,
   alignWith = rows,
+  endOf,
 }: {
   rows: readonly PlanUsageRow[];
   heard?: string | undefined;
   width?: UsageMetersWidth | undefined;
   alignWith?: readonly PlanUsageRow[] | undefined;
+  endOf?: ((at: number) => React.ReactNode) | undefined;
 }): React.JSX.Element {
   const { grid, bar } = WIDTHS[width];
   const now = useMinute();
@@ -150,8 +112,13 @@ export function UsageMeters({
 
   return (
     <div className="ui-usage-meters flex flex-col gap-ui-4 text-caption">
-      <div className={cn("grid items-center gap-x-ui-8 gap-y-ui-4", grid)}>
-        {rows.map((row) => (
+      <div
+        className={cn(
+          "grid items-center gap-x-ui-8 gap-y-ui-4",
+          endOf === undefined ? grid : "w-full grid-cols-usage-meters-fill-end",
+        )}
+      >
+        {rows.map((row, at) => (
           <div key={row.label} className="contents" data-window={row.label}>
             <Cell words={row.label} sizes={sizes.labels} className="text-muted-foreground" />
             <MeterBar row={row} mode={mode} width={bar} />
@@ -163,7 +130,7 @@ export function UsageMeters({
             <Cell
               words={row.resetsAt === undefined ? "" : untilText(row.resetsAt, now)}
               sizes={sizes.resets}
-              className="text-muted-foreground"
+              className="text-muted-foreground tabular-nums"
             >
               {row.resetsAt === undefined ? null : (
                 <Time
@@ -175,6 +142,11 @@ export function UsageMeters({
                 />
               )}
             </Cell>
+            {endOf === undefined ? null : (
+              <span className="flex size-control-compact items-center justify-center">
+                {endOf(at)}
+              </span>
+            )}
           </div>
         ))}
       </div>

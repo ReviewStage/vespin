@@ -192,7 +192,7 @@ test("Remaining turns every meter over and is saved", async () => {
   expect(writes(sent)).toEqual([
     { field: "usageDisplayMode", value: USAGE_DISPLAY_MODE.REMAINING },
   ]);
-  expect(document.body.textContent).toContain("62% left");
+  expect(document.body.textContent).toContain("62%");
   expect(document.body.textContent).not.toContain("38%");
 });
 

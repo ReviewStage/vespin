@@ -179,7 +179,5 @@ export function meterPercent(usedPercent: number, mode: UsageDisplayMode): numbe
 }
 
 export function meterWords(usedPercent: number, mode: UsageDisplayMode): string {
-  const words = percentWords(meterPercent(usedPercent, mode));
-
-  return mode === USAGE_DISPLAY_MODE.REMAINING ? `${words} left` : words;
+  return percentWords(meterPercent(usedPercent, mode));
 }

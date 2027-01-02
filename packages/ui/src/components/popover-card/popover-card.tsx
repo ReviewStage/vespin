@@ -4,7 +4,7 @@ import { Popover, PopoverContent } from "../../shadcn/popover.js";
 import { PopoverCardHead } from "../popover-panel/popover-panel.js";
 
 const CARD =
-  "ui-popover-card flex min-h-0 w-popover-regular flex-col gap-block-gap overflow-x-hidden overflow-y-auto overscroll-contain p-card-inset-snug text-caption focus-visible:outline-none";
+  "ui-popover-card flex min-h-0 w-popover-extra-wide flex-col gap-block-gap overflow-x-hidden overflow-y-auto overscroll-contain p-card-inset-snug text-caption focus-visible:outline-none";
 
 export function PopoverCard({
   title,

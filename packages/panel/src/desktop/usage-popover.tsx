@@ -59,7 +59,7 @@ import { SwitchRow } from "../settings/switch-row.js";
 import { usageRefreshAnswered, usageRefreshFailed } from "../settings/usage-refresh-outcome.js";
 import { usePlanUsageReread } from "../tasks/agent-payer.js";
 import { useWorkingToast } from "../toast.js";
-import { StackedUsageMeters } from "../usage-meters.js";
+import { USAGE_METERS_WIDTH, UsageMeters } from "../usage-meters.js";
 import { useUsagePreferences } from "../usage-preferences.js";
 import { useRowDrag } from "./use-row-drag.js";
 
@@ -236,18 +236,20 @@ function PlanMeters({
   provider,
   shown,
   display,
+  alignWith,
   onPin,
 }: {
   provider: PlanProvider;
   shown: UsagePlan;
   display: UsageDisplay;
+  alignWith: readonly PlanUsageRow[];
   onPin: (id: string) => void;
 }): React.JSX.Element {
   const { plan, name, problem, rows, heard } = shown;
   const windows = display.windows.filter((window) => window.planId === plan.id);
 
   return (
-    <div className="flex flex-col gap-ui-4">
+    <div className="flex flex-col gap-ui-4 pb-ui-8 last:pb-0 not-first:border-t not-first:border-border not-first:pt-ui-8">
       {name === undefined ? null : (
         <OneLine className="text-muted-foreground">
           <ReplayPrivate>{name}</ReplayPrivate>
@@ -255,8 +257,11 @@ function PlanMeters({
       )}
       {problem === undefined ? null : <span className="text-muted-foreground">{problem}</span>}
       {rows.length > 0 ? (
-        <StackedUsageMeters
+        <UsageMeters
           rows={rows}
+          heard={heard}
+          width={USAGE_METERS_WIDTH.FILL}
+          alignWith={alignWith}
           endOf={(at) => {
             const window = windows[at];
 
@@ -272,7 +277,6 @@ function PlanMeters({
       ) : problem === undefined ? (
         <span className="text-muted-foreground">{USAGE_WORDS.NO_USAGE}</span>
       ) : null}
-      {heard === undefined ? null : <span className="text-muted-foreground">{heard}</span>}
     </div>
   );
 }
@@ -308,6 +312,8 @@ function UsageProviders({
     if (value !== undefined) mutate({ field: APP_SETTING_SCHEMA.pinnedUsageWindows.field, value });
   };
 
+  const alignWith = providers.flatMap(({ plans }) => plans.flatMap(({ rows }) => rows));
+
   return (
     <OrderedSections
       label={USAGE_WORDS.TITLE}
@@ -322,6 +328,7 @@ function UsageProviders({
             provider={provider}
             shown={plan}
             display={display}
+            alignWith={alignWith}
             onPin={pin}
           />
         )),

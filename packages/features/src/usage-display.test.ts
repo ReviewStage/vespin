@@ -144,8 +144,8 @@ describe("usageProviderMoved", () => {
 describe("meterWords", () => {
   it("reads a percentage and a cap as what is used or what is left, adding up to 100", () => {
     expect(meterWords(38.5, USAGE_DISPLAY_MODE.USED)).toBe("39%");
-    expect(meterWords(38.5, USAGE_DISPLAY_MODE.REMAINING)).toBe("61% left");
-    expect(meterWords(80, USAGE_DISPLAY_MODE.REMAINING)).toBe("20% left");
+    expect(meterWords(38.5, USAGE_DISPLAY_MODE.REMAINING)).toBe("61%");
+    expect(meterWords(80, USAGE_DISPLAY_MODE.REMAINING)).toBe("20%");
     expect(meterPercent(104, USAGE_DISPLAY_MODE.REMAINING)).toBe(0);
   });
 });

@@ -247,6 +247,7 @@ const TASK_SURFACES = {
     "popover-narrow",
     "popover-regular",
     "popover-wide",
+    "popover-extra-wide",
     "image-diff-side",
     "snippet-pending",
     "pull-request-page",

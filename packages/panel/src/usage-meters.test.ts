@@ -65,7 +65,7 @@ test("meters drawn as what remains turn over the words, the bar, and the cap's m
 
   await settle();
 
-  expect(host.textContent).toContain("62% left");
+  expect(host.textContent).toContain("62%");
   expect(
     [...host.querySelectorAll<HTMLElement>("[data-slot=progress] [style]")].map((part) =>
       part.getAttribute("style"),
