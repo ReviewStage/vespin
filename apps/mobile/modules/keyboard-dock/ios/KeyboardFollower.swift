@@ -3,6 +3,16 @@ import UIKit
 let overlapStep: CGFloat = 0.5
 
 @MainActor
+public protocol KeyboardDockCarrier: UIView {}
+
+@MainActor
+private func carried(_ view: UIView) -> CGFloat {
+  sequence(first: view, next: { $0.superview }).reduce(0) { down, each in
+    each is any KeyboardDockCarrier ? down + each.transform.ty : down
+  }
+}
+
+@MainActor
 final class KeyboardFollower {
   var onMove: () -> Void = {}
 
@@ -39,12 +49,13 @@ final class KeyboardFollower {
 
   func keyboardTop(in view: UIView) -> CGFloat {
     guard let window = view.window, let tracker, tracker.window === window else { return view.bounds.maxY }
-    let guideTop = view.convert(tracker.bounds, from: tracker).maxY
+    let down = carried(view)
+    let guideTop = view.convert(tracker.bounds, from: tracker).maxY + down
     guard let accessory = typing?.inputAccessoryView, accessory.window != nil, !accessory.isHidden else {
       return guideTop
     }
 
-    let placed = accessory.convert(accessory.bounds, to: view)
+    let placed = accessory.convert(accessory.bounds, to: view).offsetBy(dx: 0, dy: down)
     return placed.maxY >= guideTop - overlapStep ? min(guideTop, placed.minY) : guideTop
   }
 

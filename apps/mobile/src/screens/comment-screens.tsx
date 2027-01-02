@@ -1,42 +1,26 @@
-import { signedInAccountId } from "@repo/credentials/snapshot";
 import { PRODUCT_PICTURE_KIND } from "@repo/features/analytics";
 import { descriptionBlocks } from "@repo/features/description-blocks";
-import {
-  COMMENT_ACT,
-  COMMENT_ACT_WORDS,
-  COMMENT_DELETE_QUESTION,
-  commentActs,
-} from "@repo/features/description-comment-model";
 import { COMMENT_NOTE } from "@repo/features/description-comment-notes";
 import {
   DESCRIPTION_COMMENT_SCOPE,
-  type DescriptionCommentEntry,
   type DescriptionCommentThread,
 } from "@repo/features/description-comment-wire";
 import { commentPlace, commentSubjectOf, linkOf, taskLinkStep } from "@repo/features/link-grammar";
 import { PICTURE_OWNER } from "@repo/features/picture-source-wire";
 import { loadingWords, readFailedWords } from "@repo/features/words";
 import { taskKey } from "@repo/features/workspace-key";
-import { selectAccount } from "@repo/host/app-state-reads";
 import { HELD_STANDING, type HeldRead, heldValue } from "@repo/host/held-read";
 import {
-  AskNote,
-  AttachedPictures,
   alertFailure,
   BAR_TITLE,
   BUTTON_LOOK,
   Composer,
-  ConfirmAsk,
-  DICTATION_PHASE,
-  EditingLine,
   EmptyState,
   GLYPH,
   GlassDock,
   glyphSymbol,
   NO_GROUND,
   PATH_PART,
-  type PillFieldHandle,
-  ROW_ACTION_TONE,
   Screen,
   ThreadPage,
   TRY_AGAIN_WORDS,
@@ -52,14 +36,8 @@ import {
   useCallback,
   useEffect,
   useMemo,
-  useRef,
   useState,
 } from "react";
-import { attachMenu } from "../attach-menu.js";
-import { copyWords } from "../copy-words.js";
-import { useAppState } from "../host/use-app-state.js";
-import { useMemberPictures } from "../member-pictures.js";
-import { useNewestNote } from "../newest-note.js";
 import { LINK_OPENS, useOpenLink } from "../open-link.js";
 import { useSheetAtHalf } from "../sheet-stack.js";
 import { openingThread, sentBack, standingThread } from "../tasks/comment-refusals.js";
@@ -70,12 +48,8 @@ import {
   commentAgents,
   forgetStartDrafts,
   type StartSpan,
-  threadMessages,
   threadOpen,
-  useCommentActs,
   useCommentMedia,
-  useCommentReactions,
-  useCommentReply,
   useCommentSettle,
   useCommentStart,
   useTaskCommentsRead,
@@ -84,9 +58,9 @@ import {
 import { type PageSpot, usePageCommentStart } from "../tasks/use-page-comments.js";
 import { type CommentTask, useCommentTask } from "../tasks/use-tasks.js";
 import { useBarRoom } from "../use-bar-room.js";
-import { useDictation } from "../use-dictation.js";
 import { useOnSignOut } from "../use-on-sign-out.js";
 import { PicturesProvider } from "../use-pictures.js";
+import { useCommentField, useCommentThreadPane } from "./comment-thread-pane.js";
 import { TaskMissing } from "./task-missing.js";
 
 const WORDS = {
@@ -191,25 +165,6 @@ export function CommentSheetBar({
           {WORDS.CLOSE}
         </Stack.Toolbar.Button>
       </Stack.Toolbar>
-    </>
-  );
-}
-
-function noAtWord(): void {}
-
-function copyThreadLink(link: string): void {
-  copyWords(link, "The comment's link could not be copied.");
-}
-
-function fieldHead(pictures: CommentReply["pictures"], note: string | undefined) {
-  const shown = [...pictures.attached, ...pictures.pending];
-
-  if (shown.length === 0 && note === undefined) return undefined;
-
-  return (
-    <>
-      <AttachedPictures pictures={shown} onDetach={pictures.detach} />
-      {note === undefined ? null : <AskNote words={note} />}
     </>
   );
 }
@@ -358,61 +313,19 @@ function CommentThread({
   const openLink = useOpenLink(overview?.task.workspaceId, LINK_OPENS.OUT_OF_SHEET);
   const comments = useTaskCommentsRead(overview?.task.id, pageId);
   const thread = heldValue(comments)?.find((each) => each.id === id);
-  const reply = useCommentReply(taskId, id);
   const media = useCommentMedia(overview?.task.id, thread);
   const settle = useCommentSettle(taskId);
-  const pictureOf = useMemberPictures();
-  const account = useAppState(selectAccount);
-  const readerId = account === undefined ? undefined : signedInAccountId(account);
-  const reacting = useCommentReactions(taskId, id, thread, readerId);
   const router = useRouter();
 
   const leave = useCallback(() => {
     if (router.canGoBack()) router.back();
   }, [router]);
 
-  const commentActsOf = useCommentActs(taskId, id, leave);
-  const editField = useRef<PillFieldHandle | null>(null);
-  const { editing } = commentActsOf;
-
   useFocusEffect(useCallback(() => standingThread(id, (to) => router.replace(to)), [id, router]));
 
   const task = overview?.task;
   const listedAgents = useAgentsOnTasks(task === undefined ? [] : [task.id], true);
-  const agents = commentAgents(listedAgents.map((agent) => ({ agent })));
   const path = commentPath(overview);
-
-  const replyDictated = useDictation(reply.words, reply.onWords);
-  const replyNote = useNewestNote([reply.note, replyDictated.note]);
-
-  const composer =
-    editing === undefined
-      ? {
-          placeholder: WORDS.REPLY,
-          words: reply.words,
-          onWords: reply.onWords,
-          sendable: reply.sendable,
-          onSend: reply.send,
-          head: fieldHead(reply.pictures, replyNote),
-          dictation: replyDictated.dictation,
-          addMenu: attachMenu(reply.pictures.attach),
-          onDropPictures: reply.pictures.drop,
-        }
-      : {
-          placeholder: WORDS.REPLY,
-          words: editing.words,
-          onWords: commentActsOf.onEditWords,
-          sendable: editing.words.trim() !== "",
-          saving: { onSave: commentActsOf.saveEdit },
-          focusAsk: commentActsOf.editAsk,
-          pills: { field: editField, onAtWord: noAtWord, files: editing.files },
-          head: (
-            <>
-              <EditingLine onCancel={commentActsOf.cancelEdit} />
-              {editing.note === undefined ? null : <AskNote words={editing.note} />}
-            </>
-          ),
-        };
 
   const place =
     task === undefined
@@ -428,63 +341,17 @@ function CommentThread({
       ? undefined
       : linkOf(place, overview.workspace.slug ?? overview.workspace.id);
 
-  const menuOf = (entry: DescriptionCommentEntry) => {
-    const acts = thread === undefined ? [] : commentActs(thread, entry, readerId);
+  const pane = useCommentThreadPane({
+    taskId,
+    threadId: id,
+    thread,
+    agents: commentAgents(listedAgents.map((agent) => ({ agent }))),
+    media,
+    link,
+    onThreadGone: leave,
+  });
 
-    const copies =
-      link === undefined
-        ? []
-        : [
-            {
-              label: WORDS.COPY_LINK,
-              symbol: GLYPH.LINK,
-              tone: ROW_ACTION_TONE.NEUTRAL,
-              onPress: () => copyThreadLink(link),
-            },
-          ];
-
-    const edits = acts.includes(COMMENT_ACT.EDIT)
-      ? [
-          {
-            label: COMMENT_ACT_WORDS[COMMENT_ACT.EDIT],
-            symbol: GLYPH.EDIT,
-            tone: ROW_ACTION_TONE.NEUTRAL,
-            onPress: () => {
-              if (replyDictated.dictation?.phase === DICTATION_PHASE.RECORDING) {
-                replyDictated.dictation.onFinish();
-              }
-
-              commentActsOf.startEdit(entry);
-            },
-          },
-        ]
-      : [];
-
-    const deletes = acts.flatMap((act) =>
-      act === COMMENT_ACT.EDIT
-        ? []
-        : [
-            {
-              label: COMMENT_ACT_WORDS[act],
-              symbol: GLYPH.DELETE,
-              tone: ROW_ACTION_TONE.DESTRUCTIVE,
-              onPress: () => commentActsOf.askDelete({ act, entryId: entry.id }),
-            },
-          ],
-    );
-
-    return [copies, edits, deletes].filter((group) => group.length > 0);
-  };
-
-  const drawn =
-    thread === undefined
-      ? undefined
-      : threadMessages(thread, agents, pictureOf, media, menuOf, reacting.offersOf);
-
-  const question =
-    commentActsOf.deleting === undefined
-      ? undefined
-      : COMMENT_DELETE_QUESTION[commentActsOf.deleting.act];
+  const { drawn } = pane;
 
   const page =
     thread === undefined || task === undefined || drawn === undefined ? undefined : (
@@ -527,21 +394,10 @@ function CommentThread({
         <Screen clear={half}>
           <ThreadMissing taskId={taskId} pageId={pageId} overview={overview} comments={comments} />
         </Screen>
-      ) : threadOpen(thread) || editing !== undefined ? (
-        <GlassDock bar={<Composer {...composer} />}>{page}</GlassDock>
       ) : (
-        <GlassDock bar={null}>{page}</GlassDock>
+        <GlassDock bar={pane.bar}>{page}</GlassDock>
       )}
-      {reacting.sheet}
-      <ConfirmAsk
-        title={question?.title}
-        message={question?.message}
-        act={question?.act ?? ""}
-        destructive
-        presented={question !== undefined}
-        onAct={commentActsOf.confirmDelete}
-        onDismiss={commentActsOf.dismissDelete}
-      />
+      {pane.asks}
     </LinkWorkspace>
   );
 }
@@ -586,21 +442,7 @@ function NewCommentSheet({
   const bar = useBarRoom();
   const openLink = useOpenLink(overview?.task.workspaceId, LINK_OPENS.OUT_OF_SHEET);
   const path = commentPath(overview);
-  const dictated = useDictation(start.words, start.onWords);
-  const note = useNewestNote([start.note, dictated.note]);
-
-  const composer = {
-    placeholder: WORDS.ADD_COMMENT,
-    autoFocus: true,
-    words: start.words,
-    onWords: start.onWords,
-    sendable: start.sendable,
-    onSend: start.onSend,
-    head: fieldHead(start.pictures, note),
-    dictation: dictated.dictation,
-    addMenu: attachMenu(start.pictures.attach),
-    onDropPictures: start.pictures.drop,
-  };
+  const field = useCommentField(start, start.onSend);
 
   return (
     <LinkWorkspace id={overview?.task.workspaceId}>
@@ -608,7 +450,7 @@ function NewCommentSheet({
       {heading === undefined ? (
         <Screen clear={half}>{empty}</Screen>
       ) : (
-        <GlassDock bar={<Composer {...composer} />}>
+        <GlassDock bar={<Composer placeholder={WORDS.ADD_COMMENT} autoFocus {...field} />}>
           <ThreadPage
             quoted
             bar={bar}

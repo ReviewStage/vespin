@@ -34,9 +34,10 @@ import {
   BUZZ,
   buzz,
   type ChatReact,
+  type CommentedMedia,
   type LongPressGroup,
   type MarkedWords,
-  type PictureById,
+  type PictureRef,
   THREAD_MEDIA,
   type ThreadEvent,
   type ThreadMedia,
@@ -47,7 +48,8 @@ import { File } from "expo-file-system";
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { type ReactionOffering, useReactionOffers } from "../agents/use-reaction-offers.js";
 import type { PictureOf } from "../member-pictures.js";
-import { FileGone, type ServiceFile, serviceFile } from "../service-file.js";
+import { useInPlaceWhileMounted } from "../refusal-place.js";
+import { commentFile, FileGone, type ServiceFile, serviceFile } from "../service-file.js";
 import {
   type AttachedPictures,
   type HeldPicture,
@@ -55,7 +57,12 @@ import {
 } from "../use-attached-pictures.js";
 import { usePictures } from "../use-pictures.js";
 import { useWrite, WRITE_SUBJECT } from "../use-write.js";
-import { commentMarks, commentReactParams } from "./comment-reactions.js";
+import {
+  commentMarks,
+  commentReactParams,
+  taskNamed,
+  threadOfComment,
+} from "./comment-reactions.js";
 import {
   forgetStartDrafts,
   keepStartDraft,
@@ -67,6 +74,7 @@ import {
   startDraftGeneration,
   startDraftOf,
 } from "./comment-start-drafts.js";
+import { mediaCommentStart } from "./media-comments-model.js";
 import type { TaskAgentLine } from "./use-tasks.js";
 
 export { forgetStartDrafts, type StartSpan };
@@ -86,7 +94,7 @@ type CommentFilesRead = ReadonlyMap<string, CommentFileRead>;
 const NOTHING_READ: CommentFilesRead = new Map();
 
 export interface CommentMedia {
-  readonly pictureOf: (attachmentId: string) => PictureById;
+  readonly pictureOf: (attachmentId: string) => PictureRef | null | undefined;
   readonly retryPicture: (attachmentId: string) => void;
   readonly readOf: (attachmentId: string) => CommentFileRead | undefined;
   readonly retry: (attachmentId: string) => void;
@@ -107,10 +115,8 @@ async function fileSize(file: DescriptionCommentFile, read: ServiceFile): Promis
   return linesLabel(await new File(read.uri).text());
 }
 
-function threadFiles(
-  thread: DescriptionCommentThread | undefined,
-): readonly DescriptionCommentFile[] {
-  return thread === undefined ? [] : threadComments(thread).flatMap((entry) => entry.files ?? []);
+function threadFiles(thread: DescriptionCommentThread): readonly DescriptionCommentFile[] {
+  return threadComments(thread).flatMap((entry) => entry.files ?? []);
 }
 
 export function useTaskCommentsRead(
@@ -269,41 +275,28 @@ export function threadMessages(
   };
 }
 
-export function useCommentMedia(
-  taskId: string | undefined,
-  thread: DescriptionCommentThread | undefined,
-): CommentMedia {
-  const acts = useHostActs();
+type ReadFile = (file: DescriptionCommentFile) => Promise<ServiceFile>;
+
+function useFilesRead(
+  files: readonly DescriptionCommentFile[],
+  readFile: ReadFile,
+): Pick<CommentMedia, "readOf" | "retry"> {
   const [read, setRead] = useState<CommentFilesRead>(NOTHING_READ);
-
-  const pictureIds = useMemo(
-    () =>
-      taskId === undefined
-        ? []
-        : threadFiles(thread)
-            .filter(pictured)
-            .map((file) => file.attachmentId),
-    [taskId, thread],
-  );
-
-  const pictures = usePictures(PICTURE_OWNER.TASK, taskId ?? "", pictureIds);
   const [round, setRound] = useState(0);
   const asked = useRef(new Set<string>());
 
   useEffect(() => {
-    if (taskId === undefined || thread === undefined) return;
-
     const landed = (id: string, file: CommentFileRead) => {
       setRead((held) => new Map(held).set(id, file));
     };
 
-    for (const file of threadFiles(thread).filter((each) => !pictured(each))) {
+    for (const file of files) {
       const id = file.attachmentId;
 
       if (asked.current.has(id)) continue;
       asked.current.add(id);
 
-      serviceFile(acts, { owner: PICTURE_OWNER.TASK, taskId, attachmentId: id }, file.name)
+      readFile(file)
         .then(async (read) => {
           landed(id, { source: read.uri, size: await fileSize(file, read) });
         })
@@ -311,12 +304,10 @@ export function useCommentMedia(
           landed(id, { source: null, size: undefined, gone: cause instanceof FileGone });
         });
     }
-  }, [acts, taskId, thread, round]);
+  }, [files, readFile, round]);
 
   return useMemo(
     () => ({
-      pictureOf: pictures.refOf,
-      retryPicture: pictures.retry,
       readOf: (attachmentId) => read.get(attachmentId),
       retry: (attachmentId) => {
         asked.current.delete(attachmentId);
@@ -329,7 +320,64 @@ export function useCommentMedia(
         setRound((at) => at + 1);
       },
     }),
-    [pictures, read],
+    [read],
+  );
+}
+
+const NO_FILES: readonly DescriptionCommentFile[] = [];
+
+export function useCommentMedia(
+  taskId: string | undefined,
+  thread: DescriptionCommentThread | undefined,
+): CommentMedia {
+  const acts = useHostActs();
+
+  const files = useMemo(
+    () => (taskId === undefined || thread === undefined ? NO_FILES : threadFiles(thread)),
+    [taskId, thread],
+  );
+
+  const pictureIds = useMemo(
+    () => files.filter(pictured).map((file) => file.attachmentId),
+    [files],
+  );
+
+  const others = useMemo(() => files.filter((file) => !pictured(file)), [files]);
+  const pictures = usePictures(PICTURE_OWNER.TASK, taskId ?? "", pictureIds);
+
+  const readFile = useCallback<ReadFile>(
+    ({ attachmentId, name }) =>
+      serviceFile(acts, { owner: PICTURE_OWNER.TASK, taskId: taskId ?? "", attachmentId }, name),
+    [acts, taskId],
+  );
+
+  const { readOf, retry } = useFilesRead(others, readFile);
+
+  return useMemo(
+    () => ({ pictureOf: pictures.refOf, retryPicture: pictures.retry, readOf, retry }),
+    [pictures, readOf, retry],
+  );
+}
+
+export function useThreadsMedia(threads: readonly DescriptionCommentThread[]): CommentMedia {
+  const acts = useHostActs();
+  const files = useMemo(() => threads.flatMap(threadFiles), [threads]);
+
+  const readFile = useCallback<ReadFile>(
+    ({ attachmentId, name }) => commentFile(acts, attachmentId, name),
+    [acts],
+  );
+
+  const { readOf, retry } = useFilesRead(files, readFile);
+
+  return useMemo(
+    () => ({
+      pictureOf: (attachmentId) => readOf(attachmentId)?.source,
+      retryPicture: retry,
+      readOf,
+      retry,
+    }),
+    [readOf, retry],
   );
 }
 
@@ -363,14 +411,23 @@ export function sameSend(
   );
 }
 
-export function useCommentReply(taskId: string, threadId: string): CommentReply {
-  const acts = useHostActs();
+interface CommentPost<Answer> {
+  readonly post: (
+    key: string,
+    words: string,
+    attachments: readonly AgentAttachment[] | undefined,
+  ) => PromiseLike<Answer>;
+  readonly refused: (answer: Answer) => string | undefined;
+}
+
+function useCommentSend<Answer>({ post, refused }: CommentPost<Answer>): CommentReply {
   const write = useWrite();
   const [words, setWords] = useState("");
   const sent = useRef<SentReply | undefined>(undefined);
   const out = useRef(new Set<string>());
   const [note, setNote] = useState<string | undefined>(undefined);
   const pictures = useAttachedPictures(setNote);
+  const whileMounted = useInPlaceWhileMounted();
 
   return useMemo(() => {
     const send = (typed: string): boolean => {
@@ -394,32 +451,18 @@ export function useCommentReply(taskId: string, threadId: string): CommentReply 
       sent.current = { words: kept, files, key };
       setNote(undefined);
       const carried = pictures.take();
+      const attachments = carried.length === 0 ? undefined : carried.map(({ file }) => file);
 
-      write(
-        () =>
-          acts[ACT_KIND.TASKS_COMMENT_ACT]({
-            taskId: taskId,
-            threadId,
-            action: {
-              action: DESCRIPTION_COMMENT_ACTION.REPLY,
-              clientKey: key,
-              words: kept,
-              ...(carried.length === 0
-                ? undefined
-                : { attachments: carried.map(({ file }) => file) }),
-            },
-          }),
-        {
-          refused: (answer) => ("thread" in answer ? undefined : COMMENT_NOTE.NOT_POSTED),
-          unanswered: COMMENT_NOTE.NOT_POSTED,
-          inPlace: (said) => {
-            setWords((now) => (now.trim() === "" ? kept : `${kept}\n\n${now}`));
-            pictures.putBack(carried);
-            setNote(said);
-          },
-          went: BUZZ.LIGHT,
-        },
-      )
+      write(() => post(key, kept, attachments), {
+        refused,
+        unanswered: COMMENT_NOTE.NOT_POSTED,
+        inPlace: whileMounted((said) => {
+          setWords((now) => (now.trim() === "" ? kept : `${kept}\n\n${now}`));
+          pictures.putBack(carried);
+          setNote(said);
+        }),
+        went: BUZZ.LIGHT,
+      })
         .then((went) => {
           if (went && sent.current?.key === key) sent.current = undefined;
         })
@@ -436,10 +479,52 @@ export function useCommentReply(taskId: string, threadId: string): CommentReply 
       send,
       note,
     };
-  }, [acts, write, taskId, threadId, words, note, pictures]);
+  }, [write, post, refused, words, note, pictures, whileMounted]);
 }
 
-export function useCommentSettle(taskId: string): (thread: DescriptionCommentThread) => void {
+function replyRefusal(answer: CommentActAnswer): string | undefined {
+  return "thread" in answer ? undefined : COMMENT_NOTE.NOT_POSTED;
+}
+
+export function useCommentReply(taskId: string | undefined, threadId: string): CommentReply {
+  const acts = useHostActs();
+
+  const post = useCallback<CommentPost<CommentActAnswer>["post"]>(
+    (clientKey, words, attachments) =>
+      acts[ACT_KIND.TASKS_COMMENT_ACT]({
+        ...taskNamed(taskId),
+        threadId,
+        action: {
+          action: DESCRIPTION_COMMENT_ACTION.REPLY,
+          clientKey,
+          words,
+          ...(attachments === undefined ? undefined : { attachments }),
+        },
+      }),
+    [acts, taskId, threadId],
+  );
+
+  return useCommentSend({ post, refused: replyRefusal });
+}
+
+export function useMediaCommentStart(media: CommentedMedia): CommentReply {
+  const acts = useHostActs();
+  const { id, name } = media;
+
+  const post = useCallback<CommentPost<CommentStartAnswer>["post"]>(
+    (clientKey, words, attachments) =>
+      acts[ACT_KIND.TASKS_COMMENT_START]({
+        start: mediaCommentStart({ id, name }, clientKey, words, attachments),
+      }),
+    [acts, id, name],
+  );
+
+  return useCommentSend({ post, refused: startRefusal });
+}
+
+export function useCommentSettle(
+  taskId: string | undefined,
+): (thread: DescriptionCommentThread) => void {
   const acts = useHostActs();
   const write = useWrite();
 
@@ -451,7 +536,7 @@ export function useCommentSettle(taskId: string): (thread: DescriptionCommentThr
     void write(
       () =>
         acts[ACT_KIND.TASKS_COMMENT_ACT]({
-          taskId,
+          ...taskNamed(taskId),
           threadId: thread.id,
           action: { action },
         }),
@@ -467,30 +552,34 @@ export function useCommentSettle(taskId: string): (thread: DescriptionCommentThr
 }
 
 export function useCommentReactions(
-  taskId: string,
-  threadId: string,
-  thread: DescriptionCommentThread | undefined,
+  taskId: string | undefined,
+  threads: readonly DescriptionCommentThread[],
   readerId: string | undefined,
 ): ReactionOffering {
   const acts = useHostActs();
   const write = useWrite();
 
   const marksOf = useCallback(
-    (entryId: string) => commentMarks(thread, entryId, readerId),
-    [thread, readerId],
+    (entryId: string) => commentMarks(threadOfComment(threads, entryId), entryId, readerId),
+    [threads, readerId],
   );
 
   const react = useCallback<ChatReact>(
-    (press) =>
+    (press) => {
+      const thread = threadOfComment(threads, press.messageId);
+
+      if (thread === undefined) return;
+
       void write(
-        () => acts[ACT_KIND.TASKS_COMMENT_ACT](commentReactParams(taskId, threadId, press)),
+        () => acts[ACT_KIND.TASKS_COMMENT_ACT](commentReactParams(taskId, thread.id, press)),
         {
           refused: changeRefusal,
           unanswered: COMMENT_NOTE.NOT_CHANGED,
           went: BUZZ.SELECTION,
         },
-      ),
-    [acts, write, taskId, threadId],
+      );
+    },
+    [acts, write, taskId, threads],
   );
 
   return useReactionOffers(marksOf, react);
@@ -530,16 +619,16 @@ function changeRefusal(answer: CommentActAnswer): string | undefined {
   return "refused" in answer ? commentRefusalNote(answer.refused) : COMMENT_NOTE.NOT_CHANGED;
 }
 
-export function startRefusal(
-  answer: Awaited<ReturnType<ActPortClient[typeof ACT_KIND.TASKS_COMMENT_START]>>,
-): string | undefined {
+type CommentStartAnswer = Awaited<ReturnType<ActPortClient[typeof ACT_KIND.TASKS_COMMENT_START]>>;
+
+export function startRefusal(answer: CommentStartAnswer): string | undefined {
   if ("thread" in answer) return undefined;
 
   return "refused" in answer ? commentRefusalNote(answer.refused) : COMMENT_NOTE.NOT_POSTED;
 }
 
 export function useCommentActs(
-  taskId: string,
+  taskId: string | undefined,
   threadId: string,
   onThreadGone: () => void,
 ): CommentActs {
@@ -568,7 +657,7 @@ export function useCommentActs(
       void write(
         () =>
           acts[ACT_KIND.TASKS_COMMENT_ACT]({
-            taskId,
+            ...taskNamed(taskId),
             threadId,
             action: { action: DESCRIPTION_COMMENT_ACTION.EDIT, entry: entryId, words: kept },
           }),
@@ -604,11 +693,14 @@ export function useCommentActs(
 
       if (deleting.act === COMMENT_ACT.DELETE_THREAD) onThreadGone();
 
-      void write(() => acts[ACT_KIND.TASKS_COMMENT_ACT]({ taskId, threadId, action }), {
-        refused: changeRefusal,
-        unanswered: COMMENT_NOTE.NOT_CHANGED,
-        went: BUZZ.WARNING,
-      });
+      void write(
+        () => acts[ACT_KIND.TASKS_COMMENT_ACT]({ ...taskNamed(taskId), threadId, action }),
+        {
+          refused: changeRefusal,
+          unanswered: COMMENT_NOTE.NOT_CHANGED,
+          went: BUZZ.WARNING,
+        },
+      );
     };
 
     return {

@@ -102,7 +102,7 @@ private let dragToClose: CGFloat = 110
 
 private let flingToClose: CGFloat = 800
 
-private func fitted(_ size: CGSize, in rect: CGRect) -> CGRect {
+func fitted(_ size: CGSize, in rect: CGRect) -> CGRect {
   guard size.width > 0, size.height > 0 else { return rect }
   let scale = min(rect.width / size.width, rect.height / size.height)
   let fit = CGSize(width: size.width * scale, height: size.height * scale)
@@ -167,6 +167,12 @@ private let commentPadding: CGFloat = 12
 private let commentCountGap: CGFloat = 4
 
 private let commentMostCount = 99
+
+private let shrunkCornerRadius: CGFloat = 10
+
+private let pullToClose: CGFloat = 0.3
+
+private let flingToRest: CGFloat = 700
 
 private let scrubberFadeWidth: CGFloat = 24
 
@@ -285,6 +291,11 @@ enum ViewedKind: String {
   case video
 }
 
+struct CommentedMedia {
+  let id: String
+  let name: String
+}
+
 struct PictureEntry {
   let kind: ViewedKind
   let headers: [String: String]
@@ -293,7 +304,7 @@ struct PictureEntry {
   let title: String
   let subtitle: String?
   let caption: String?
-  let comments: Int?
+  let media: CommentedMedia?
   let startSeconds: Double?
   let mark: TitleMark?
   let first: UIImage?
@@ -306,8 +317,12 @@ protocol ViewerPage: UIViewController {
   var image: UIImage? { get }
   func pictureFrame(in space: UIView) -> CGRect?
   func hidePicture(_ hidden: Bool)
-  func setChromeHidden(_ hidden: Bool)
+  func setChromeHidden(_ hidden: Bool, animated: Bool)
   func carry(_ transform: CGAffineTransform)
+  func restingFrame() -> CGRect
+  func resetZoom()
+  func round(_ radius: CGFloat)
+  func unround()
 }
 
 private func videoAsset(_ entry: PictureEntry) -> AVURLAsset {
@@ -367,15 +382,31 @@ final class VideoPage: UIViewController, ViewerPage {
 
   func hidePicture(_ hidden: Bool) { stage.isHidden = hidden }
 
-  func setChromeHidden(_ hidden: Bool) {}
+  func setChromeHidden(_ hidden: Bool, animated: Bool) {}
 
   func carry(_ transform: CGAffineTransform) { stage.transform = transform }
+
+  func restingFrame() -> CGRect {
+    let size = playing.playerLayer.isReadyForDisplay ? playing.playerLayer.videoRect.size : entry.first?.size
+    return size.map { fitted($0, in: view.bounds) } ?? view.bounds
+  }
+
+  func resetZoom() {}
+
+  func round(_ radius: CGFloat) {}
+
+  func unround() {}
+
+  override func viewDidLayoutSubviews() {
+    super.viewDidLayoutSubviews()
+    stage.bounds.size = view.bounds.size
+    stage.center = CGPoint(x: view.bounds.midX, y: view.bounds.midY)
+  }
 
   override func viewDidLoad() {
     super.viewDidLoad()
     stage.frame = view.bounds
     stage.accessibilityIdentifier = "ph-no-capture"
-    stage.autoresizingMask = [.flexibleWidth, .flexibleHeight]
     view.addSubview(stage)
 
     poster.image = entry.first
@@ -480,9 +511,9 @@ final class PicturePage: UIViewController, ViewerPage, UIScrollViewDelegate, UIG
 
   func hidePicture(_ hidden: Bool) { imageView.isHidden = hidden }
 
-  func setChromeHidden(_ hidden: Bool) {
+  func setChromeHidden(_ hidden: Bool, animated: Bool) {
     chromeHidden = hidden
-    liveText.setSupplementaryInterfaceHidden(hidden, animated: true)
+    liveText.setSupplementaryInterfaceHidden(hidden, animated: animated)
   }
 
   func keepLiveText(above room: CGFloat) {
@@ -498,12 +529,27 @@ final class PicturePage: UIViewController, ViewerPage, UIScrollViewDelegate, UIG
 
   func carry(_ transform: CGAffineTransform) { scroll.transform = transform }
 
+  func restingFrame() -> CGRect {
+    imageView.image.map { fitted($0.size, in: view.bounds) } ?? view.bounds
+  }
+
+  func resetZoom() {
+    if zoomedIn { fitPicture() }
+  }
+
+  func round(_ radius: CGFloat) {
+    if radius > 0 { imageView.clipsToBounds = true }
+    imageView.layer.cornerCurve = .continuous
+    imageView.layer.cornerRadius = radius
+  }
+
+  func unround() { imageView.clipsToBounds = false }
+
   override func viewDidLoad() {
     super.viewDidLoad()
     view.backgroundColor = .clear
 
     scroll.frame = view.bounds
-    scroll.autoresizingMask = [.flexibleWidth, .flexibleHeight]
     scroll.delegate = self
     scroll.minimumZoomScale = 1
     scroll.maximumZoomScale = mostZoom
@@ -535,6 +581,8 @@ final class PicturePage: UIViewController, ViewerPage, UIScrollViewDelegate, UIG
 
   override func viewDidLayoutSubviews() {
     super.viewDidLayoutSubviews()
+    scroll.bounds.size = view.bounds.size
+    scroll.center = CGPoint(x: view.bounds.midX, y: view.bounds.midY)
     if zoomedIn { centerPicture() } else { fitPicture() }
   }
 
@@ -1353,11 +1401,11 @@ private final class CommentButton: UIButton {
   @available(*, unavailable)
   required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
 
-  func show(_ comments: Int?) {
-    isHidden = comments == nil
-    let count = comments ?? 0
-    configuration?.title = count == 0 ? nil : count > commentMostCount ? "\(commentMostCount)+" : "\(count)"
-    accessibilityLabel = "Comments, \(count)"
+  func show(_ media: CommentedMedia?, count: Int?) {
+    isHidden = media == nil
+    let open = count ?? 0
+    configuration?.title = open == 0 ? nil : open > commentMostCount ? "\(commentMostCount)+" : "\(open)"
+    accessibilityLabel = count.map { "Comments, \($0)" } ?? "Comments"
   }
 }
 
@@ -1376,8 +1424,25 @@ private final class PassThroughStack: UIStackView {
 }
 
 final class PictureViewerController: UIPageViewController, UIPageViewControllerDataSource, UIPageViewControllerDelegate, UIGestureRecognizerDelegate {
+  static weak var commented: PictureViewerController?
+
+  let id = UUID().uuidString
+  var counts: [String: Int] = [:] {
+    didSet { showCount() }
+  }
+  private let report: (String, [String: Any?]) -> Void
   private let entries: [PictureEntry]
   private let drag = UIPanGestureRecognizer()
+  private let pull = UIPanGestureRecognizer()
+  private let cover = UIControl()
+  private var sheet: CommentSheetController?
+  private var commenting = false
+  private var settling: UIViewPropertyAnimator?
+  private var pulling = false
+  private var pulledFrom: CGFloat = 0
+  private weak var pullTouched: UIView?
+  private var keyboardTop = CGFloat.greatestFiniteMagnitude
+  private var appeared = false
   private var barsHidden = false
   private let topBar = PassThroughView()
   private var topBarTopConstraint: NSLayoutConstraint?
@@ -1400,8 +1465,9 @@ final class PictureViewerController: UIPageViewController, UIPageViewControllerD
   private let decoded = NSCache<NSNumber, UIImage>()
   fileprivate var zoom: PictureZoom?
 
-  init(entries: [PictureEntry], index: Int) {
+  init(entries: [PictureEntry], index: Int, report: @escaping (String, [String: Any?]) -> Void) {
     self.entries = entries
+    self.report = report
     decoded.countLimit = decodedCacheCount
     decoded.totalCostLimit = decodedCacheBytes
     super.init(transitionStyle: .scroll, navigationOrientation: .horizontal, options: [.interPageSpacing: pageGap])
@@ -1453,6 +1519,7 @@ final class PictureViewerController: UIPageViewController, UIPageViewControllerD
     placeTopBar()
     placeBottomBar()
     placeCaption()
+    placeComments()
     registerForTraitChanges([
       UITraitVerticalSizeClass.self,
       UITraitUserInterfaceStyle.self,
@@ -1470,9 +1537,22 @@ final class PictureViewerController: UIPageViewController, UIPageViewControllerD
     if let at = shown?.index { name(at) }
   }
 
+  override func viewDidAppear(_ animated: Bool) {
+    super.viewDidAppear(animated)
+    appeared = true
+    presentingViewController?.view.accessibilityElementsHidden = true
+    reportShown()
+  }
+
   override func viewWillDisappear(_ animated: Bool) {
     super.viewWillDisappear(animated)
+    if isBeingDismissed { presentingViewController?.view.accessibilityElementsHidden = false }
     sharing?.cancel()
+  }
+
+  override func viewDidDisappear(_ animated: Bool) {
+    super.viewDidDisappear(animated)
+    if isBeingDismissed, sheet != nil { report("onClosed", ["viewer": id]) }
   }
 
   private func barButton(_ symbol: String, weight: UIImage.SymbolWeight, id: String, label: String, onPress: @escaping () -> Void) -> UIButton {
@@ -1536,7 +1616,7 @@ final class PictureViewerController: UIPageViewController, UIPageViewControllerD
     toolbarHeightConstraint?.constant = compact ? toolbarCompactHeight : toolbarHeight
     bottomBarBottomConstraint?.constant = bottomInset
     topBar.isHidden = barsHidden
-    topBar.alpha = barsHidden ? 0 : 1
+    topBar.alpha = barsHidden || commenting ? 0 : 1
   }
 
   private var bottomInset: CGFloat { isCompactVertical ? -toolbarCompactBottomInset : 0 }
@@ -1602,6 +1682,7 @@ final class PictureViewerController: UIPageViewController, UIPageViewControllerD
   override func viewDidLayoutSubviews() {
     super.viewDidLayoutSubviews()
     (shown as? PicturePage)?.keepLiveText(above: chromeRoom)
+    layoutComments()
     let wraps = min(view.layoutMarginsGuide.layoutFrame.width, captionMostWidth) - captionPadding * 2
     guard wraps > 0, captionLabel.preferredMaxLayoutWidth != wraps else { return }
     captionLabel.preferredMaxLayoutWidth = wraps
@@ -1686,7 +1767,8 @@ final class PictureViewerController: UIPageViewController, UIPageViewControllerD
     titlePill.isHidden = entry.title.isEmpty && subtitle == nil
     captionLabel.text = entry.caption
     captionBox.isHidden = entry.caption == nil || barsHidden
-    commentButton.show(entry.comments)
+    showCount()
+    reportShown()
     viewIfLoaded?.setNeedsLayout()
     follow((shown as? VideoPage)?.player)
   }
@@ -1703,7 +1785,7 @@ final class PictureViewerController: UIPageViewController, UIPageViewControllerD
 
   private func restLater() {
     rest?.cancel()
-    guard playback.isPlaying, !barsHidden, !UIAccessibility.isVoiceOverRunning else { return }
+    guard playback.isPlaying, !barsHidden, !commenting, !UIAccessibility.isVoiceOverRunning else { return }
     rest = Task { [weak self] in
       try? await Task.sleep(for: .seconds(restSeconds))
       guard !Task.isCancelled, let self else { return }
@@ -1754,13 +1836,13 @@ final class PictureViewerController: UIPageViewController, UIPageViewControllerD
 
   func pageViewController(_ pageViewController: UIPageViewController, willTransitionTo pendingViewControllers: [UIViewController]) {
     for case let pending as ViewerPage in pendingViewControllers {
-      pending.setChromeHidden(barsHidden)
+      pending.setChromeHidden(barsHidden, animated: true)
       (pending as? PicturePage)?.keepLiveText(above: chromeRoom)
     }
   }
 
   func pageViewController(_ pageViewController: UIPageViewController, didFinishAnimating finished: Bool, previousViewControllers: [UIViewController], transitionCompleted completed: Bool) {
-    shown?.setChromeHidden(barsHidden)
+    shown?.setChromeHidden(barsHidden, animated: true)
     if completed, let at = shown?.index {
       sharing?.cancel()
       name(at)
@@ -1773,9 +1855,9 @@ final class PictureViewerController: UIPageViewController, UIPageViewControllerD
     let hiding = barsHidden
     let captioned = shown?.entry.caption != nil
     for case let page as ViewerPage in children {
-      page.setChromeHidden(hiding)
+      page.setChromeHidden(hiding, animated: true)
     }
-    shown?.setChromeHidden(hiding)
+    shown?.setChromeHidden(hiding, animated: true)
     if !hiding {
       topBar.alpha = 0
       topBar.isHidden = false
@@ -1802,6 +1884,7 @@ final class PictureViewerController: UIPageViewController, UIPageViewControllerD
   }
 
   func gestureRecognizer(_ gesture: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+    if gesture === pull { pullTouched = touch.view }
     guard gesture === drag else { return true }
     if !topBar.isHidden, let touched = touch.view, touched.isDescendant(of: topBar) {
       return false
@@ -1813,9 +1896,21 @@ final class PictureViewerController: UIPageViewController, UIPageViewControllerD
   }
 
   func gestureRecognizerShouldBegin(_ gesture: UIGestureRecognizer) -> Bool {
+    if gesture === pull { return pullBegins() }
     guard gesture === drag else { return true }
     let velocity = drag.velocity(in: view)
-    return !(shown?.zoomedIn ?? false) && velocity.y > 0 && abs(velocity.y) > abs(velocity.x)
+    return !commenting && !(shown?.zoomedIn ?? false) && velocity.y > 0 && abs(velocity.y) > abs(velocity.x)
+  }
+
+  func gestureRecognizer(_ gesture: UIGestureRecognizer, shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool {
+    guard gesture === pull, commenting, let sheet, let scroller = other.view as? UIScrollView else { return false }
+    return other === scroller.panGestureRecognizer && scroller.isDescendant(of: sheet.view)
+  }
+
+  override func accessibilityPerformEscape() -> Bool {
+    guard commenting else { return super.accessibilityPerformEscape() }
+    setCommenting(false)
+    return true
   }
 
   @objc private func dragged(_ gesture: UIPanGestureRecognizer) {
@@ -1823,7 +1918,9 @@ final class PictureViewerController: UIPageViewController, UIPageViewControllerD
     let progress = min(1, max(0, moved.y / view.bounds.height))
     switch gesture.state {
     case .began:
-      shown?.setChromeHidden(true)
+      finishSettling()
+      view.endEditing(true)
+      shown?.setChromeHidden(true, animated: false)
     case .changed:
       let shrink = 1 - progress * 0.35
       shown?.carry(CGAffineTransform(translationX: moved.x, y: moved.y).scaledBy(x: shrink, y: shrink))
@@ -1838,7 +1935,7 @@ final class PictureViewerController: UIPageViewController, UIPageViewControllerD
         self.showDrag(0)
       } completion: { _ in
         guard ![.began, .changed].contains(self.drag.state) else { return }
-        self.shown?.setChromeHidden(self.barsHidden)
+        self.shown?.setChromeHidden(self.barsHidden, animated: true)
       }
     default:
       break
@@ -1892,6 +1989,198 @@ final class PictureViewerController: UIPageViewController, UIPageViewControllerD
   }
 }
 
+extension PictureViewerController {
+  private func placeComments() {
+    guard entries.contains(where: { $0.media != nil }) else { return }
+    commentButton.addAction(UIAction { [weak self] _ in self?.setCommenting(true) }, for: .primaryActionTriggered)
+
+    cover.frame = view.bounds
+    cover.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+    cover.isHidden = true
+    cover.isAccessibilityElement = true
+    cover.accessibilityTraits = .button
+    cover.accessibilityIdentifier = "picture-viewer-restore"
+    cover.accessibilityLabel = "Close comments"
+    cover.addAction(UIAction { [weak self] _ in self?.setCommenting(false) }, for: .touchUpInside)
+    view.addSubview(cover)
+
+    let sheet = CommentSheetController()
+    addChild(sheet)
+    view.addSubview(sheet.view)
+    sheet.didMove(toParent: self)
+    sheet.view.accessibilityElementsHidden = true
+    self.sheet = sheet
+
+    pull.addTarget(self, action: #selector(pulled(_:)))
+    pull.delegate = self
+    view.addGestureRecognizer(pull)
+    NotificationCenter.default.addObserver(
+      self, selector: #selector(keyboardWillMove(_:)), name: UIResponder.keyboardWillChangeFrameNotification, object: nil)
+    Self.commented = self
+  }
+
+  func hostComments(_ content: UIView, ground: UIColor?, grabber: UIColor?) {
+    sheet?.host(content, ground: ground, grabberColor: grabber)
+  }
+
+  private func showCount() {
+    let media = shown?.entry.media
+    commentButton.show(media, count: media.flatMap { counts[$0.id] })
+  }
+
+  private func reportShown() {
+    guard appeared, sheet != nil else { return }
+    let media = shown?.entry.media
+    report("onShown", ["viewer": id, "mediaIds": entries.compactMap(\.media?.id), "id": media?.id, "name": media?.name])
+  }
+
+  private var commentRoom: CommentRoom {
+    CommentRoom(bounds: view.bounds, safe: view.safeAreaInsets, keyboardTop: keyboardTop)
+  }
+
+  private func sheetTravel(_ room: CommentRoom) -> CGFloat { view.bounds.height - room.sheet.minY }
+
+  private func setCommenting(_ open: Bool, velocity: CGFloat = 0) {
+    guard let sheet else { return }
+    let changed = commenting != open
+    commenting = open
+    cover.isHidden = !open
+    sheet.view.accessibilityElementsHidden = !open
+    if open {
+      rest?.cancel()
+      shown?.setChromeHidden(true, animated: false)
+    } else {
+      view.endEditing(true)
+    }
+    settleComments(velocity: velocity)
+    if changed { report("onComments", ["viewer": id, "open": open]) }
+  }
+
+  private func settleComments(velocity: CGFloat) {
+    settling?.stopAnimation(true)
+    settling = nil
+    guard !UIAccessibility.isReduceMotionEnabled else {
+      restComments()
+      commentsSettled()
+      return
+    }
+    let spring = commentSpring(velocity: velocity)
+    spring.addAnimations { self.restComments() }
+    spring.addCompletion { [weak self] _ in self?.commentsSettled() }
+    settling = spring
+    spring.startAnimation()
+  }
+
+  private func restComments() {
+    if commenting { shown?.resetZoom() }
+    layComments(commenting ? 1 : 0)
+  }
+
+  private func finishSettling() {
+    guard let settling else { return }
+    settling.stopAnimation(false)
+    settling.finishAnimation(at: .end)
+  }
+
+  private func commentsSettled() {
+    settling = nil
+    if commenting {
+      layoutComments()
+      UIAccessibility.post(notification: .screenChanged, argument: sheet?.view)
+    } else {
+      shown?.unround()
+      shown?.setChromeHidden(barsHidden, animated: true)
+      restLater()
+      UIAccessibility.post(notification: .screenChanged, argument: commentButton)
+    }
+  }
+
+  private func layoutComments() {
+    guard let sheet else { return }
+    let room = commentRoom
+    sheet.place(room)
+    guard settling == nil, !pulling else { return }
+    if commenting {
+      layComments(1)
+    } else {
+      sheet.view.transform = CGAffineTransform(translationX: 0, y: sheetTravel(room))
+    }
+  }
+
+  private func layComments(_ open: CGFloat) {
+    let room = commentRoom
+    sheet?.view.transform = CGAffineTransform(translationX: 0, y: sheetTravel(room) * (1 - open))
+    shrinkPicture(open, into: room.picture)
+    let bars = max(0, 1 - open * 2)
+    topBar.alpha = bars
+    captionBox.alpha = bars
+    bottomBar.alpha = bars
+  }
+
+  private func shrinkPicture(_ open: CGFloat, into room: CGRect) {
+    guard let page = shown else { return }
+    let rest = page.restingFrame()
+    guard rest.width > 0, rest.height > 0 else { return }
+    let least = min(1, room.width / rest.width, room.height / rest.height)
+    let scale = 1 + (least - 1) * open
+    let middle = CGPoint(
+      x: rest.midX + (room.midX - rest.midX) * open,
+      y: rest.midY + (room.midY - rest.midY) * open)
+    page.carry(CGAffineTransform(
+      translationX: middle.x - view.bounds.midX - (rest.midX - view.bounds.midX) * scale,
+      y: middle.y - view.bounds.midY - (rest.midY - view.bounds.midY) * scale).scaledBy(x: scale, y: scale))
+    page.round(shrunkCornerRadius * open / max(scale, 0.01))
+  }
+
+  private func pullBegins() -> Bool {
+    guard commenting, let sheet else { return false }
+    let velocity = pull.velocity(in: view)
+    return velocity.y > 0 && velocity.y > abs(velocity.x) && !sheet.scrolled(from: pullTouched)
+  }
+
+  @objc private func pulled(_ gesture: UIPanGestureRecognizer) {
+    guard let sheet else { return }
+    let travel = sheetTravel(commentRoom)
+    guard travel > 0 else { return }
+    let down = min(travel, max(0, pulledFrom + gesture.translation(in: view).y))
+    switch gesture.state {
+    case .began:
+      view.endEditing(true)
+      settling?.stopAnimation(true)
+      settling = nil
+      pulling = true
+      pulledFrom = sheet.view.transform.ty
+    case .changed:
+      layComments(1 - down / travel)
+    case .ended, .cancelled:
+      pulling = false
+      let speed = gesture.velocity(in: view).y
+      let closes = gesture.state == .ended && speed > -flingToRest && (down > travel * pullToClose || speed > flingToRest)
+      let left = closes ? travel - down : down
+      setCommenting(!closes, velocity: left < 1 ? 0 : (closes ? speed : -speed) / left)
+    default:
+      break
+    }
+  }
+
+  @objc private func keyboardWillMove(_ note: Notification) {
+    guard let end = note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect, let window = view.window else { return }
+    let was = commentRoom.picture
+    keyboardTop = view.convert(window.convert(end, from: window.screen.coordinateSpace), from: window).minY
+    guard commenting, !pulling, commentRoom.picture != was else { return }
+    let seconds = note.userInfo?[UIResponder.keyboardAnimationDurationUserInfoKey] as? TimeInterval ?? 0
+    UIView.animate(withDuration: seconds, delay: 0, options: .beginFromCurrentState) {
+      self.shrinkPicture(1, into: self.commentRoom.picture)
+    }
+  }
+
+  func close(_ onClosed: @escaping () -> Void) {
+    view.endEditing(true)
+    guard presentingViewController != nil, !isBeingDismissed else { return onClosed() }
+    dismiss(animated: true, completion: onClosed)
+  }
+}
+
 struct ShownPicture: Record {
   @Field var kind: String = ""
   @Field var uri: String = ""
@@ -1903,7 +2192,8 @@ struct ShownPicture: Record {
   @Field var title: String = ""
   @Field var subtitle: String?
   @Field var caption: String?
-  @Field var comments: Int?
+  @Field var mediaId: String?
+  @Field var mediaName: String?
   @Field var startSeconds: Double?
   @Field var markAsset: String?
   @Field var markInkLight: String?
@@ -1991,7 +2281,36 @@ public final class PictureViewerModule: Module {
   public func definition() -> ModuleDefinition {
     Name("PictureViewer")
 
-    AsyncFunction("show") { (pictures: [ShownPicture], index: Int) -> Bool in
+    Events("onShown", "onComments", "onClosed")
+
+    View(MediaCommentsView.self) {
+      Prop("viewer") { (view: MediaCommentsView, viewer: String) in
+        view.viewer = viewer
+      }
+
+      Prop("counts") { (view: MediaCommentsView, counts: [String: Int]) in
+        view.counts = counts
+      }
+
+      Prop("ground") { (view: MediaCommentsView, ground: UIColor?) in
+        view.ground = ground
+      }
+
+      Prop("grabber") { (view: MediaCommentsView, grabber: UIColor?) in
+        view.grabber = grabber
+      }
+
+      OnViewDidUpdateProps { (view: MediaCommentsView) in
+        view.standInViewer()
+      }
+    }
+
+    AsyncFunction("close") { (viewer: String, promise: Promise) in
+      guard let shown = PictureViewerController.commented, shown.id == viewer else { return promise.resolve() }
+      shown.close { promise.resolve() }
+    }.runOnQueue(.main)
+
+    AsyncFunction("show") { [weak self] (pictures: [ShownPicture], index: Int) -> Bool in
       guard pictures.indices.contains(index) else { return false }
 
       guard let window = keyWindow(), let presenter = topmost(window) else {
@@ -2023,11 +2342,13 @@ public final class PictureViewerModule: Module {
         case .picture: thumbnail(at: place, under: presenter.view, in: window)?.image
         case .video: at == index ? videoThumbnail(of: source, at: place, under: presenter.view)?.image : nil
         }
-        return PictureEntry(kind: kind, headers: shown.headers ?? [:], source: source, place: place, title: shown.title, subtitle: shown.subtitle, caption: caption, comments: shown.comments, startSeconds: shown.startSeconds, mark: mark, first: first)
+        return PictureEntry(kind: kind, headers: shown.headers ?? [:], source: source, place: place, title: shown.title, subtitle: shown.subtitle, caption: caption, media: shown.mediaId.map { CommentedMedia(id: $0, name: shown.mediaName ?? "") }, startSeconds: shown.startSeconds, mark: mark, first: first)
       }
       guard entries.count == pictures.count else { return false }
 
-      let viewer = PictureViewerController(entries: entries, index: index)
+      let viewer = PictureViewerController(entries: entries, index: index) { [weak self] event, body in
+        self?.sendEvent(event, body)
+      }
       viewer.modalPresentationStyle = .overFullScreen
       viewer.modalPresentationCapturesStatusBarAppearance = true
 

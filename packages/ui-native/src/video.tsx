@@ -399,7 +399,8 @@ function PlayingVideo({
       : { kind: KEPT_KIND.VIDEO, source, name: label, plays: status === "readyToPlay" },
   );
 
-  const viewAmong = useMediaView(useViewedVideo(failed ? null : source), label, drawn, caption);
+  const viewed = useViewedVideo(failed ? null : source);
+  const viewAmong = useMediaView(viewed, label, drawn, caption, ref);
 
   if (source === null) {
     return (

@@ -45,7 +45,6 @@ const LAUNCH_ARGUMENT = {
   SHARE_TO: "shareTo",
   SENTRY_TEST: "sentryTest",
   MEDIA_ORIGIN: "mediaOrigin",
-  MEDIA_COMMENTS: "mediaComments",
   FLAG: "flag",
   MANAGER_PHOTO: "managerPhoto",
   MANAGER_PHOTO_ORIGINAL: "managerPhotoOriginal",
@@ -229,14 +228,6 @@ export function launchBusyRender(): number | undefined {
   const ms = Predicate.isNumber(named) ? named : Number(named);
 
   return launchFixtureProfile() !== undefined && Number.isInteger(ms) && ms > 0 ? ms : undefined;
-}
-
-export function launchMediaComments(): number | undefined {
-  if (launchFixtureProfile() === undefined) return undefined;
-  const named: unknown = LAUNCH[LAUNCH_ARGUMENT.MEDIA_COMMENTS];
-  const count = Predicate.isString(named) && named !== "" ? Number(named) : named;
-
-  return Predicate.isNumber(count) && Number.isInteger(count) && count >= 0 ? count : undefined;
 }
 
 export function launchPillField(): boolean {

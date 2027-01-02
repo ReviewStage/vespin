@@ -1,4 +1,5 @@
 import type { WriteFailure } from "@repo/features/shown-failure";
+import { useCallback, useEffect, useRef } from "react";
 
 export interface InPlaceFailure<Answer = unknown> extends WriteFailure {
   readonly answer?: Answer | undefined;
@@ -42,4 +43,26 @@ export function saidInPlace<Answer>(
   failure: InPlaceFailure<Answer>,
 ): boolean {
   return inPlace !== undefined && inPlace(words, noticed, failure) !== false;
+}
+
+export function useInPlaceWhileMounted(): (inPlace: (words: string) => void) => InPlace {
+  const mounted = useRef(false);
+
+  useEffect(() => {
+    mounted.current = true;
+
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+
+  return useCallback(
+    (inPlace) => (words) => {
+      if (!mounted.current) return false;
+      inPlace(words);
+
+      return true;
+    },
+    [],
+  );
 }

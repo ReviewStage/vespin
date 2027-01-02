@@ -125,6 +125,11 @@ it("lists a picture and a video with their sender, time, captions and headers", 
     { kind: "picture", title: "Option A", caption: undefined },
   ]);
   expect(listed[0]?.headers).toBe(headers);
+  expect(listed.map(({ media }) => media)).toEqual([
+    { id: "p1", name: "before.png" },
+    undefined,
+    undefined,
+  ]);
   expect(listed.every(({ subtitle }) => subtitle !== undefined)).toBe(true);
 });
 

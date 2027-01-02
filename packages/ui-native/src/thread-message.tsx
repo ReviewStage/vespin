@@ -162,6 +162,7 @@ export type ThreadMessage = {
   readonly answered?: ReactNode | undefined;
   readonly answeredMedia?: readonly RowMedia[] | undefined;
   readonly held?: ReactNode | undefined;
+  readonly foot?: ReactNode | undefined;
   readonly heldMedia?: readonly RowMedia[] | undefined;
   readonly settled?: string | undefined;
   readonly settles?: SettledSaid | undefined;
@@ -603,6 +604,7 @@ export function ThreadMessageRow({
                 {EDITED_WORDS}
               </NativeText>
             ) : null}
+            {message.foot === undefined ? null : <OwnPresses>{message.foot}</OwnPresses>}
           </View>
         </MessageMenu>
         <ReactionPillChips pills={reactions} />

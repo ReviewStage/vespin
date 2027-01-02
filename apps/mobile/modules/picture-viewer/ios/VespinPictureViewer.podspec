@@ -11,6 +11,8 @@ Pod::Spec.new do |s|
   s.static_framework = true
 
   s.dependency 'ExpoModulesCore'
+  s.dependency 'ExpoUI'
+  s.dependency 'VespinKeyboardDock'
   s.dependency 'VespinPlaybackAudio'
   s.frameworks = 'AVFoundation', 'CoreImage', 'UIKit', 'VisionKit'
 

@@ -1,7 +1,7 @@
 import { dayAndTimeText } from "@repo/features/time-format";
 import { Predicate } from "effect";
 import type { TitleMark } from "./bar-title-model.js";
-import { type PictureRef, peekPicture, pictureUri } from "./picture-ref-model.js";
+import { isById, type PictureRef, peekPicture, pictureUri } from "./picture-ref-model.js";
 
 export interface PicturePlace {
   readonly x: number;
@@ -16,6 +16,20 @@ export const VIEWED_KIND = { PICTURE: "picture", VIDEO: "video" } as const;
 
 export type ViewedKind = (typeof VIEWED_KIND)[keyof typeof VIEWED_KIND];
 
+const UNNAMED_PICTURE = "Picture";
+
+export interface CommentedMedia {
+  readonly id: string;
+  readonly name: string;
+}
+
+export function commentedMedia(
+  ref: PictureRef | null | undefined,
+  name: string,
+): CommentedMedia | undefined {
+  return isById(ref) ? { id: ref.pictureId, name: name.trim() || UNNAMED_PICTURE } : undefined;
+}
+
 export interface ViewedPicture {
   readonly kind: ViewedKind;
   readonly source: string;
@@ -25,6 +39,7 @@ export interface ViewedPicture {
   readonly caption: string | undefined;
   readonly startSeconds?: number | undefined;
   readonly mark?: TitleMark | undefined;
+  readonly media?: CommentedMedia | undefined;
   readonly place: PicturePlace;
 }
 
@@ -44,8 +59,6 @@ export interface RowMedia {
   readonly by?: string | undefined;
 }
 
-const UNNAMED_PICTURE = "Picture";
-
 export function originWords(
   origin: PictureOrigin | undefined,
   name: string,
@@ -64,18 +77,17 @@ export function listedPictures(
     const source = peekPicture(ref);
 
     if (source == null) return [];
+    const called = name === "" ? UNNAMED_PICTURE : name;
 
     return [
       {
         kind,
         source: pictureUri(source),
         headers: Predicate.isString(source) ? undefined : source.headers,
-        ...originWords(
-          by === undefined ? origin : { ...origin, by },
-          name === "" ? UNNAMED_PICTURE : name,
-        ),
+        ...originWords(by === undefined ? origin : { ...origin, by }, called),
         caption: caption === "" ? undefined : caption,
         mark: origin?.mark,
+        media: commentedMedia(ref, called),
       },
     ];
   });

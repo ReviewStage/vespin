@@ -38,6 +38,7 @@ import { forgetRetiredSettings } from "../retired-settings.js";
 import { notePick } from "../row-picks.js";
 import { AppSidebarPane } from "../screens/app-sidebar-pane.js";
 import { AgentListProvider } from "../screens/dms-screens.js";
+import { MediaCommentSheet } from "../screens/media-comment-sheet.js";
 import { PlaceListColumn } from "../screens/place-columns.js";
 import { SearchWordsProvider } from "../screens/search-screens.js";
 import { ServiceReachedByPhone } from "../service-reached.js";
@@ -213,6 +214,7 @@ function KeptScreens() {
                           <AgentListProvider>
                             <InboxFeedProvider>
                               <AppFrame />
+                              <MediaCommentSheet />
                             </InboxFeedProvider>
                           </AgentListProvider>
                         </MentionSourceProvider>

@@ -58,7 +58,7 @@ private final class MessageBar: UIView, UIGestureRecognizerDelegate {
 
   private weak var message: MessageBarView?
   private weak var scroll: UIScrollView?
-  private let glass = UIVisualEffectView(effect: UIGlassEffect(style: .regular))
+  private let glass = UIVisualEffectView(effect: nil)
   private let buttons = UIStackView()
   private let more = MessageBar.button("More", UIImage(systemName: "ellipsis"))
   private let outsideTap = UITapGestureRecognizer()
@@ -75,10 +75,13 @@ private final class MessageBar: UIView, UIGestureRecognizerDelegate {
     standing = bar
     content.addSubview(bar)
     window.addGestureRecognizer(bar.outsideTap)
-    bar.alpha = 0
+    bar.buttons.alpha = 0
     bar.fill()
     guard message.bar === bar else { return }
-    UIView.animate(withDuration: 0.18) { bar.alpha = 1 }
+    UIView.animate(withDuration: 0.18) {
+      bar.glass.effect = UIGlassEffect(style: .regular)
+      bar.buttons.alpha = 1
+    }
     UIAccessibility.post(notification: .layoutChanged, argument: bar.buttons.arrangedSubviews.first)
   }
 
@@ -161,7 +164,13 @@ private final class MessageBar: UIView, UIGestureRecognizerDelegate {
     watches = []
     outsideTap.view?.removeGestureRecognizer(outsideTap)
     isUserInteractionEnabled = false
-    UIView.animate(withDuration: 0.15, animations: { self.alpha = 0 }) { _ in self.removeFromSuperview() }
+    UIView.animate(
+      withDuration: 0.15,
+      animations: {
+        self.glass.effect = nil
+        self.buttons.alpha = 0
+      }
+    ) { _ in self.removeFromSuperview() }
   }
 
   private static func button(_ label: String, _ image: UIImage?) -> UIButton {

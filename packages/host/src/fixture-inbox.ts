@@ -3666,6 +3666,13 @@ const MEDIA_THREADS: readonly DescriptionCommentThread[] = [
   },
 ];
 
+const UNCOMMENTED_MEDIA: readonly string[] = [
+  TURN_END.CARD,
+  TURN_END.DOCK,
+  TURN_END.RECORDING,
+  TURN_END.TODAY,
+];
+
 function mediaThreadsNow(): readonly DescriptionCommentThread[] {
   return [
     ...MEDIA_THREADS.map((thread) => RUN_THREADS.get(thread.id) ?? thread),
@@ -3732,7 +3739,10 @@ function stagedComments(
     ),
   ];
 
-  const mediaById = { ...held[COMMENT_SUBJECT.MEDIA] };
+  const mediaById = {
+    ...Object.fromEntries(UNCOMMENTED_MEDIA.map((id) => [id, { rows: [] }])),
+    ...held[COMMENT_SUBJECT.MEDIA],
+  };
 
   for (const thread of mediaThreadsNow()) {
     const mediaId = thread.media?.id;

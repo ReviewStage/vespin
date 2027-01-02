@@ -26,7 +26,6 @@ import { useMemo } from "react";
 import { Share } from "react-native";
 import { cachedFile } from "./cached-media.js";
 import { useHostActs } from "./host/host-provider.js";
-import { launchMediaComments } from "./host/launch-arguments.js";
 import { createLoaderPicture } from "./loader-picture.js";
 import { PICTURE_ORIGIN } from "./picture-origin.js";
 import { pictureViewerModule } from "./picture-viewer-module.js";
@@ -232,7 +231,8 @@ async function viewed(pictures: readonly ViewedPicture[], index: number): Promis
       title: picture.title,
       subtitle: picture.subtitle ?? null,
       caption: picture.caption ?? null,
-      comments: launchMediaComments() ?? null,
+      mediaId: picture.media?.id ?? null,
+      mediaName: picture.media?.name ?? null,
       startSeconds: picture.startSeconds ?? null,
       markAsset: picture.mark?.asset ?? null,
       markInkLight: picture.mark?.ink?.light ?? null,

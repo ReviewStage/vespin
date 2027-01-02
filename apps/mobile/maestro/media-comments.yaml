@@ -1,0 +1,142 @@
+appId: dev.vespin.ios
+tags: [media]
+env:
+  FLOATING_TABS: ${FLOATING_TABS || 'false'}
+onFlowComplete:
+  - setOrientation: PORTRAIT
+---
+- launchApp:
+    clearState: true
+    arguments:
+      fixture: inbox
+      agent: 5ebf7192-3a6c-4d84-8fac-6b7c8d9eafb5
+- extendedWaitUntil:
+    visible: "Build teammate invitations"
+    timeout: 30000
+- runFlow:
+    file: subflows/scroll-to.yaml
+    env:
+      ELEMENT: "The invite dialog"
+      BELOW: "Build teammate invitations"
+      BESIDE: ${FLOATING_TABS}
+- tapOn: "The invite dialog"
+- extendedWaitUntil:
+    visible:
+      id: "picture-viewer-comments"
+      text: "Comments, 1"
+    timeout: 10000
+- waitForAnimationToEnd
+- takeScreenshot: media-comments-viewer
+- tapOn:
+    id: "picture-viewer-comments"
+- extendedWaitUntil:
+    visible: "Should the email field say who already has an invite, and since when?"
+    timeout: 10000
+- assertVisible: "Add a comment"
+- waitForAnimationToEnd
+- takeScreenshot: media-comments-list
+- setOrientation: LANDSCAPE_LEFT
+- waitForAnimationToEnd
+- assertVisible: "Add a comment"
+- takeScreenshot: media-comments-list-landscape
+- setOrientation: PORTRAIT
+- waitForAnimationToEnd
+- assertNotVisible: "Send a follow-up"
+- tapOn: "Reply"
+- assertVisible:
+    id: "comment-thread-back"
+- assertVisible: "Resolve"
+- assertNotVisible: "Send a follow-up"
+- tapOn:
+    id: "composer-field"
+- inputText: "Yes, and the date it was sent."
+- waitForAnimationToEnd
+- takeScreenshot: media-comments-reply
+- tapOn: "Send"
+- extendedWaitUntil:
+    visible: "Yes, and the date it was sent."
+    timeout: 10000
+- tapOn:
+    id: "comment-thread-settle"
+- extendedWaitUntil:
+    visible: "Reopen"
+    timeout: 10000
+- waitForAnimationToEnd
+- takeScreenshot: media-comments-resolved
+- tapOn:
+    id: "comment-thread-back"
+- assertVisible: "Show resolved comments"
+- waitForAnimationToEnd
+- takeScreenshot: media-comments-back
+- tapOn: "Show resolved comments"
+- assertVisible: "1 reply"
+- tapOn: "Show open comments"
+- tapOn:
+    id: "picture-viewer-restore"
+    point: "50%,15%"
+- extendedWaitUntil:
+    visible:
+      id: "picture-viewer-comments"
+      text: "Comments, 0"
+    timeout: 10000
+- waitForAnimationToEnd
+- takeScreenshot: media-comments-restored
+- launchApp:
+    clearState: true
+    arguments:
+      fixture: inbox
+- extendedWaitUntil:
+    visible: "Chief of Staff|Weekly digest email"
+    timeout: 30000
+- runFlow:
+    file: subflows/open-item.yaml
+    env:
+      ITEM: "81e2a425-6d9f-4ab7-92df-000000000006"
+- runFlow:
+    file: subflows/scroll-to.yaml
+    env:
+      ELEMENT: "Pick any"
+      DIRECTION: UP
+      BESIDE: ${FLOATING_TABS}
+- waitForAnimationToEnd
+- tapOn:
+    text: "The dock at rest"
+    index: 0
+- extendedWaitUntil:
+    visible:
+      id: "picture-viewer-comments"
+      text: "Comments, 0"
+    timeout: 10000
+- waitForAnimationToEnd
+- tapOn:
+    id: "picture-viewer-comments"
+- waitForAnimationToEnd
+- inputText: "The dock covers the last row."
+- waitForAnimationToEnd
+- takeScreenshot: media-comments-empty
+- setOrientation: LANDSCAPE_LEFT
+- waitForAnimationToEnd
+- takeScreenshot: media-comments-empty-landscape
+- setOrientation: PORTRAIT
+- waitForAnimationToEnd
+- tapOn: "Send"
+- extendedWaitUntil:
+    visible: "Reply"
+    timeout: 10000
+- waitForAnimationToEnd
+- takeScreenshot: media-comments-sent
+- swipe:
+    start: "50%,55%"
+    end: "50%,95%"
+- extendedWaitUntil:
+    visible:
+      id: "picture-viewer-comments"
+      text: "Comments, 1"
+    timeout: 10000
+- waitForAnimationToEnd
+- takeScreenshot: media-comments-swiped-down
+- swipe:
+    start: "50%,40%"
+    end: "50%,90%"
+- assertNotVisible:
+    id: "picture-viewer-close"

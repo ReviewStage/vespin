@@ -105,6 +105,7 @@ import {
 import { type DrawnPillOf, useDrawnPill } from "./pill-drawn.js";
 import { ReplayPrivate } from "./replay-private.js";
 import { askForWords, WORDS_KIND, type WordsAct } from "./system-asks.js";
+import { commentedMedia } from "./thread-media-model.js";
 import { useColors } from "./tokens/colors.js";
 import { PRESS_SIZE } from "./tokens/space.js";
 
@@ -793,11 +794,20 @@ function FieldWords({
       return;
     }
 
-    const source = peekPicture(media?.pictureSource(address));
+    const ref = media?.pictureSource(address);
+    const source = peekPicture(ref);
 
     if (source == null || viewPictures === undefined) return;
     viewPictures(
-      [{ source: pictureUri(source), title: alt, subtitle: undefined, caption: undefined }],
+      [
+        {
+          source: pictureUri(source),
+          title: alt,
+          subtitle: undefined,
+          caption: undefined,
+          media: commentedMedia(ref, alt),
+        },
+      ],
       0,
     );
   };

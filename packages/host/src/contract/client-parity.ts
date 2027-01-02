@@ -77,9 +77,6 @@ const IOS = {
   COMMENT_EDIT_HISTORY: notYet(
     "A comment's edit history opens on the desktop and the web first; iOS follows as its own task",
   ),
-  PICTURE_COMMENTS: notYet(
-    "Comments on a picture with no task open on the desktop and the web first; iOS follows as its own task",
-  ),
   ATTACHMENT_UPLOAD: byDesign(
     "iOS attaches pictures and pasted text, which travel inside the message; only a video or audio file uploads to storage first",
   ),
@@ -605,8 +602,8 @@ export const CLIENT_PARITY = {
   [PORT_ACT_KIND.TASKS_COMMENT_ACT]: EVERYWHERE,
   [PORT_ACT_KIND.TASKS_COMMENT_MARK_READ]: { desktop: YES, web: YES, ios: IOS.COMMENT_READ_MARKS },
   [PORT_ACT_KIND.TASKS_COMMENT_VERSIONS]: { desktop: YES, web: YES, ios: IOS.COMMENT_EDIT_HISTORY },
-  [PORT_ACT_KIND.TASKS_MEDIA_COMMENT_COUNTS]: { desktop: YES, web: YES, ios: IOS.PICTURE_COMMENTS },
-  [PORT_ACT_KIND.TASKS_COMMENT_FILE_READ]: { desktop: YES, web: YES, ios: IOS.PICTURE_COMMENTS },
+  [PORT_ACT_KIND.TASKS_MEDIA_COMMENT_COUNTS]: EVERYWHERE,
+  [PORT_ACT_KIND.TASKS_COMMENT_FILE_READ]: EVERYWHERE,
 
   [PORT_ACT_KIND.TERMINAL_LIST]: panel(IOS.DESK_TOOLS),
   [PORT_ACT_KIND.TERMINAL_KILL]: panel(IOS.DESK_TOOLS),
