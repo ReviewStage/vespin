@@ -209,6 +209,7 @@ it.effect("a pause turns the one key it names at once, and back where the servic
   Effect.gen(function* () {
     const { acts, client, providerKeys } = yield* subject();
     const refusing = yield* Deferred.make<void>();
+
     const kept = [
       { ...KEPT, id: "first" },
       { ...KEPT, id: "second" },
