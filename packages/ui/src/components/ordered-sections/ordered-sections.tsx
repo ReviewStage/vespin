@@ -39,18 +39,15 @@ export function OrderedSections({
             className={cn(HEAD, movable && "cursor-grab touch-none")}
             data-section-order-handle={movable ? "" : undefined}
           >
+            {movable ? (
+              <span className="flex flex-none text-muted-foreground [&>svg]:size-ui-12" aria-hidden>
+                <GLYPH.DRAG_HANDLE />
+              </span>
+            ) : null}
             <span className="flex flex-none [&>svg]:size-control-icon" aria-hidden>
               {mark}
             </span>
             <OneLine className="min-w-0 flex-1 font-ui-semibold">{title}</OneLine>
-            {movable ? (
-              <span
-                className="flex size-control-compact flex-none items-center justify-center text-muted-foreground [&>svg]:size-control-icon"
-                aria-hidden
-              >
-                <GLYPH.DRAG_HANDLE />
-              </span>
-            ) : null}
           </div>
           {body}
         </li>

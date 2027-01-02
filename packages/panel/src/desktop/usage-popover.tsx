@@ -39,8 +39,7 @@ import {
   PopoverCard,
   PopoverIconButton,
   SECTION_ORDER_HANDLE,
-  SETTINGS_ROW_DENSITY,
-  SETTINGS_SECTION_FRAME,
+  SETTINGS_ROW_CONTROLS,
   SettingsSection,
   Skeleton,
   SkeletonRegion,
@@ -54,8 +53,8 @@ import { type RefObject, useState } from "react";
 import { usePreferencesWorkspace, useProviderKeys } from "../account-choices.js";
 import { actMutation, pressMutation } from "../act-mutations.js";
 import { HarnessMark } from "../harness-mark.js";
+import { ChoiceRow } from "../settings/choice-row.js";
 import { ReadFailed } from "../settings/marks.js";
-import { SegmentedRow } from "../settings/segmented-row.js";
 import { SwitchRow } from "../settings/switch-row.js";
 import { usageRefreshAnswered, usageRefreshFailed } from "../settings/usage-refresh-outcome.js";
 import { usePlanUsageReread } from "../tasks/agent-payer.js";
@@ -181,20 +180,20 @@ function UsageOptions({ display }: { display: UsageDisplay }): React.JSX.Element
       open={open}
       onOpenChange={(next) => setOpen(next)}
     >
-      <div className="w-popover-narrow p-card-inset-snug text-caption">
-        <SettingsSection frame={SETTINGS_SECTION_FRAME.ROWS}>
+      <div className="w-popover-regular p-card-inset-snug">
+        <SettingsSection>
           <SwitchRow
-            density={SETTINGS_ROW_DENSITY.COMPACT}
             label={USAGE_WORDS.SHOW_IN_SIDEBAR}
             checked={display.inSidebar}
             onChange={(value) =>
               updateSetting({ field: APP_SETTING_SCHEMA.usageInSidebar.field, value })
             }
           />
-          <SegmentedRow
+          <ChoiceRow
             label={USAGE_WORDS.DISPLAY_MODE}
             value={display.mode}
-            options={MODE_OPTIONS}
+            items={MODE_OPTIONS}
+            controls={SETTINGS_ROW_CONTROLS.BESIDE}
             onChange={(value) =>
               updateSetting({ field: APP_SETTING_SCHEMA.usageDisplayMode.field, value })
             }

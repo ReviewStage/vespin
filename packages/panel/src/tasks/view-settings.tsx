@@ -17,6 +17,8 @@ import {
 import { FILES_CHANGED_KEY, FILES_CHANGED_SHORTCUTS, shortcutKeys } from "@repo/settings/shortcuts";
 import {
   AnchoredPopover,
+  CHOICE_BAR_LOOK,
+  ChoiceBar,
   Dialog,
   DialogActions,
   IconButton,
@@ -24,6 +26,7 @@ import {
   PopoverPanel,
   SETTINGS_ROW_DENSITY,
   SETTINGS_SECTION_FRAME,
+  SettingsRow,
   SettingsSection,
   Shortcut,
   Tooltip,
@@ -34,7 +37,6 @@ import { useId, useRef, useState } from "react";
 import type { MenuAction } from "../desktop/action-menu.js";
 import { PickerRow } from "../settings/picker-row.js";
 import { useSettingRowWrite } from "../settings/row-write.js";
-import { SegmentedRow } from "../settings/segmented-row.js";
 import { SelectRow } from "../settings/select-row.js";
 import { SwitchRow } from "../settings/switch-row.js";
 import { type FileViewSettings, useFileViewSettings } from "./file-view-settings.js";
@@ -65,6 +67,34 @@ function optionOf<Value extends string>(
   raw: string,
 ): Value | undefined {
   return options.find((option) => option.value === raw)?.value;
+}
+
+function SegmentedRow<Value extends string>({
+  label,
+  detail,
+  value,
+  options,
+  onChange,
+}: {
+  label: string;
+  detail?: string | undefined;
+  value: Value;
+  options: readonly { readonly value: Value; readonly label: string }[];
+  onChange: (value: Value) => void;
+}): React.JSX.Element {
+  return (
+    <SettingsRow density={SETTINGS_ROW_DENSITY.COMPACT} label={label} description={detail}>
+      {() => (
+        <ChoiceBar
+          label={label}
+          items={options}
+          value={value}
+          look={CHOICE_BAR_LOOK.SEGMENTED}
+          onChange={onChange}
+        />
+      )}
+    </SettingsRow>
+  );
 }
 
 function ThemeRow<Id extends string>({
