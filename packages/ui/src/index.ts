@@ -1,3 +1,5 @@
+export { STATUS_TONE, type StatusTone } from "@repo/brand/status-tone";
+
 export * from "./cn.js";
 
 export * from "./components/account-words/account-words.js";
@@ -579,8 +581,6 @@ export * from "./scroll-kept.js";
 export * from "./shadcn/attachment.js";
 
 export * from "./shortcut-keys.js";
-
-export * from "./status-tone.js";
 
 export * from "./tokens/surface.js";
 

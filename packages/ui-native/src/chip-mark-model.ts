@@ -1,3 +1,4 @@
+import { STATUS_TONE, type StatusTone } from "@repo/brand/status-tone";
 import { type ComputerApp, type ComputerApps, computerAppNamed } from "@repo/features/agent-parts";
 import { type FiringMark, firingMark } from "@repo/features/automation-firing-mark";
 import {
@@ -19,7 +20,6 @@ import { fileTypeAsset } from "./file-type-look.js";
 import { GLYPH, type Glyph, runsOnGlyph } from "./glyph.js";
 import type { PictureRef } from "./picture-source.js";
 import { STATUS_MARK_SYMBOL } from "./status-mark-model.js";
-import { STATUS_TONE, type StatusTone } from "./tokens/status-tone.js";
 import type { SwitcherWorkspace } from "./workspace-tile.js";
 
 export const CHIP_MARK = {

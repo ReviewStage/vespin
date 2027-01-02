@@ -1,3 +1,4 @@
+import { STATUS_TONE, type StatusTone } from "@repo/brand/status-tone";
 import { PULL_REQUEST_STATE } from "@repo/features/agent-wire";
 import { ISSUE_STATE, type IssueState } from "@repo/features/github-repositories-wire";
 import { INBOX_LINE, type InboxLineKind } from "@repo/features/inbox-list-model";
@@ -7,7 +8,6 @@ import {
   type PullRequestMarkState,
 } from "@repo/features/pull-request-model";
 import { GLYPH, type Glyph } from "./glyph.js";
-import { STATUS_TONE, type StatusTone } from "./tokens/status-tone.js";
 
 type InboxLineLook = { readonly symbol: Glyph; readonly tone: StatusTone };
 

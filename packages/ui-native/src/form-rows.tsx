@@ -29,6 +29,7 @@ import {
   textInputAutocapitalization,
   tint,
 } from "@expo/ui/swift-ui/modifiers";
+import type { StatusTone } from "@repo/brand/status-tone";
 import { useEffect, useRef } from "react";
 import { type AttachedPicture, AttachedPictures } from "./composer-head.js";
 import { noteFieldFocus, useTrackedField, useTrackedSecret } from "./field-focus.js";
@@ -43,7 +44,6 @@ import type { PickOption } from "./settings-form.js";
 import { Text } from "./text.js";
 import { toneColor, useColors } from "./tokens/colors.js";
 import { GLYPH_GAP, MARK_SIZE, SPACE } from "./tokens/space.js";
-import type { StatusTone } from "./tokens/status-tone.js";
 import { TYPE_ROLE } from "./tokens/type.js";
 
 const WORDS_LINES = { min: 4, max: 12 } as const;

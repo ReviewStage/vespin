@@ -1,7 +1,7 @@
+import { STATUS_TONE } from "@repo/brand/status-tone";
 import type { ReactNode } from "react";
 import { useId, useState } from "react";
 import { cssCustomProperties } from "../../css.js";
-import { STATUS_TONE } from "../../status-tone.js";
 import { useClipped } from "../../use-clipped.js";
 import { DisclosureChevron } from "../disclosure/disclosure.js";
 import { INLINE_REF_LOOK, InlineRef } from "../inline-ref/inline-ref.js";

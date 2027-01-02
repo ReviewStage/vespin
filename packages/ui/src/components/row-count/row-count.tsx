@@ -1,5 +1,5 @@
+import type { StatusTone } from "@repo/brand/status-tone";
 import { Predicate } from "effect";
-import type { StatusTone } from "../../status-tone.js";
 import { CountFigure } from "../count-figure/count-figure.js";
 import { VisuallyHidden } from "../visually-hidden/visually-hidden.js";
 
