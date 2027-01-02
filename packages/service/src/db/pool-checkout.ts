@@ -1,4 +1,5 @@
 import { Clock, Duration, Effect, Option, Predicate, type Scope, type Tracer } from "effect";
+import { poolWaitCounted } from "./database-metrics.js";
 
 const CHECKOUT_SPAN = "db.pool.checkout";
 
@@ -74,13 +75,20 @@ export function watchedCheckouts(max: number, statementSpan: string) {
           const handed = yield* monotonicMillis;
           const waited = handed - began;
 
+          poolWaitCounted(waited);
           yield* Effect.annotateCurrentSpan({
             [CHECKOUT_ATTRIBUTE.WAITED_MS]: waited,
             [CHECKOUT_ATTRIBUTE.IN_USE]: inUse,
           });
 
           if (waited >= namedAfter) {
-            yield* Effect.annotateCurrentSpan(CHECKOUT_ATTRIBUTE.HOLDERS, heldBy(blocking, began));
+            const holding = heldBy(blocking, began);
+
+            yield* Effect.annotateCurrentSpan(CHECKOUT_ATTRIBUTE.HOLDERS, holding);
+            yield* Effect.annotateLogs(
+              Effect.logWarning("a database checkout waited long for a connection"),
+              { waitMs: waited, inUse, holders: holding },
+            );
           }
 
           const connection = yield* taken;

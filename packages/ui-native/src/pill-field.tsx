@@ -31,7 +31,7 @@ import {
 import type { TakenWords } from "./composer-press.js";
 import { FieldRowContext } from "./field-row.js";
 import type { DroppedPictures } from "./interactions.js";
-import { type KeyField, KeyHeardContext } from "./key-heard.js";
+import { FocusHeardContext, type KeyField, KeyHeardContext } from "./key-heard.js";
 import { lentFocus } from "./lent-focus.js";
 import {
   type BareMentionOffer,
@@ -185,6 +185,10 @@ export function PillField({
   const drawnPill = useDrawnPill(pills, repository);
   const keyHeard = useContext(KeyHeardContext);
   const keyField = useMemo((): KeyField => ({ surface: keySurface }), [keySurface]);
+  const focusHeard = useContext(FocusHeardContext);
+
+  useEffect(() => () => focusHeard?.(false, performance.now(), keyField), [focusHeard, keyField]);
+
   const fieldRow = useContext(FieldRowContext);
   const heldRow = useRef(fieldRow);
 
@@ -357,7 +361,9 @@ export function PillField({
         laidOut.current = true;
         focusFirst();
       }}
-      onFocusChange={({ nativeEvent }) => {
+      onFocusChange={({ nativeEvent, timeStamp }) => {
+        focusHeard?.(nativeEvent.focused, timeStamp, keyField);
+
         if (!focus.tells(nativeEvent.focused)) return;
         fieldRow?.heard(nativeEvent.focused);
         onFocusChange?.(nativeEvent.focused);

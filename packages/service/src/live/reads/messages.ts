@@ -68,7 +68,7 @@ import {
   WAITS_ON_NAME,
 } from "../../inbox/inbox-store.js";
 import type { SyncMoved } from "../../sync/live-query.js";
-import { answerSpanAnnotated } from "../answer-span.js";
+import { answerMeasured, MEASURED_READ } from "../answer-span.js";
 import { bindLiveRead, columnAs, liveRowsStatement } from "../live-read-binding.js";
 import { LIVE_SCOPE, type LiveHome, type LiveHomeScope } from "../live-scope.js";
 import {
@@ -651,7 +651,7 @@ export const messagesRead = bindLiveRead(MESSAGES_READ, {
     return partsOf(key, newestOf(key));
   },
   admit: (params) => admitKey(keyOf(params)),
-  answered: answerSpanAnnotated,
+  ...answerMeasured(MEASURED_READ.MESSAGES),
   delta: {
     anyTopic: [],
     own: {

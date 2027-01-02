@@ -4,7 +4,7 @@ import { NodeFileSystem, NodePath } from "@effect/platform-node";
 import { it } from "@effect/vitest";
 import { temporaryDirectoryScoped } from "@repo/runtime/testing";
 import { entityPool, ephemeral, NOT_KEPT } from "@repo/sync";
-import { Effect, Exit, Fiber, Layer, Path, Stream } from "effect";
+import { Context, Effect, Exit, Fiber, Layer, Path, Stream } from "effect";
 import * as FileSystem from "effect/FileSystem";
 import { afterEach, expect, vi } from "vitest";
 import { DEVICE_KEPT_KINDS } from "./device-stored.js";
@@ -21,6 +21,7 @@ import {
 import { localRows } from "./local-rows.js";
 import { sqliteBackend } from "./local-sqlite.js";
 import { nodeSqliteDriverLayer, nodeSqlitePrimitives } from "./node/index.js";
+import { storageTelemetryIn } from "./storage-telemetry.js";
 
 const ACCOUNT = "account-1";
 
@@ -159,7 +160,7 @@ it.effect("keeps the kept rows and held reads an older build left at older shape
       Effect.flatMap(openLocalDatabase(root, ACCOUNT), (database) =>
         Effect.all([
           localRows(database).loaded(invitations),
-          localHeldKept(database).loaded(held),
+          localHeldKept(database, storageTelemetryIn(Context.empty())).loaded(held),
           Effect.sync(() => database.prepare("SELECT size FROM held_read").all()[0]?.size),
         ]),
       ),
@@ -534,7 +535,7 @@ it.effect("keeps and loads held reads in a database an older build kept them in"
 
     const loaded = yield* Effect.scoped(
       Effect.flatMap(openLocalDatabase(root, ACCOUNT), (database) => {
-        const held = localHeldKept(database);
+        const held = localHeldKept(database, storageTelemetryIn(Context.empty()));
 
         return Effect.andThen(
           held.kept(name, '"newer"', { entries: 10, characters: 1024 }),
@@ -588,7 +589,7 @@ it.effect("lets go of a held read an older build kept in a sized table at the ne
 
     const loaded = yield* Effect.scoped(
       Effect.flatMap(openLocalDatabase(root, ACCOUNT), (database) =>
-        localHeldKept(database).loaded(name),
+        localHeldKept(database, storageTelemetryIn(Context.empty())).loaded(name),
       ),
     );
 

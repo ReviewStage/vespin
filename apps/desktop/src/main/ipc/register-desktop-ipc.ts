@@ -12,6 +12,8 @@ import {
 } from "@repo/host/act-port";
 import type { ComputerUseStatus } from "@repo/host/contract";
 import { droppedFileGrants } from "@repo/host/dropped-file-read";
+import { invokeTimed } from "@repo/host/ipc-metrics";
+import { ipcTiming } from "@repo/host/ipc-timing";
 import {
   type GuidedPermission,
   MAC_PERMISSION,
@@ -188,6 +190,8 @@ export function registerDesktopIpc(services: DesktopServices): void {
   };
 
   const reports: ReportHandlers = {
+    reportInvoke: (_context, channel, roundTripMs, workMs) =>
+      Effect.runSyncWith(effectServices)(invokeTimed(channel, ipcTiming(roundTripMs, workMs))),
     reportOnline: (_context, online) => services.tellOnline(online),
     grantDroppedFiles: (context, files) => dropped.grant(context.sender, files),
     notifyReady: async (context) => {

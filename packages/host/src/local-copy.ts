@@ -13,6 +13,7 @@ import { Cause, Context, Deferred, Effect, Exit, Fiber, Result, Scope, Stream } 
 import type { DraftStore } from "./description-drafts.js";
 import type { HeldKeptStore } from "./held-kept.js";
 import { INBOX_KEEPING, type InboxKeeping } from "./inbox-collections.js";
+import { keptInMemoryCounted, keptOpenedCounted, keptOpenFailureOf } from "./kept-openings.js";
 import { heardWords, type KeptWords, keptWordsInMemory, keptWordsOnceOpen } from "./kept-words.js";
 import {
   type InboxThreadsPage,
@@ -23,12 +24,11 @@ import {
   keepsInboxWords,
   type LocalDatabaseFailed,
 } from "./local-database.js";
-import {
-  type LocalDrafts,
-  type LocalQueueReadFailed,
-  type LocalQueues,
-  type LocalRefused,
-  resumedInTrace,
+import type {
+  LocalDrafts,
+  LocalQueueReadFailed,
+  LocalQueues,
+  LocalRefused,
 } from "./local-queues.js";
 
 export type { LocalQueues } from "./local-queues.js";
@@ -134,12 +134,15 @@ const keptOpened = (
     const kept = yield* Effect.result(collections.pipe(Scope.provide(scope)));
 
     if (Result.isFailure(kept)) {
+      yield* keptInMemoryCounted(keptOpenFailureOf(kept.failure));
+
       return yield* reported(LOCAL_DATABASE_REPORT.COLLECTIONS_FAILED, kept.failure);
     }
 
     const keep = kept.success;
 
     if (keep === undefined) return;
+    yield* keptOpenedCounted;
 
     yield* Effect.forkIn(
       drawn.pipe(
@@ -238,7 +241,6 @@ export const localCopy = Effect.fn("host/localCopy")(function* (backend: LocalSt
       added: (entry: QueuedEntry) => opened?.outbox?.added(entry) ?? Effect.void,
       removed: (entry: QueuedEntry) => opened?.outbox?.removed(entry) ?? Effect.void,
       replaced: (entry: QueuedEntry) => opened?.outbox?.replaced(entry) ?? Effect.void,
-      resumed: resumedInTrace,
     },
     rows: {
       answered: (answer: KeptAnswer) => opened?.rows.answered(answer) ?? Effect.void,
@@ -315,6 +317,7 @@ export const localCopy = Effect.fn("host/localCopy")(function* (backend: LocalSt
 
         if (Result.isFailure(store)) {
           yield* Scope.close(scope, Exit.void);
+          yield* keptInMemoryCounted(keptOpenFailureOf(store.failure));
           yield* reported(LOCAL_DATABASE_REPORT.OPEN_FAILED, store.failure);
 
           return [];

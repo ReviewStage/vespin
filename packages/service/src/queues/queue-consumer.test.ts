@@ -4,7 +4,15 @@ import type { WireValue } from "@repo/wire";
 import { Cause, Context, Duration, Effect, ErrorReporter } from "effect";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
-import { QUEUE_ACKNOWLEDGED, queueConsumer } from "./queue-consumer.js";
+import { sentMetrics } from "../testing/sent-metrics.js";
+import { ownAttributes } from "../testing/sent-telemetry.js";
+import { type RecordingSentry, recordingSentry, sentOfType } from "../testing/sentry-transport.js";
+import {
+  QUEUE_ACKNOWLEDGED,
+  QUEUE_UNDECODABLE,
+  type QueueAnswer,
+  queueConsumer,
+} from "./queue-consumer.js";
 
 const UNEXPIRED_TOKEN = ["{}", JSON.stringify({ exp: 4_102_444_800 }), "synthetic"]
   .map((part) => Buffer.from(part).toString("base64url"))
@@ -22,20 +30,20 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-const delivery = () =>
+const delivery = ({ count = 2, body = "hello" } = {}) =>
   new Request("https://app.test/queue", {
     method: "POST",
     headers: {
       "ce-type": "com.vercel.queue.v2beta",
-      "ce-vqsqueuename": "test-queue",
+      "ce-vqsqueuename": "agent-turns",
       "ce-vqsconsumergroup": "default",
       "ce-vqsmessageid": "message-1",
       "ce-vqsreceipthandle": "receipt-1",
-      "ce-vqsdeliverycount": "2",
+      "ce-vqsdeliverycount": String(count),
       "ce-vqscreatedat": "2026-12-24T00:00:00.000Z",
       "content-type": "application/json",
     },
-    body: JSON.stringify("hello"),
+    body: JSON.stringify(body),
   });
 
 const withoutDatabase = () =>
@@ -52,7 +60,7 @@ it("hands each delivery on with the system handle that names its job", async () 
 
   const services = await withoutDatabase();
 
-  const consumer = queueConsumer(services, "test-queue", (message, count) =>
+  const consumer = queueConsumer(services, "agent-turns", (message, count) =>
     Effect.map(Database, (db) => {
       heard.push({ message, count, db });
 
@@ -64,7 +72,7 @@ it("hands each delivery on with the system handle that names its job", async () 
 
   expect(response.status).toBe(200);
   expect(heard).toEqual([
-    { message: "hello", count: 2, db: expect.objectContaining({ job: "test-queue" }) },
+    { message: "hello", count: 2, db: expect.objectContaining({ job: "agent-turns" }) },
   ]);
 });
 
@@ -80,7 +88,7 @@ it("reports a consumer's defect once, and an expected failure not at all", async
   );
 
   const delivered = (consumed: Effect.Effect<never, string>) =>
-    queueConsumer(services, "test-queue", () => consumed)(delivery());
+    queueConsumer(services, "agent-turns", () => consumed)(delivery());
 
   const failed = await delivered(Effect.fail("refused"));
   expect(failed.status).toBe(HOSTED_HTTP_STATUS.INTERNAL_ERROR);
@@ -104,7 +112,7 @@ it("asks for a failed delivery again after the wait its count earns", async () =
 
   const consumer = queueConsumer(
     await withoutDatabase(),
-    "test-queue",
+    "agent-turns",
     () => Effect.fail("refused"),
     (deliveryCount) => Duration.minutes(deliveryCount),
   );
@@ -112,4 +120,76 @@ it("asks for a failed delivery again after the wait its count earns", async () =
   await consumer(delivery());
 
   expect(asked).toContainEqual({ visibilityTimeoutSeconds: 120 });
+});
+
+const PAYLOAD = "synthetic-member-words";
+
+const queueMetrics = (sentry: RecordingSentry) =>
+  sentMetrics(sentry).flatMap(({ name, unit, attributes }) =>
+    name.startsWith("app.queue.")
+      ? [
+          {
+            name,
+            unit,
+            attributes: ownAttributes(attributes),
+          },
+        ]
+      : [],
+  );
+
+const queue = "agent-turns";
+const TIMED = { name: "app.queue.delivery_ms", unit: "millisecond", attributes: { queue } };
+const RETRIED = { name: "app.queue.retries", attributes: { queue } };
+
+const DROPPED = {
+  name: "app.queue.dropped",
+  attributes: { queue, reason: "undecodable" },
+};
+
+const MEASURED: readonly {
+  readonly what: string;
+  readonly count: number;
+  readonly consumed: Effect.Effect<QueueAnswer, Error>;
+  readonly metrics: readonly object[];
+}[] = [
+  {
+    what: "a first delivery",
+    count: 1,
+    consumed: Effect.succeed(QUEUE_ACKNOWLEDGED),
+    metrics: [TIMED],
+  },
+  {
+    what: "a failed redelivery",
+    count: 2,
+    consumed: Effect.fail(new Error(`could not read ${PAYLOAD}`)),
+    metrics: [RETRIED, TIMED],
+  },
+  {
+    what: "an undecodable message",
+    count: 1,
+    consumed: Effect.succeed(QUEUE_UNDECODABLE),
+    metrics: [DROPPED, TIMED],
+  },
+];
+
+it.each(MEASURED)("measures $what by its queue alone", async ({ count, consumed, metrics }) => {
+  const sentry = recordingSentry();
+  const database = await withoutDatabase();
+
+  await Effect.gen(function* () {
+    const services = Context.merge(database, yield* Effect.context<never>());
+    const consumer = queueConsumer(services, queue, () => consumed);
+    yield* Effect.promise(() => consumer(delivery({ count, body: PAYLOAD })));
+  }).pipe(Effect.provide(sentry.layer), Effect.runPromise);
+
+  expect(queueMetrics(sentry)).toEqual(metrics);
+
+  const spans = sentOfType(sentry.sent, "span").flatMap(({ text }) => JSON.parse(text).items);
+  expect(spans).toEqual([
+    expect.objectContaining({
+      name: "web/queueDelivery/agent-turns",
+      attributes: expect.objectContaining({ queue: { type: "string", value: queue } }),
+    }),
+  ]);
+  expect(JSON.stringify(sentry.sent)).not.toContain(PAYLOAD);
 });

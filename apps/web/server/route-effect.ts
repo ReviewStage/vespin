@@ -1,13 +1,13 @@
 import type { NativeAgentSessions } from "@repo/service/agents/coder-host/runtime-sessions";
 import { cookieOriginGuard } from "@repo/service/http/origin-guard";
 import { withSentryTraceparent } from "@repo/service/observability/caller-trace";
-import { sentryReportedFetch } from "@repo/service/observability/sentry";
+import { routeNamedSpans, sentryReportedFetch } from "@repo/service/observability/sentry";
 import { type Route, traceIdAnnotated, type WebRoutes } from "@repo/service/route";
 import type { WebServices } from "@repo/service/runtime";
 import { waitUntil } from "@vercel/functions";
-import type { Context, Layer } from "effect";
+import { type Context, Layer } from "effect";
 import { HttpRouter } from "effect/http";
-import { webServicesWith } from "./runtime.js";
+import { runAfterResponse, webServicesWith } from "./runtime.js";
 
 type WebHandler = (request: Request) => Promise<Response>;
 
@@ -15,7 +15,7 @@ export function routeFromWebServices(
   handlerFor: (services: Context.Context<WebServices>) => WebHandler,
   beside?: Layer.Layer<NativeAgentSessions, never, WebServices>,
 ): Route {
-  const refuseCrossSite = cookieOriginGuard(process.env);
+  const refuseCrossSite = cookieOriginGuard(process.env, runAfterResponse);
   let building: Promise<WebHandler> | undefined;
 
   return {
@@ -44,7 +44,7 @@ export function routeFromHttpRouter(
   beside?: Layer.Layer<NativeAgentSessions, never, WebServices>,
 ): Route {
   return routeFromWebServices((context) => {
-    const { handler } = HttpRouter.toWebHandler(routes, {
+    const { handler } = HttpRouter.toWebHandler(Layer.provide(routes, routeNamedSpans), {
       disableLogger: true,
       middleware: traceIdAnnotated,
     });

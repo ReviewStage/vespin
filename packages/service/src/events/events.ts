@@ -12,12 +12,14 @@ import {
   type ProductEventBuild,
   productEventBatchFromWire,
   productEventBuildFromWire,
+  productEventWorkspaceFromWire,
   text as trimmedText,
   type UnparsedWireValue,
 } from "../core.js";
 import { HOSTED_REFUSAL, type HostedRefusal, upstreamRefused } from "../http/http-effect.js";
 import { createRateBrake } from "../http/rate-brake.js";
 import { logStoreFailure } from "../http/store-failure.js";
+import { RATE_LIMIT_SCOPE } from "../observability/rejections.js";
 import {
   type PosthogBatch,
   type PosthogBatchItem,
@@ -47,6 +49,7 @@ const RATE_LIMIT = {
 } as const;
 
 const eventsBrake = createRateBrake({
+  scope: RATE_LIMIT_SCOPE.EVENTS,
   windowMs: RATE_LIMIT.WINDOW_MS,
   maxRequestsPerWindow: RATE_LIMIT.MAX_EVENTS_PER_WINDOW,
   maxTrackedUsers: RATE_LIMIT.MAX_TRACKED_USERS,
@@ -60,9 +63,13 @@ export interface EventsOptions {
 
 function batchWorkspaceOf(
   userId: string,
+  named: string | undefined,
 ): Effect.Effect<string | undefined, StoreFailure, DatabaseServices> {
   return Effect.gen(function* () {
     const memberOf = yield* memberWorkspaceIds(userId);
+
+    if (named !== undefined) return memberOf.includes(named) ? named : undefined;
+
     const personal = Option.getOrUndefined(yield* personalWorkspaceOf(userId));
     const shared = memberOf.filter((workspaceId) => workspaceId !== personal);
 
@@ -157,7 +164,10 @@ export function recordEvents(
 
     const person = Option.getOrUndefined(read);
 
-    const workspaceId = yield* batchWorkspaceOf(userId).pipe(
+    const workspaceId = yield* batchWorkspaceOf(
+      userId,
+      productEventWorkspaceFromWire(payload),
+    ).pipe(
       Effect.tapError(logStoreFailure),
       Effect.orElseSucceed((): string | undefined => undefined),
     );

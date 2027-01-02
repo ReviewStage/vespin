@@ -31,7 +31,7 @@ import { workspaceDriveBuildsLayer } from "./workflows/drive-builds.js";
 import { hostSeedBuildsLayer } from "./workflows/seed-builds.js";
 
 const afterResponseLayer = Layer.succeed(AfterResponse, {
-  keep: (work) => Effect.sync(() => waitUntil(runWeb(work).finally(sentryQueueSent))),
+  keep: (work) => Effect.sync(() => runAfterResponse(work)),
 });
 
 const HOST_IMAGE_FILE = "host-image.txt";
@@ -88,6 +88,10 @@ function webRuntime(): ManagedRuntime.ManagedRuntime<WebServices, WebLayerError>
 
 export function runWeb<A, E>(effect: Effect.Effect<A, E, WebServices>): Promise<A> {
   return webRuntime().runPromise(effect);
+}
+
+export function runAfterResponse(work: Effect.Effect<void>): void {
+  waitUntil(runWeb(work).finally(sentryQueueSent));
 }
 
 export function webServicesWith(

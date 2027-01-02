@@ -1,4 +1,5 @@
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
+import { SURFACE_KIND } from "@repo/features/surface-open";
 import { countWords } from "@repo/features/words";
 import { SHORTCUT_KEY, shortcutKeys } from "@repo/settings/shortcuts";
 import {
@@ -25,9 +26,11 @@ import type { MenuAction } from "../desktop/action-menu.js";
 import { useTabActions } from "../desktop/strip-tabs.js";
 import { unreadShown } from "../failure-report.js";
 import { FIND_STEP, type FindSource, useFindSource } from "../find-in-tab.js";
+import { FIRST_DRAW } from "../surface-open-span.js";
 import { TERMINAL_FIND, type TerminalFind } from "../terminal/contract.js";
 import { useAnnounceShown } from "../use-announce-shown.js";
 import { selectMirrors, useAppStateSlice } from "../use-app-state.js";
+import { useSurfaceOpenSpan } from "../use-surface-open-span.js";
 import { agentSubject, NOTHING_HELD } from "./agent-ref.js";
 import { type RunTabLook, useRunTabLooks } from "./run-action-shells.js";
 import { useRunActionPress } from "./run-actions-button.js";
@@ -41,10 +44,12 @@ import {
 import {
   readOnlyTerminalLook,
   TERMINAL_ACTION,
+  TERMINAL_STANDING,
   TERMINAL_STATE,
   type TerminalAction,
   type TerminalBar,
   terminalLook,
+  terminalStanding,
 } from "./terminal-model.js";
 import type { TerminalKind } from "./terminal-session.js";
 import type { AgentsControl } from "./use-agents.js";
@@ -179,6 +184,23 @@ export function TerminalTab({
   const subject = agentSubject(agents, agentId, NOTHING_HELD, false);
   const session = useTerminalTabSession(tab, shown, onClose);
   useFindSource(useScrollbackFind(session.find));
+  const standing = terminalStanding(session.state);
+  const local = tab.kind === STRIP_TAB_KIND.LOCAL;
+
+  useSurfaceOpenSpan({
+    kind: SURFACE_KIND.TERMINAL,
+    subject: tab.shell,
+    shown,
+    first:
+      standing !== TERMINAL_STANDING.DRAWN || session.find === undefined
+        ? undefined
+        : local
+          ? FIRST_DRAW.STORED
+          : FIRST_DRAW.LIVE,
+    failed: session.failed || standing === TERMINAL_STANDING.FAILED,
+    rows: 1,
+  });
+
   const mirrors = useAppStateSlice(selectMirrors);
   const mirror = tab.kind === STRIP_TAB_KIND.LOCAL ? mirrors?.[agentId] : undefined;
   const tabs = useMemo(() => [tab], [tab]);

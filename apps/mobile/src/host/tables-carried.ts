@@ -3,6 +3,8 @@ import type { ThreadMessage } from "@repo/host/inbox-messages";
 import type { SqliteRow } from "@repo/host/kept-sqlite";
 import { messageSaid } from "@repo/host/kept-words";
 import { OTHER_DATABASE } from "@repo/host/other-database";
+import { SQLITE_MIGRATION_NAME, type SqliteMigrationName } from "@repo/host/storage-telemetry";
+import type { Migrating } from "./account-sqlite.js";
 import { CHAT_KINDS, INBOX_MESSAGES, INBOX_THREADS, type TableKind } from "./table-kinds.js";
 
 const CARRIED = "SELECT value FROM main.meta WHERE key = ?";
@@ -18,7 +20,7 @@ interface CarriedFrom {
 }
 
 interface Carry {
-  readonly mark: string;
+  readonly mark: SqliteMigrationName;
   readonly statements: (carried: CarriedFrom) => Promise<readonly SqlStatement[]>;
 }
 
@@ -107,7 +109,7 @@ FROM json_each(?) AS said JOIN ${kept} AS kept ON kept.key = json_extract(said.v
 }
 
 const CHAT_CARRY: Carry = {
-  mark: "chat_carried",
+  mark: SQLITE_MIGRATION_NAME.CHAT_CARRIED,
   statements: async (carried) => {
     const statements: SqlStatement[] = [];
 
@@ -118,7 +120,7 @@ const CHAT_CARRY: Carry = {
 };
 
 const INBOX_CARRY: Carry = {
-  mark: "inbox_carried",
+  mark: SQLITE_MIGRATION_NAME.INBOX_CARRIED,
   statements: async (carried) => [
     ...(await kindCarried(carried, INBOX_THREADS)),
     ...(await messagesCarried(carried)),
@@ -145,13 +147,15 @@ async function carriedOver(
 export async function tablesCarriedOver(
   sql: AccountSql,
   other: string | undefined,
+  migrating: Migrating,
   uncarried: (cause: unknown) => Promise<void>,
 ): Promise<void> {
   for (const carry of [CHAT_CARRY, INBOX_CARRY]) {
-    if ((await sql.all(CARRIED, [carry.mark])).length > 0) continue;
-
     try {
-      await carriedOver(sql, carry, other);
+      await migrating(carry.mark, async () => {
+        if ((await sql.all(CARRIED, [carry.mark])).length > 0) return;
+        await carriedOver(sql, carry, other);
+      });
     } catch (cause) {
       await uncarried(cause);
       await sql.batch([{ sql: CARRIED_NOW, params: [carry.mark] }]);

@@ -27,7 +27,12 @@ import { syncedAccountOpened } from "./synced-account.js";
 import { tablesCarriedOver } from "./tables-carried.js";
 
 const chatCarriedOver = (sql: AccountSql, other?: string) =>
-  tablesCarriedOver(sql, other, (cause) => Promise.reject(cause));
+  tablesCarriedOver(
+    sql,
+    other,
+    (_migration, step) => step(),
+    (cause) => Promise.reject(cause),
+  );
 
 const said = (id: string, seq: number, change: Partial<MessageColumns> = {}) => ({
   ...messageRow(id, seq),

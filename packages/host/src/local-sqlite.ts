@@ -16,6 +16,7 @@ import {
 } from "./local-database.js";
 import { localDrafts, localOutbox, localRefused } from "./local-queues.js";
 import { localRows } from "./local-rows.js";
+import { storageTelemetry } from "./storage-telemetry.js";
 
 type BackendNeeds = LocalDatabaseDriver | FileSystem.FileSystem | Path.Path | Scope.Scope;
 
@@ -29,6 +30,8 @@ export const sqliteBackend = Effect.fn("host/sqliteBackend")(function* (stateRoo
   )(yield* Effect.context<LocalDatabaseDriver | FileSystem.FileSystem | Path.Path>());
 
   const { collections, account, away } = yield* LocalDatabaseDriver;
+
+  const telemetry = yield* storageTelemetry;
 
   const keepsInbox = keepsInboxOf(collections?.kept);
 
@@ -80,7 +83,7 @@ export const sqliteBackend = Effect.fn("host/sqliteBackend")(function* (stateRoo
         refused: localRefused(connection),
         drafts: localDrafts(connection),
       },
-      held: localHeldKept(connection),
+      held: localHeldKept(connection, telemetry),
       collections: openKeptCollections(stateRoot, accountId).pipe(Effect.provideContext(context)),
     }));
 

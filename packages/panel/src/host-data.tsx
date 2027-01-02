@@ -9,6 +9,7 @@ import { Effect, Scope } from "effect";
 import { type ReactNode, useState } from "react";
 import { type ActVariables, sendAct } from "./act.js";
 import { streamFrom } from "./act-stream.js";
+import { withSyncTelemetry } from "./sync-telemetry.js";
 import { appStateIn, appStateReadsIn, onDocumentWritten } from "./use-app-state.js";
 
 // SAFETY: each property sends the act it names, so this answers as the port's client does.
@@ -41,7 +42,7 @@ function openTransport(client: QueryClient, taskList: TaskListCollections): Host
       },
       inboxRows: NO_INBOX_ROWS,
       report: (message) => console.error(message),
-    }).pipe(Scope.provide(heldByReadsAlone)),
+    }).pipe(Scope.provide(heldByReadsAlone), withSyncTelemetry),
   );
 }
 

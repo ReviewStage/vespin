@@ -1,4 +1,4 @@
-import { ENTITY_KIND } from "@repo/features/entity-kind";
+import { ENTITY_KIND, type Entity } from "@repo/features/entity-kind";
 import { readLink } from "@repo/features/link-grammar";
 import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
 import { messageCardLink, messageCardSource } from "@repo/features/message-card-model";
@@ -10,8 +10,8 @@ import {
 import { ORIGIN_WORDS } from "@repo/features/origin-trail-model";
 import type { ReactNode } from "react";
 import { View } from "react-native";
-import { useChipMarkOf } from "./chip-mark.js";
 import { CHIP_MARK } from "./chip-mark-model.js";
+import { useChipMark } from "./chip-marks-held.js";
 import { PlaceLinkChip } from "./entity-link-chip.js";
 import { LINKED_MESSAGE, useLinkedMessage } from "./linked-messages.js";
 import { MessageQuoteCard, MessageQuoteCardSkeleton } from "./message-quote-card.js";
@@ -20,6 +20,15 @@ import { MARK_SIZE } from "./tokens/space.js";
 
 const READING_HEARD = "Loading the linked message";
 
+function quoteAuthor(linked: LinkedMessageKey, preview: MessagePreview): Entity | undefined {
+  if (preview.authorKind !== MANAGER_CHAT_AUTHOR.PERSON)
+    return { kind: ENTITY_KIND.AGENT, agentId: preview.authorAgentId ?? linked.agentId };
+
+  return preview.authorUserId === undefined
+    ? undefined
+    : { kind: ENTITY_KIND.PERSON, userId: preview.authorUserId };
+}
+
 function QuoteFace({
   linked,
   preview,
@@ -27,15 +36,10 @@ function QuoteFace({
   readonly linked: LinkedMessageKey;
   readonly preview: MessagePreview;
 }) {
-  const markOf = useChipMarkOf();
   const { authorName, authorPicture, authorUserId } = preview;
+  const mark = useChipMark(quoteAuthor(linked, preview));
 
   if (preview.authorKind === MANAGER_CHAT_AUTHOR.PERSON) {
-    const mark =
-      authorUserId === undefined
-        ? undefined
-        : markOf({ kind: ENTITY_KIND.PERSON, userId: authorUserId });
-
     return (
       <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
         <NativeAvatar
@@ -47,11 +51,6 @@ function QuoteFace({
       </View>
     );
   }
-
-  const mark = markOf({
-    kind: ENTITY_KIND.AGENT,
-    agentId: preview.authorAgentId ?? linked.agentId,
-  });
 
   return (
     <AgentFace

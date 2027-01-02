@@ -4,6 +4,7 @@ import { emojiPresentation } from "@repo/features/emoji-wire";
 import { SETTLED_DID, type SettledSaid } from "@repo/features/inbox-list-model";
 import type { ManagerFace as ManagerFaceValue } from "@repo/features/manager-face";
 import type { ModelProvider } from "@repo/features/models-wire";
+import { FACE_KIND_LOST, pictureFailureOf } from "@repo/features/picture-failure";
 import type { WriteVia } from "@repo/features/write-via";
 import { Image } from "expo-image";
 import { SymbolView } from "expo-symbols";
@@ -19,6 +20,7 @@ import {
   type ViewStyle,
 } from "react-native";
 import { useAccessibilitySize } from "./accessibility.js";
+import { useFaceLost } from "./face-lost.js";
 import { GLYPH, glyphSymbol } from "./glyph.js";
 import { HarnessPhoto } from "./harness-photo.js";
 import { MessageWashProvider } from "./held-menu.js";
@@ -105,6 +107,7 @@ export function NativeAvatar({
   readonly size: number;
 }) {
   const dark = useColorScheme() === "dark";
+  const lost = useFaceLost();
   const pinned = pinnedPictureUrl(picture) ?? slackAvatarUrl(picture);
   const [failed, setFailed] = useState<string | undefined>(undefined);
 
@@ -121,7 +124,10 @@ export function NativeAvatar({
         cachePolicy="memory-disk"
         recyclingKey={address}
         contentFit="cover"
-        onError={() => setFailed(address)}
+        onError={({ error }) => {
+          lost(address, pictureFailureOf(error), FACE_KIND_LOST.AVATAR);
+          setFailed(address);
+        }}
         style={round}
         accessible={false}
       />

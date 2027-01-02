@@ -12,7 +12,13 @@ export { workspaceProcedures } from "./workspace-procedures.js";
 type SettledAct<Answer> = { readonly answer: Answer } | { readonly refused: string };
 
 export interface TestActPort<Sender> {
-  as(actor: ActSender<Sender>, options?: { readonly trusted?: boolean }): ActPortClient;
+  as(
+    actor: ActSender<Sender>,
+    options?: {
+      readonly trusted?: boolean;
+      readonly headers?: Readonly<Record<string, string>>;
+    },
+  ): ActPortClient;
   call(
     actor: ActSender<Sender>,
     kind: PortActKind,
@@ -29,6 +35,7 @@ export interface TestActPort<Sender> {
 
 export function testActPort<Sender>(
   procedures: Partial<PlatformActProcedures<Sender>> | Router<ActPortContext<Sender>>,
+  services: Context.Context<never> = Context.empty(),
 ): TestActPort<Sender> {
   const handler = actPortHandlerOf<Sender>(procedures);
   const opened: MessagePort[] = [];
@@ -42,11 +49,15 @@ export function testActPort<Sender>(
         context: () => ({
           actor,
           trusted: options.trusted ?? true,
-          "effect/context": Context.empty(),
+          "effect/context": services,
         }),
       });
       port1.start();
-      const client: ActPortClient = createORPCClient(new RPCLink({ port: port2 }));
+
+      const client: ActPortClient = createORPCClient(
+        new RPCLink({ port: port2, headers: options.headers ?? {} }),
+      );
+
       port2.start();
 
       return client;

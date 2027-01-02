@@ -1,42 +1,78 @@
 import { Array as Arr, Equal } from "effect";
+import type { ReadonlyRecord } from "effect/Record";
 import { isPlainRecord, type WireBoundaryInput } from "./json.js";
 
 type Held = WireBoundaryInput;
 
-type HeldRecord = { readonly [key: string]: Held };
+type HeldRecord = ReadonlyRecord<string, Held>;
 
-function keptRecord(held: HeldRecord, next: HeldRecord): HeldRecord {
-  const keys = Object.keys(next);
-  const values: Held[] = [];
-  let unchanged = keys.length === Object.keys(held).length;
-  let reused = false;
+function fieldsReused(held: HeldRecord, next: HeldRecord, until?: string): [string, Held][] {
+  const reused: [string, Held][] = [];
 
-  for (const key of keys) {
-    const stood = Object.hasOwn(held, key);
-    const value = stood ? kept(held[key], next[key]) : next[key];
-    unchanged &&= stood && value === held[key];
-    reused ||= value !== next[key];
-    values.push(value);
+  for (const key in next) {
+    if (key === until) break;
+
+    if (Object.hasOwn(next, key) && held[key] !== next[key]) reused.push([key, held[key]]);
   }
 
-  if (unchanged) return held;
+  return reused;
+}
+
+function keptRecord(held: HeldRecord, next: HeldRecord): HeldRecord {
+  let fields: [string, Held][] | undefined;
+  let unmatched = 0;
+  let unchanged = true;
+  let reused = false;
+
+  for (const key in held) if (Object.hasOwn(held, key)) unmatched += 1;
+
+  for (const key in next) {
+    if (!Object.hasOwn(next, key)) continue;
+    const stood = Object.hasOwn(held, key);
+    const value = stood ? kept(held[key], next[key]) : next[key];
+
+    if (stood) unmatched -= 1;
+
+    if (unchanged && !(stood && value === held[key])) {
+      unchanged = false;
+
+      if (reused) fields = fieldsReused(held, next, key);
+    }
+
+    if (value === next[key]) continue;
+    reused = true;
+
+    if (unchanged) continue;
+    fields ??= [];
+    fields.push([key, value]);
+  }
+
+  if (unchanged && unmatched === 0) return held;
 
   if (!reused) return next;
 
-  return Object.fromEntries(keys.map((key, at) => [key, values[at]]));
+  return { ...next, ...Object.fromEntries(fields ?? fieldsReused(held, next)) };
 }
 
 function keptList(held: readonly Held[], next: readonly Held[]): readonly Held[] {
-  const values = [...next];
   const shortest = Math.min(held.length, next.length);
   let front = 0;
+  let parted: Held;
 
   while (front < shortest) {
-    values[front] = kept(held[front], next[front]);
+    parted = kept(held[front], next[front]);
 
-    if (values[front] !== held[front]) break;
+    if (parted !== held[front]) break;
     front += 1;
   }
+
+  if (front === held.length && front === next.length) return held;
+
+  const values = [...next];
+
+  for (let at = 0; at < front; at += 1) values[at] = held[at];
+
+  if (front < shortest) values[front] = parted;
 
   const reach = shortest - front - (held.length === next.length ? 1 : 0);
   let back = 0;
@@ -52,11 +88,6 @@ function keptList(held: readonly Held[], next: readonly Held[]): readonly Held[]
   for (let at = front + 1; at < next.length - back; at += 1) {
     values[at] = at < held.length - back ? kept(held[at], next[at]) : next[at];
   }
-
-  const unchanged =
-    values.length === held.length && values.every((value, at) => value === held[at]);
-
-  if (unchanged) return held;
 
   return values.every((value, at) => value === next[at]) ? next : values;
 }

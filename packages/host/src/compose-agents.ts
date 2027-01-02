@@ -144,6 +144,7 @@ import {
   declaredWrite,
   type EntityPool,
   type FieldChange,
+  type QueuedWriteName,
   type Refused,
   ROW_GONE,
   type RowKind,
@@ -362,7 +363,7 @@ const AGENT_QUEUED_WRITE = {
   START: "agents.start",
   RENAME: "agents.rename",
   PIN: "agents.pin",
-} as const;
+} as const satisfies Readonly<Record<string, QueuedWriteName>>;
 
 export type AgentClient = Pick<
   HostedAgentClient,
@@ -565,7 +566,7 @@ const INBOX_QUEUED_WRITE = {
   READ_STATE: "agents.inboxReadState",
   REMIND: "agents.inboxSnooze",
   READ_ALL: "agents.inboxReadAll",
-} as const;
+} as const satisfies Readonly<Record<string, QueuedWriteName>>;
 
 function reminderBody(
   until: number | null,
@@ -1650,6 +1651,7 @@ function composed(
     const sender = dependencies.accountId();
 
     return sentUntilAnswered(asked(client.chatSend(agentId, request)), {
+      write: MESSAGE_QUEUED_WRITE.CHAT_SEND,
       still: () => sender !== undefined && dependencies.accountId() === sender,
     });
   });
