@@ -11,11 +11,12 @@ import {
   poolRowsQuery,
   poolThreadQuery,
   poolTurnsQuery,
+  useLastRows,
   usePoolRows,
   useTransportLiveRead,
 } from "@repo/host/react";
 import { type ReadWindow, readWindow } from "@repo/host/read-window";
-import { useMemo, useState } from "react";
+import { useMemo } from "react";
 import { windowAccountOf } from "./tasks/window-account.js";
 import { selectAccount, useAppStateSlice } from "./use-app-state.js";
 
@@ -33,23 +34,20 @@ function rowsOf<Row extends PoolRow>(
 }
 
 function useRowsWindow<Row extends PoolRow>(
-  enabled: boolean,
+  query: { readonly key: string; readonly asked: unknown },
   held: HeldRead<readonly PoolRow[]>,
 ): ReadWindow<Row> {
   const rows = rowsOf<Row>(held);
 
   const account = windowAccountOf(useAppStateSlice(selectAccount));
-
-  const [last, keep] = useState({ account, rows });
-
-  if (rows !== undefined && rows !== last.rows) keep({ account, rows });
-  const standing = last.account === account ? last.rows : undefined;
+  const last = useLastRows(JSON.stringify([account, query.key]), rows);
+  const enabled = query.asked !== undefined;
   const failed = held.standing === HELD_STANDING.NEVER_FAILED;
   const ready = held.standing === HELD_STANDING.LIVE;
 
   return useMemo(
-    () => readWindow({ enabled, ready, failed, rows }, standing),
-    [enabled, ready, rows, failed, standing],
+    () => readWindow({ enabled, ready, failed, rows }, last),
+    [enabled, ready, rows, failed, last],
   );
 }
 
@@ -77,7 +75,7 @@ export function usePoolThreadRows(
   const { held, retry } = useTransportLiveRead(query);
 
   return {
-    window: useRowsWindow<PoolKindRows[typeof POOL_KIND.MESSAGE]>(query.asked !== undefined, held),
+    window: useRowsWindow<PoolKindRows[typeof POOL_KIND.MESSAGE]>(query, held),
     retry,
   };
 }
@@ -89,7 +87,7 @@ export function usePoolTurnsRows(
   const { held, retry } = useTransportLiveRead(query);
 
   return {
-    window: useRowsWindow<PoolKindRows[typeof POOL_KIND.TURN]>(query.asked !== undefined, held),
+    window: useRowsWindow<PoolKindRows[typeof POOL_KIND.TURN]>(query, held),
     retry,
   };
 }

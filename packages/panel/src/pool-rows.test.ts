@@ -1,16 +1,18 @@
 // @vitest-environment jsdom
 
 import assert from "node:assert/strict";
+import { TRANSCRIPT_KIND } from "@repo/features/agent-view";
 import { INBOX_MESSAGE_AUTHOR } from "@repo/features/inbox-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { ACT_KIND } from "@repo/host/acts";
+import { OWN_TRANSCRIPT } from "@repo/host/app-state";
 import { POOL_INDEX, POOL_KIND, type PoolKindRows, type PoolRowsKey } from "@repo/host/pool-rows";
 import { poolRowsQuery, useReadHold } from "@repo/host/react";
 import { type ReadWindow, WINDOW_READ } from "@repo/host/read-window";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, test, vi } from "vitest";
-import { usePoolRows, usePoolRowsRead } from "./pool-rows.js";
+import { usePoolRows, usePoolRowsRead, usePoolThreadRows, usePoolTurnsRows } from "./pool-rows.js";
 import { fakeActPort, heldUntilClosed } from "./testing/app-bridge.js";
 import { signedInAs } from "./testing/app-state.js";
 import {
@@ -19,6 +21,7 @@ import {
   withQueryClient,
   writeAppState,
 } from "./testing/copy-feedback.js";
+import { messageRow, THREADS_MANAGER } from "./testing/manager-threads.js";
 
 type Message = PoolKindRows[typeof POOL_KIND.INBOX_MESSAGE];
 
@@ -194,6 +197,64 @@ test("one thread's rows are never drawn for the next while the next is read", as
 
   assert.equal(first, WINDOW_READ.ROWS);
   assert.deepEqual([...new Set(drawn.map(({ status }) => status))], [WINDOW_READ.READING]);
+});
+
+test("a chat thread's and a transcript's rows stand through their own reread, and are never drawn for the next while it is read", async () => {
+  fakeActPort({
+    [ACT_KIND.POOL_THREAD_FOLLOW]: () => heldUntilClosed(() => undefined),
+    [ACT_KIND.POOL_TURNS_FOLLOW]: () => heldUntilClosed(() => undefined),
+  });
+
+  const reply = messageRow("reply", 2, "root-a");
+
+  const turn: PoolKindRows[typeof POOL_KIND.TURN] = {
+    id: "turn-a",
+    seq: 1,
+    role: "assistant",
+    parts: [{ type: "text", text: "Pushed." }],
+    agentId: THREADS_MANAGER,
+    call: OWN_TRANSCRIPT,
+  };
+
+  writeAppState({
+    ...document,
+    [LIVE_READ.POOL_THREAD]: { [THREADS_MANAGER]: { "root-a": { rows: [reply] } } },
+    [LIVE_READ.POOL_TURNS]: { [THREADS_MANAGER]: { [OWN_TRANSCRIPT]: { rows: [turn] } } },
+  });
+
+  const drawn: (readonly string[] | undefined)[] = [];
+
+  const idsOf = (window: ReadWindow<{ readonly id: string }>) =>
+    window.status === WINDOW_READ.ROWS ? window.rows.map(({ id }) => id) : undefined;
+
+  function Drawing(props: { readonly root: string; readonly callId?: string }): null {
+    const thread = usePoolThreadRows(THREADS_MANAGER, props.root);
+
+    const turns = usePoolTurnsRows({
+      kind: TRANSCRIPT_KIND.AGENT,
+      agentId: THREADS_MANAGER,
+      ...(props.callId !== undefined && { callId: props.callId }),
+    });
+
+    drawn.push(idsOf(thread.window), idsOf(turns.window));
+
+    return null;
+  }
+
+  const draw = (props: { readonly root: string; readonly callId?: string }) =>
+    act(async () => root?.render(withQueryClient(createElement(Drawing, props))));
+
+  root = createRoot(globalThis.document.createElement("div"));
+  await draw({ root: "root-a" });
+  await act(async () => writeAppState(document));
+  await settleQueries();
+  const reread = drawn.slice(-2);
+  drawn.length = 0;
+  await draw({ root: "root-b", callId: "call-b" });
+
+  assert.deepEqual(reread, [["reply"], ["turn-a"]]);
+  assert.ok(drawn.length > 0, "the switch draws again");
+  assert.deepEqual([...new Set(drawn)], [undefined]);
 });
 
 test("every reader of one pool key shares one follow", async () => {
