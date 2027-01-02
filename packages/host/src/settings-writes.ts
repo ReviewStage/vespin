@@ -362,7 +362,7 @@ export function providerKeyForAgentsSet(
 > {
   return {
     kind: PROVIDER_KEYS_KIND,
-    keys: (turn) => [turn.provider],
+    keys: (turn) => [turn.provider, turn.workspaceId],
     change: (turn) => ({ key: turn.workspaceId, change: forAgentsOver(turn) }),
     send: (turn) => Effect.map(send(turn), keysAnswered),
   };
