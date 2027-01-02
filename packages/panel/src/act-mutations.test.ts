@@ -12,8 +12,6 @@ import type { ActVariables } from "./act.js";
 import { actMutation, sendMutation } from "./act-mutations.js";
 import { fakeActPort } from "./testing/app-bridge.js";
 import { fakeAppPlatform } from "./testing/app-platform.js";
-import { stateWith } from "./testing/app-state.js";
-import { appStateQuery } from "./use-app-state.js";
 
 const SECRET = "the launch code is 0000";
 
@@ -49,24 +47,16 @@ afterEach(() => {
 
 afterAll(uninstall);
 
-function clientAt(network: { online: boolean; reachable: boolean }): QueryClient {
-  const client = new QueryClient();
-  client.setQueryData(appStateQuery.queryKey, stateWith({}, { network }));
-
-  return client;
-}
-
-const CONNECTED = { online: true, reachable: true };
-
 async function sent<Kind extends PortActKind>(
   kind: Kind,
   variables: ActVariables<Kind>,
   answer: () => Promise<Answer>,
-  client = clientAt(CONNECTED),
 ): Promise<void> {
   // SAFETY: each case answers what its act answers, cut to the fields the count reads.
   fakeActPort({ [kind]: answer } as Parameters<typeof fakeActPort>[0]);
-  await new MutationObserver(client, actMutation(kind)).mutate(variables).catch(() => undefined);
+  await new MutationObserver(new QueryClient(), actMutation(kind))
+    .mutate(variables)
+    .catch(() => undefined);
 }
 
 function result(kind: string, outcome: string, ms = 0) {
@@ -92,7 +82,7 @@ test.each<[string, () => Promise<Answer>]>([
   ["refused", failed({ _tag: FAILURE_FACT.HOSTED_REFUSED, refusal: SECRET })],
   ["refused", () => Promise.resolve({ failure: AGENT_CALL_FAILURE.NOT_FOUND })],
   ["refused", () => Promise.reject(new ORPCError(ACT_ERROR.REFUSED, { message: SECRET }))],
-  ["offline_queued", failed()],
+  ["network", failed()],
 ])("an agent message's send is counted %s by what the host answered", async (outcome, answer) => {
   await sent(ACT_KIND.AGENTS_MESSAGE, MESSAGE, answer);
 
@@ -132,45 +122,19 @@ test("each act that sends words counts as the kind the service counts it", async
   ]);
 });
 
-test("an acknowledgment counts as queued when the outbox answered it, and refused when another answer stood", async () => {
+test("an acknowledgment counts as ok once taken, and refused when another answer stood", async () => {
   const nod = { itemId: ID, revision: 1, reply: "acknowledged", clientKey: ID } as const;
   await sent(ACT_KIND.AGENTS_INBOX_ANSWER, nod, () => Promise.resolve({ item: {}, taken: true }));
   await sent(ACT_KIND.AGENTS_INBOX_ANSWER, nod, () => Promise.resolve({ item: {}, taken: false }));
 
-  expect(counted).toEqual([
-    result("inbox_answer", "offline_queued"),
-    result("inbox_answer", "refused"),
-  ]);
-});
-
-test.each([
-  { online: false, reachable: true },
-  { online: true, reachable: false },
-])("a send pressed offline is counted once, while it still waits", async (network) => {
-  let deliver: ((answer: Answer) => void) | undefined;
-
-  const sending = sent(
-    ACT_KIND.AGENTS_INBOX_MESSAGE,
-    POST,
-    () =>
-      new Promise<Answer>((resolve) => {
-        deliver = resolve;
-      }),
-    clientAt(network),
-  );
-
-  await vi.waitFor(() => expect(deliver).toBeDefined());
-  expect(counted).toEqual([result("thread_post", "offline_queued")]);
-  deliver?.({ item: {} });
-  await sending;
-  expect(counted).toHaveLength(1);
+  expect(counted).toEqual([result("inbox_answer", "ok"), result("inbox_answer", "refused")]);
 });
 
 test("a traced send counts its wait on a rung, as an event the service reads", async () => {
   vi.spyOn(performance, "now").mockReturnValueOnce(1_000).mockReturnValue(3_640);
   fakeActPort({ [ACT_KIND.AGENTS_MESSAGE]: () => Promise.resolve({ failure: "not-found" }) });
   const mutation = sendMutation(ACT_KIND.AGENTS_MESSAGE, () => undefined);
-  await new MutationObserver(clientAt(CONNECTED), mutation).mutate(MESSAGE);
+  await new MutationObserver(new QueryClient(), mutation).mutate(MESSAGE);
 
   expect(counted).toEqual([result("agent_message", "refused", 2_000)]);
   const event = { ...result("agent_message", "refused", 2_000), at: 1 };

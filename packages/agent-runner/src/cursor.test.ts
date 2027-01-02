@@ -383,6 +383,24 @@ it.effect(
     }),
 );
 
+const KEY_EXCHANGE_DENIED = `API key exchange failed with status 403: ${JSON.stringify({
+  code: "permission_denied",
+  message: "[permission_denied] Error",
+  details: [
+    {
+      type: "aiserver.v1.ErrorDetails",
+      debug: {
+        error: "ERROR_NOT_HIGH_ENOUGH_PERMISSIONS",
+        details: {
+          title: "Access Denied",
+          detail: "Only personal API keys can sign in to the Cursor CLI and SDK",
+          isRetryable: false,
+        },
+      },
+    },
+  ],
+})}`;
+
 it.effect.each([
   {
     said: "marks a run Cursor refused the key for",
@@ -411,6 +429,32 @@ it.effect.each([
     },
     failure: RUNNER_FAILURE.REFUSED,
     detail: `${CURSOR_KEY_REFUSED} [permission_denied] [permission_denied] Error`,
+  },
+  {
+    said: "marks a run whose key exchange is denied permission, which the SDK codes unknown",
+    run: {
+      messages: [],
+      waitRejects: {
+        name: "UnknownAgentError",
+        code: "unknown",
+        message: KEY_EXCHANGE_DENIED,
+      },
+    },
+    failure: RUNNER_FAILURE.REFUSED,
+    detail: `${CURSOR_KEY_REFUSED} ${KEY_EXCHANGE_DENIED}`,
+  },
+  {
+    said: "leaves a run whose key exchange a proxy forbids unmarked",
+    run: {
+      messages: [],
+      waitRejects: {
+        name: "UnknownAgentError",
+        code: "unknown",
+        message: "API key exchange failed with status 403: Forbidden",
+      },
+    },
+    failure: RUNNER_FAILURE.CRASHED,
+    detail: "API key exchange failed with status 403: Forbidden",
   },
   {
     said: "leaves any other failed run unmarked",

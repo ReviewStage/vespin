@@ -17,8 +17,6 @@ import {
 } from "@repo/host/storage-telemetry";
 import { LAUNCH_PHASE, noteLaunchPhase } from "../launch-phases.js";
 import { META_TABLE, STORED_VERSIONS, schemaStatements } from "./account-schema.js";
-import { chatCarriedOver, chatLeftBehind } from "./chat-carried.js";
-import { chatInTables } from "./chat-tables.js";
 import {
   asyncPrimitives,
   bindValues,
@@ -31,6 +29,8 @@ import {
   primitivesOver,
 } from "./expo-connections.js";
 import { type FileBytes, keptFilesSized } from "./kept-files.js";
+import { keptInTables } from "./kept-tables.js";
+import { tablesCarriedOver } from "./tables-carried.js";
 
 const CONNECTION_PRAGMAS = "PRAGMA temp_store = MEMORY; PRAGMA cache_size = -16000;";
 
@@ -55,7 +55,7 @@ interface Connections extends KeptConnections {
   readonly inTurn: Holding;
 }
 
-type Migrating = <A>(migration: SqliteMigrationName, step: () => Promise<A>) => Promise<A>;
+export type Migrating = <A>(migration: SqliteMigrationName, step: () => Promise<A>) => Promise<A>;
 
 const schemaMade = (holding: Holding, migrating: Migrating) =>
   holding((held) =>
@@ -138,19 +138,11 @@ export async function openAccountSqlite(
 
       return { ...keptCollectionsOver(store), readNow, parking: database };
     },
-    chat: async (collectionsFile, uncarried) => {
+    tables: async (collectionsFile, uncarried) => {
       await schemaMade(evenAway, migrating);
+      await tablesCarriedOver(account.sql, collectionsFile, migrating, uncarried);
 
-      try {
-        await migrating(SQLITE_MIGRATION_NAME.CHAT_CARRIED, () =>
-          chatCarriedOver(account.sql, collectionsFile),
-        );
-      } catch (cause) {
-        await uncarried(cause);
-        await chatLeftBehind(account.sql);
-      }
-
-      return chatInTables(tablesOver(inFront), readNow);
+      return keptInTables(tablesOver(inFront), readNow);
     },
     synced: async () => {
       await schemaMade(evenAway, migrating);

@@ -7,6 +7,7 @@ import {
 import type { RowKind } from "@repo/sync";
 import { readByField } from "@repo/sync";
 import { Schema } from "effect";
+import { DEVICE_STORED } from "./device-stored.js";
 
 const threadMessageSchema = Schema.Struct({
   ...inboxMessageSchema.fields,
@@ -14,8 +15,6 @@ const threadMessageSchema = Schema.Struct({
 });
 
 export type ThreadMessage = typeof threadMessageSchema.Type;
-
-export const INBOX_KEPT_VERSION = 1;
 
 type NoChange = never;
 
@@ -41,7 +40,7 @@ export function threadOfRows(rows: readonly ThreadMessage[]): readonly InboxMess
 
 export const INBOX_MESSAGE: RowKind<ThreadMessage, NoChange> = {
   key: (message) => message.id,
-  stored: { name: "inboxMessage", version: INBOX_KEPT_VERSION },
+  stored: DEVICE_STORED.INBOX_MESSAGE,
   byKeys: readByField<ThreadMessage>("id"),
   indexed: [{ field: (message) => message.threadId }],
   drawn: () => undefined,

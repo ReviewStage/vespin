@@ -13,6 +13,8 @@ import {
   credentialsLine,
   credentialsOf,
   HARNESSES_DRAWN,
+  iosKeyLineWords,
+  iosKeyRejectionWords,
   keepsPlan,
   keyLineWords,
   PLAN_DISCONNECT_WORDS,
@@ -27,6 +29,7 @@ import {
   PLAN_NAME,
   PROVIDER_KEY_KIND,
   PROVIDER_KEY_PROVIDER,
+  PROVIDER_KEY_REJECTION,
   PROVIDER_KEY_STATUS,
   type ProviderKeyStatus,
 } from "./provider-key-wire.js";
@@ -82,6 +85,53 @@ describe("keyLineWords", () => {
         0,
       ),
     ).toBe("Paid Grok Build plan required");
+  });
+
+  it("asks for a personal User API key once Grok Build rejects the key, and keeps to the rejection for the rest", () => {
+    const rejected = (provider: CredentialProvider) =>
+      keyLineWords(
+        provider,
+        { provider, hint: "…mnop", addedAt: 0, status: PROVIDER_KEY_STATUS.INVALID, statusAt: 0 },
+        0,
+      );
+
+    expect(rejected(PROVIDER_KEY_PROVIDER.CURSOR)).toBe(
+      "Grok Build rejected this key. Replace it with a personal User API key from Grok Build's dashboard.",
+    );
+    expect(rejected(PROVIDER_KEY_PROVIDER.OPENAI)).toBe("OpenAI rejected this key.");
+  });
+});
+
+describe("a Google key's billing problems on iOS", () => {
+  const google = PROVIDER_KEY_PROVIDER.GOOGLE;
+  const sendsToBuy = /set up billing|add credits|AI Studio/iu;
+
+  it("names the problem when a key is refused, and never where to pay", () => {
+    for (const rejection of [
+      PROVIDER_KEY_REJECTION.NEEDS_BILLING,
+      PROVIDER_KEY_REJECTION.OUT_OF_CREDIT,
+      PROVIDER_KEY_REJECTION.NEEDS_VERIFICATION,
+    ]) {
+      expect(iosKeyRejectionWords(google, rejection)).not.toMatch(sendsToBuy);
+    }
+  });
+
+  it("names the problem on a saved key's line and its provider's row, and never where to pay", () => {
+    const freeTier = {
+      provider: google,
+      hint: "…mnop",
+      addedAt: 0,
+      status: PROVIDER_KEY_STATUS.INELIGIBLE,
+      statusAt: 0,
+    };
+
+    const words =
+      "This key's Google Cloud project is on the free tier, which can't run this model.";
+
+    const [connected] = providerSections({ keys: [freeTier] }, 0);
+
+    expect(iosKeyLineWords(google, freeTier, 0)).toBe(words);
+    expect(connected?.rows).toEqual([{ provider: google, line: words }]);
   });
 });
 

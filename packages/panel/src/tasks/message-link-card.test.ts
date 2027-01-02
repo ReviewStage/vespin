@@ -23,7 +23,7 @@ import { act, createElement, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, beforeEach, expect, test, vi } from "vitest";
 import { entityHasCard } from "../entities/entity-card.js";
-import { fakeActPort, fakeAppBridge } from "../testing/app-bridge.js";
+import { fakeActPort } from "../testing/app-bridge.js";
 import { handState, stateWith } from "../testing/app-state.js";
 import {
   advanceFakeTimers,
@@ -63,9 +63,7 @@ beforeAll(async () => {
   await loadMarkdown();
 });
 
-beforeEach(() => {
-  fakeAppBridge({ wantTaskListRows: () => () => undefined });
-});
+beforeEach(() => {});
 
 afterEach(() => {
   for (const root of roots.splice(0)) act(() => root.unmount());
@@ -492,7 +490,6 @@ test("a message a Slack member wrote shows their name and Slack face on the chip
 
 test("MessageChipCard resolves thread replies and older messages via the shared preview query", async () => {
   handState({});
-  fakeAppBridge({ wantTaskListRows: () => () => undefined });
 
   const threadPreview: MessagePreview = {
     authorKind: MANAGER_CHAT_AUTHOR.PERSON,
@@ -527,7 +524,6 @@ test("MessageChipCard resolves thread replies and older messages via the shared 
 
 test("MessageChipCard renders the unavailable state when the preview endpoint refuses", async () => {
   handState({});
-  fakeAppBridge({ wantTaskListRows: () => () => undefined });
   fakeActPort({
     [ACT_KIND.AGENTS_MESSAGE_PREVIEW]: () =>
       Promise.resolve({ failure: AGENT_CALL_FAILURE.NOT_FOUND }),

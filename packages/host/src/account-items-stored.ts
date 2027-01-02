@@ -163,19 +163,12 @@ interface FirstPage {
 
 const NO_FIRST_PAGE: FirstPage = { keys: [], messages: [], words: [] };
 
-function goneThreads(
-  pool: EntityPool,
-  ids: readonly string[],
-): Effect.Effect<readonly PlacedInboxItem[]> {
-  if (ids.length === 0) return Effect.succeed([]);
+function goneThreads(pool: EntityPool, ids: readonly string[]): readonly PlacedInboxItem[] {
+  return ids.flatMap((id) => {
+    const row = pool.row(INBOX_THREAD, id);
 
-  return Effect.map(pool.collection(INBOX_THREAD), (collection) =>
-    ids.flatMap((id) => {
-      const row = collection.get(id);
-
-      return row === undefined ? [] : [placedItem(threadItemOf(row), row.taskId)];
-    }),
-  );
+    return row === undefined ? [] : [placedItem(threadItemOf(row), row.taskId)];
+  });
 }
 
 function droppedThreads(
@@ -359,7 +352,7 @@ export function followStoredItems(
 
         const dropped = whole
           ? yield* droppedThreads(pool, live)
-          : yield* goneThreads(pool, standing.gone);
+          : goneThreads(pool, standing.gone);
 
         if (whole) {
           yield* wordsWritten(follow.words.replaced([...earlier.words, ...said]));

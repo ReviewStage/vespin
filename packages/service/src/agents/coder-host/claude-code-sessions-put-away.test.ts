@@ -5,6 +5,7 @@ import { RUNNER_END } from "@repo/agent-runner/protocol";
 import { Database } from "@repo/database/core/query";
 import { Redis, RedisFailure } from "@repo/database/core/redis";
 import { settleRunnerLostTurns } from "@repo/database/models/abandoned-turns";
+import { WORK_BEATS } from "@repo/database/models/agent-sandbox-holds";
 import {
   sessionSandboxOf,
   sessionSnapshotTakingOf,
@@ -15,6 +16,7 @@ import {
   runnerLaunchOf,
 } from "@repo/database/models/agent-store";
 import { DUE_CHECK_KIND, type DueCheck, DueCheckListener } from "@repo/database/models/due-checks";
+import { withSessionClaim } from "@repo/database/models/session-claims";
 import { holdQueuedTurns, holdTurn, releaseWaitedTurn } from "@repo/database/models/turn-state";
 import { storeWriter } from "@repo/database/models/writer";
 import { AGENT_SANDBOX_BEAT_KIND, agentSandboxTable } from "@repo/database/schemas/agent-sandbox";
@@ -35,7 +37,7 @@ import { MEMORY_SNAPSHOT_STATUS, memorySandboxEntry } from "@repo/sandbox/testin
 import { SANDBOX_PROVIDER, TURN_ORIGIN, type TurnOpenStatus } from "@repo/wire";
 import { noNetwork } from "@repo/wire/testing";
 import { eq } from "drizzle-orm";
-import { Clock, Deferred, Duration, Effect, Fiber, Layer, Option } from "effect";
+import { Clock, Deferred, Duration, Effect, Exit, Fiber, Layer, Option } from "effect";
 import { TestClock } from "effect/testing";
 import { expect } from "vitest";
 import { TURN_FAILURE, TURN_STATUS } from "../../core.js";
@@ -99,9 +101,15 @@ const hearingDueChecks = (armed: DueCheck[]) =>
     heard: (check) => Effect.sync(() => void armed.push(check)),
   });
 
-const idledAs = (kind: AgentKind, fromMember: boolean) =>
+const FREEZES = { pauses: true, pauseKeepsMemory: true };
+
+const idledAs = (
+  kind: AgentKind,
+  fromMember: boolean,
+  plan?: Parameters<typeof runnerSandboxApi>[0],
+) =>
   Effect.gen(function* () {
-    const api = runnerSandboxApi();
+    const api = runnerSandboxApi(plan);
     const { userId, agent } = yield* openAgent;
 
     if (kind === AGENT_KIND.MANAGER) yield* madeManagerInPlace(agent.id);
@@ -241,6 +249,87 @@ it.layer(SUITE)("putting away a coding agent's sandbox on Claude Code", (it) => 
       assert.equal(idled, true);
       assert.equal(api.memory.state.stopped.length, 1);
     }),
+  );
+
+  it.effect(
+    "a manager's runner gone idle after a member's message is frozen at once where a pause keeps memory",
+    () =>
+      Effect.gen(function* () {
+        const { api, idled } = yield* idledAs(AGENT_KIND.MANAGER, true, FREEZES);
+
+        assert.equal(idled, true);
+        assert.deepEqual(
+          api.sandboxes.map((each) => each.status),
+          [SANDBOX_STATUS.STOPPED],
+        );
+        assert.deepEqual(
+          api.commands.filter(({ command }) => command === "node").map((each) => each.exitCode),
+          [null],
+        );
+      }),
+  );
+
+  it.effect.each([
+    ...[TURN_STATUS.QUEUED, TURN_STATUS.RUNNING].map((status) => ({
+      name: `its agent has a ${status} turn`,
+      status,
+      beat: undefined,
+    })),
+    ...WORK_BEATS.map((beat) => ({ name: `a ${beat} holds it`, status: undefined, beat })),
+  ])("a sandbox whose pause keeps memory stays up at turn end while $name", ({ status, beat }) =>
+    Effect.gen(function* () {
+      const { api, agent, sessionId } = yield* openedIdleOn(FREEZES);
+      const after = keptAfterResponse();
+      const provided = Layer.merge(services(api), after.layer);
+
+      if (status !== undefined) yield* turnOpenBehindEnded(agent, status);
+
+      if (beat !== undefined) {
+        yield* withRecordedSandbox(sessionId, (name) =>
+          recordedSandboxBeat(name, { kind: beat, holder: "panel" }),
+        ).pipe(Effect.andThen(after.run), Effect.provide(provided));
+      }
+
+      const idled = yield* runnerIdled({
+        target: { userId: agent.userId, conversationId: agent.conversationId },
+        sessionId,
+        sequence: 1,
+      }).pipe(Effect.provide(provided));
+
+      assert.equal(idled, false);
+      assert.deepEqual(
+        api.sandboxes.map((each) => each.status),
+        [SANDBOX_STATUS.RUNNING],
+      );
+    }),
+  );
+
+  it.effect(
+    "a sandbox is not paused at turn end while a wake holds its session, and is once the wake lets go",
+    () =>
+      Effect.gen(function* () {
+        const { api, agent, sessionId } = yield* openedIdleOn(FREEZES);
+
+        const idled = Effect.exit(
+          runnerIdled({
+            target: { userId: agent.userId, conversationId: agent.conversationId },
+            sessionId,
+            sequence: 1,
+          }),
+        ).pipe(
+          Effect.map((exit) => ({
+            paused: Exit.isSuccess(exit) && exit.value,
+            statuses: api.sandboxes.map((each) => each.status),
+          })),
+          Effect.provide(services(api)),
+        );
+
+        const during = yield* withSessionClaim(sessionId, idled);
+        const after = yield* idled;
+
+        assert.deepEqual(during, { paused: false, statuses: [SANDBOX_STATUS.RUNNING] });
+        assert.deepEqual(after, { paused: true, statuses: [SANDBOX_STATUS.STOPPED] });
+      }),
   );
 
   it.effect("a host VM agent's runner gone idle stops its VM at once, with no sweep run", () =>

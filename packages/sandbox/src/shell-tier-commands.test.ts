@@ -150,6 +150,30 @@ it.effect("a command a full disk kept from starting says the disk is full", (con
   }),
 );
 
+it.effect("a command whose supervisor never came up says so", (context) =>
+  Effect.gen(function* () {
+    const root = yield* boxRoot(context);
+
+    for (const tool of ["setsid", "sleep"]) {
+      writeFileSync(join(root, tool), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+    }
+
+    const { service } = shellTierSandbox(root);
+    const opened = yield* service.create(CREATE_ASK);
+
+    const failure = yield* Effect.flip(
+      service.start(opened, {
+        command: "true",
+        args: [],
+        env: { PATH: `${root}:${process.env.PATH ?? ""}` },
+        sudo: false,
+      }),
+    );
+
+    expect(failure.message).toContain("process did not start (supervisor-did-not-start)");
+  }),
+);
+
 it.effect(
   "a command run through sudo takes its env whole, and sudo logs no value of it",
   (context) =>

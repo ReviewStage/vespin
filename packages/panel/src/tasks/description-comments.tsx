@@ -176,11 +176,7 @@ import { MarkdownMessage } from "../markdown-message.js";
 import { useMemberDirectory, usePerson } from "../member-directory.js";
 import { PlaceholderScope } from "../placeholder-scope.js";
 import { centerWithin } from "../scroll-within.js";
-import {
-  useAgentPending,
-  useTaskListCollections,
-  useTaskListRow,
-} from "../task-list-collections.js";
+import { useTaskListCollections, useTaskListRow } from "../task-list-collections.js";
 import { Time } from "../time.js";
 import { type FindRow, useVirtualFind } from "../virtual-find.js";
 import { AgentActorRef, type AgentSubject, agentSubject, NOTHING_HELD } from "./agent-ref.js";
@@ -476,7 +472,6 @@ function useWriterSubject(
   const line = useTaskListRow(useTaskListCollections().agents, agentId);
   const place = useMentionedPlace();
   const openPlace = useOpenPlace();
-  useAgentPending(agentId);
 
   if (agentId === undefined) return undefined;
 

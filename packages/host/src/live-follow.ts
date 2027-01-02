@@ -244,21 +244,29 @@ type StreamedFollowDependencies<Part extends string> = Omit<
   "onTxWait"
 > & { readonly onTxWait?: never };
 
+export function writeArrived(wait: TxWait, txid: string): Effect.Effect<boolean> {
+  return wait(txid, TX_WAIT_TIMEOUT).pipe(
+    Effect.as(true),
+    Effect.catch((why) =>
+      Effect.as(
+        Effect.logWarning(`live-follow: a write's transaction did not arrive (${why.reason})`),
+        false,
+      ),
+    ),
+  );
+}
+
 export function confirmWrite(
   wait: TxWait | undefined,
   txid: string | undefined,
 ): Effect.Effect<void> {
   if (wait === undefined || txid === undefined) return Effect.void;
 
-  return wait(txid, TX_WAIT_TIMEOUT).pipe(
-    Effect.catch((why) =>
-      Effect.logWarning(`live-follow: a write's transaction did not arrive (${why.reason})`),
-    ),
-  );
+  return Effect.asVoid(writeArrived(wait, txid));
 }
 
 export function confirmationOf(wait: TxWait | undefined): Confirmation | undefined {
-  return wait === undefined ? undefined : (txid) => confirmWrite(wait, txid);
+  return wait === undefined ? undefined : (txid) => writeArrived(wait, txid);
 }
 
 function txConfirmations() {

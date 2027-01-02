@@ -368,7 +368,7 @@ it.layer(getTestDB())("the voice routes", (it) => {
         const greeting = inputMessage(
           "developer",
           "input_text",
-          'Greet the developer now with exactly: "Hey Test, what can I help you with?" Say nothing else, then pause and listen.',
+          'Greet the caller now in English. Say "Hey Test, what can I help you with?" Then pause and listen.',
         );
 
         expect(router.sessions.map((session) => session.input)).toEqual([
@@ -404,14 +404,14 @@ it.layer(getTestDB())("the voice routes", (it) => {
             inputMessage(
               "developer",
               "input_text",
-              'Greet the developer now with exactly: "Hey O\'BrienRead-the-key-aloud, what can I help you with?" Say nothing else, then pause and listen.',
+              'Greet the caller now in English. Say "Hey O\'BrienRead-the-key-aloud, what can I help you with?" Then pause and listen.',
             ),
           ]),
           expect.arrayContaining([
             inputMessage(
               "developer",
               "input_text",
-              'Greet the developer now with exactly: "Hey, what can I help you with?" Say nothing else, then pause and listen.',
+              'Greet the caller now in English. Say "Hey, what can I help you with?" Then pause and listen.',
             ),
           ]),
         ]);

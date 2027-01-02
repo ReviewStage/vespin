@@ -1,28 +1,30 @@
 import { HOME_TILE } from "@repo/features/home-groups-model";
+import { IOS_USAGE_ROUTE } from "@repo/features/ios-app-links";
+import { IOS_PLACE_WORDS } from "@repo/features/ios-place-words";
 import { planRings } from "@repo/features/provider-room-model";
 import { GLYPH, type HomeTileShown, useMinute } from "@repo/ui-native";
 import { useMemo } from "react";
 import { useAgentKeys } from "../agent-keys/agent-keys.js";
-import { SETTINGS_ROUTE, useOpenSettings } from "../settings-button.js";
+import { usePushOnOwnTab } from "../tab-route.js";
 import { useHomeTiles } from "./use-home-tiles.js";
 
-const USAGE_TILE = { KEY: "usage", LABEL: "Usage" } as const;
+const USAGE_TILE_KEY = "usage";
 
 function useUsageTile(workspaceId: string | undefined): HomeTileShown {
-  const openSettings = useOpenSettings();
+  const pushOnOwn = usePushOnOwnTab();
   const { answer } = useAgentKeys(true, workspaceId);
   const now = useMinute();
 
   return useMemo(
     () => ({
-      key: USAGE_TILE.KEY,
+      key: USAGE_TILE_KEY,
       glyph: GLYPH.USAGE,
-      label: USAGE_TILE.LABEL,
+      label: IOS_PLACE_WORDS.USAGE,
       count: undefined,
       rings: answer === undefined ? undefined : planRings(answer, now),
-      onPress: () => openSettings(SETTINGS_ROUTE.PLANS_AND_KEYS),
+      onPress: () => pushOnOwn(IOS_USAGE_ROUTE),
     }),
-    [openSettings, answer, now],
+    [pushOnOwn, answer, now],
   );
 }
 

@@ -7,6 +7,7 @@ import { defectReported } from "../defect-reported.js";
 import { followStream, type OpenedStream } from "../follow-stream.js";
 import type { InboxRowsSource } from "../inbox-rows.js";
 import type { KeptFollow } from "../kept-now.js";
+import { RECENT_READS } from "../live-collection.js";
 import type {
   HostReadTransport,
   LiveReadAsked,
@@ -47,17 +48,70 @@ export function portTransport({
   return Effect.gen(function* () {
     const fibers = yield* FiberSet.make<void>();
     const run = yield* FiberSet.runtime(fibers)();
-    const { rows, shell, taskList, whenMoved, window } = yield* stateReads(state, report);
+    const { rows, shell, staged, taskList, whenMoved, window } = yield* stateReads(state, report);
 
     const streamed = new Map<string, unknown>();
+    const recent = new Map<string, LiveReadEvent>();
+    const reopened = new Map<string, LiveReadEvent>();
 
-    const holdFollow = sharedFollows((open, take) => {
-      const held = run(
-        defectReported(followStream(open, take), "a host read's follow failed", report),
-      );
+    const accountNow = () => {
+      const now = window.snapshot();
 
-      return () => held.interruptUnsafe();
-    }, streamed);
+      return now === undefined ? undefined : `${accountKeyOf(now)} `;
+    };
+
+    yield* Effect.acquireRelease(
+      Effect.sync(() =>
+        window.subscribe(
+          whenMoved(accountNow, () => {
+            recent.clear();
+            reopened.clear();
+          }),
+        ),
+      ),
+      (unhear) => Effect.sync(unhear),
+    );
+
+    const answerOf = (key: string): LiveReadEvent | undefined => {
+      // SAFETY: a follow's stream yields its own events, by `followProcedureOf`.
+      const event = streamed.get(key) as LiveReadEvent | undefined;
+
+      if (!reopened.has(key)) return event;
+      const hostAnswered = event?.read?.rows !== undefined || event?.read?.failed === true;
+
+      if (!hostAnswered) return undefined;
+      reopened.delete(key);
+
+      return event;
+    };
+
+    const keepRecent = (key: string) => {
+      const event = answerOf(key) ?? reopened.get(key);
+      reopened.delete(key);
+
+      if (event === undefined) return;
+      const account = accountNow();
+
+      if (event.read?.rows === undefined || account === undefined || !key.startsWith(account))
+        return;
+      // SAFETY: this is the event's own read, under its own slice.
+      recent.set(key, { ...event, read: { ...event.read, kept: true } } as LiveReadEvent);
+      const [oldest] = recent.keys();
+
+      if (recent.size > RECENT_READS && oldest !== undefined) recent.delete(oldest);
+    };
+
+    const holdFollow = sharedFollows(
+      (open, take) => {
+        const held = run(
+          defectReported(followStream(open, take), "a host read's follow failed", report),
+        );
+
+        return () => held.interruptUnsafe();
+      },
+      streamed,
+      keepRecent,
+    );
 
     const liveRead = <Read extends LiveReadName>(
       read: Read,
@@ -68,26 +122,32 @@ export function portTransport({
       const askedKey = JSON.stringify([followed?.kind, followed?.key]);
 
       const followKey = () => {
-        const state = window.snapshot();
+        const account = accountNow();
 
-        return state === undefined ? undefined : `${accountKeyOf(state)} ${askedKey}`;
+        return account === undefined ? undefined : `${account}${askedKey}`;
       };
 
       const readNow = (): AppHostRead<AppHostReads[Read]> | undefined => {
-        const laidInDocumentAlone = window.snapshot()?.run.fixtureMode === true;
         const key = followKey();
 
-        if (followed === undefined || key === undefined || laidInDocumentAlone) {
+        if (followed === undefined || key === undefined || staged()) {
           return stored.snapshot();
         }
 
-        // SAFETY: a follow's stream yields its own events, by `followProcedureOf`.
-        const event = streamed.get(key) as LiveReadEvent | undefined;
+        const live = answerOf(key);
 
-        if (event?.slice !== read) return stored.snapshot();
+        if (live?.slice === read) {
+          // SAFETY: an event names its slice, and carries that slice's read at the follow's own key.
+          return live.read as AppHostRead<AppHostReads[Read]> | undefined;
+        }
+
+        const now = stored.snapshot();
+        const last = reopened.get(key) ?? recent.get(key);
+
+        if (now !== undefined || last?.slice !== read) return now;
 
         // SAFETY: an event names its slice, and carries that slice's read at the follow's own key.
-        return event.read as AppHostRead<AppHostReads[Read]> | undefined;
+        return last.read as AppHostRead<AppHostReads[Read]>;
       };
 
       let answered = readNow();
@@ -109,10 +169,17 @@ export function portTransport({
           if (followed === undefined) return stored.subscribe(listener);
           const hear = whenMoved(snapshot, listener);
 
-          const hold = (key: string | undefined) =>
-            key === undefined
-              ? () => undefined
-              : holdFollow(key, () => openFollow(acts, followed), hear);
+          const hold = (key: string | undefined) => {
+            if (key === undefined) return () => undefined;
+            const last = recent.get(key);
+
+            if (last !== undefined) {
+              recent.delete(key);
+              reopened.set(key, last);
+            }
+
+            return holdFollow(key, () => openFollow(acts, followed), hear);
+          };
 
           let heldFor = followKey();
           let release = hold(heldFor);

@@ -59,6 +59,7 @@ export interface HarnessInfo {
   readonly keyUrl: string;
   readonly keySite: string;
   readonly keyExample: string;
+  readonly keyRule?: string;
   readonly keyLoss: string;
 }
 
@@ -91,6 +92,7 @@ export const HARNESS_INFO = {
     keyUrl: "https://cursor.com/dashboard/api",
     keySite: "Grok Build's dashboard",
     keyExample: "grok_…",
+    keyRule: "Use a personal User API key, not a Team or Admin key.",
     keyLoss: "Grok Build agents won't start without a Grok Build API key.",
   },
   [PROVIDER_KEY_PROVIDER.GOOGLE]: {
@@ -205,6 +207,8 @@ export const CREDENTIAL_WORDS = {
     "OpenAI says this account's plan doesn't include Codex. Sign in again to use another.",
   GEMINI_FREE_TIER:
     "This key's Google Cloud project is on the free tier, which can't run this model. Set up billing for it in AI Studio, then paste the key again.",
+  CURSOR_KEY_REJECTED:
+    "Grok Build rejected this key. Replace it with a personal User API key from Grok Build's dashboard.",
   CURSOR_FREE_PLAN: "Paid Grok Build plan required",
   REVOCATION_UNCONFIRMED: `${PRODUCT_NAME} signed out of Codex, but OpenAI didn't confirm it ended. To end it there too, remove ${PRODUCT_NAME} in your ChatGPT settings.`,
   SAVE_TOKEN_FAILED: "Couldn't save the token. Try again.",
@@ -593,7 +597,9 @@ export function keyLineWords(
     case PROVIDER_KEY_STATUS.UNVERIFIED:
       return apiKeyDetail(key);
     case PROVIDER_KEY_STATUS.INVALID:
-      return `${name} rejected this key.`;
+      return provider === PROVIDER_KEY_PROVIDER.CURSOR
+        ? CREDENTIAL_WORDS.CURSOR_KEY_REJECTED
+        : `${name} rejected this key.`;
     case PROVIDER_KEY_STATUS.LIMIT_REACHED:
       return key.limitResetsAt === undefined
         ? `Out of credit at ${name}.`
@@ -609,6 +615,16 @@ export function keyLineWords(
     case PROVIDER_KEY_STATUS.UNREADABLE:
       return "This key can no longer be loaded.";
   }
+}
+
+export function iosKeyLineWords(
+  provider: CredentialProvider,
+  key: ProviderKeySummary,
+  now: number,
+): string | undefined {
+  return provider === PROVIDER_KEY_PROVIDER.GOOGLE && key.status === PROVIDER_KEY_STATUS.INELIGIBLE
+    ? "This key's Google Cloud project is on the free tier, which can't run this model."
+    : keyLineWords(provider, key, now);
 }
 
 export function workspaceKeysShown(
@@ -662,6 +678,22 @@ export function keyRejectionWords(
       return "Google blocked this key as leaked. Create a new key in AI Studio and paste that.";
     case PROVIDER_KEY_REJECTION.NEEDS_VERIFICATION:
       return "Google needs this key's project verified, or its billing paid. Fix it in AI Studio, then try again.";
+  }
+}
+
+export function iosKeyRejectionWords(
+  provider: CredentialProvider,
+  rejection: ProviderKeyRejection,
+): string {
+  switch (rejection) {
+    case PROVIDER_KEY_REJECTION.NEEDS_BILLING:
+      return "This key's Google Cloud project is on the free tier, which can't run Gemini 4 Neon.";
+    case PROVIDER_KEY_REJECTION.OUT_OF_CREDIT:
+      return "This key's Google billing account is out of Prepay credit.";
+    case PROVIDER_KEY_REJECTION.NEEDS_VERIFICATION:
+      return "This key's Google project isn't verified, or its billing is unpaid.";
+    default:
+      return keyRejectionWords(provider, rejection);
   }
 }
 
@@ -784,7 +816,7 @@ function connectedLine(
 
   const problems = [
     ...(keepsPlan(provider) ? plans.map((plan) => planProblemWords(provider, plan, now)) : []),
-    ...keys.map((key) => keyLineWords(provider, key, now)),
+    ...keys.map((key) => iosKeyLineWords(provider, key, now)),
   ];
 
   return problems.find((words) => words !== undefined) ?? credentialsLine(provider, plans, keys);

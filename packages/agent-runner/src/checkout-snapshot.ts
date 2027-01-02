@@ -1,12 +1,6 @@
 import { Clock, Context, Duration, Effect, Layer, Option, Result, Stream } from "effect";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
-import {
-  CHECKOUT_DIFF_FORMAT,
-  CHECKOUT_DIFF_SCRIPT,
-  checkoutDiffEnv,
-  turnFilesSummary,
-} from "./checkout-diff.js";
-import { CHECKOUT_SNAPSHOT, type CheckoutSnapshot, type TurnFilesSummary } from "./protocol.js";
+import { CHECKOUT_SNAPSHOT, type CheckoutSnapshot } from "./protocol.js";
 
 const SNAPSHOT_BOUNDS = {
   TIMEOUT: Duration.seconds(20),
@@ -25,7 +19,6 @@ export interface CheckoutSnapshotsService {
     agentId: string,
     lineId: string,
   ) => Effect.Effect<CheckoutSnapshot | undefined>;
-  readonly summarize: (cwd: string, from: string) => Effect.Effect<TurnFilesSummary | undefined>;
 }
 
 export class CheckoutSnapshots extends Context.Service<
@@ -181,37 +174,6 @@ const takeIn = Effect.fn("agent-runner/checkoutSnapshot")(function* (
   return snapshot;
 });
 
-const summarizeIn = Effect.fn("agent-runner/turnFiles")(function* (
-  env: Readonly<Record<string, string | undefined>>,
-  cwd: string,
-  from: string,
-): Effect.fn.Return<TurnFilesSummary | undefined, never, ChildProcessSpawner.ChildProcessSpawner> {
-  const ran = yield* ranScript(
-    env,
-    cwd,
-    [CHECKOUT_DIFF_SCRIPT],
-    checkoutDiffEnv({ from, to: null }, CHECKOUT_DIFF_FORMAT.NUMSTAT),
-  );
-
-  if (Result.isFailure(ran) || Option.isNone(ran.success)) {
-    yield* Effect.logWarning("agent-runner: the turn's files were not read");
-
-    return undefined;
-  }
-
-  const { stdout, stderr, exitCode } = ran.success.value;
-
-  if (exitCode !== 0) {
-    yield* Effect.logWarning(
-      `agent-runner: the turn's files were not read: the diff exited ${exitCode}: ${stderrTail(stderr)}`,
-    );
-
-    return undefined;
-  }
-
-  return turnFilesSummary(stdout);
-});
-
 export function checkoutSnapshotsLive(
   env: Readonly<Record<string, string | undefined>>,
 ): Layer.Layer<CheckoutSnapshots, never, ChildProcessSpawner.ChildProcessSpawner> {
@@ -220,10 +182,6 @@ export function checkoutSnapshotsLive(
     Effect.map(ChildProcessSpawner.ChildProcessSpawner, (spawner) => ({
       take: (cwd, agentId, lineId) =>
         takeIn(env, cwd, agentId, lineId).pipe(
-          Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
-        ),
-      summarize: (cwd, from) =>
-        summarizeIn(env, cwd, from).pipe(
           Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
         ),
     })),

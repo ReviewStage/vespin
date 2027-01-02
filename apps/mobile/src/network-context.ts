@@ -27,16 +27,6 @@ export function networkContext(state: NetInfoState): NetworkContext {
   };
 }
 
-let current = NO_NETWORK_CONTEXT;
-
-export function noteNetwork(context: NetworkContext): void {
-  current = context;
-}
-
-export function networkNow(): NetworkContext {
-  return current;
-}
-
 export function networkTags(context: NetworkContext) {
   return {
     network_type: context.network_type,

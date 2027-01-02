@@ -30,11 +30,11 @@ import type { ReadonlyRecord } from "effect/Record";
 import {
   type AppHostRead,
   type AppHostReads,
-  type AppState,
   type HOST_READ_SLICE,
   type HostReadKeyPath,
   type HostReadSlice,
   type KEYS_ON,
+  type LiveReadSlices,
   UNREAD,
 } from "./app-state.js";
 import type { LiveReadEvent } from "./contract/index.js";
@@ -292,7 +292,7 @@ export function accountReads<Name extends string>(
   });
 }
 
-const RECENT_READS = 32;
+export const RECENT_READS = 32;
 
 const RECENT_FOLLOWED = 8;
 
@@ -552,15 +552,15 @@ function pathListeners(
 }
 
 interface ToldReads<Slice extends SliceKeyed, Key> {
-  readonly tell: (slice: AppState[Slice]) => void;
+  readonly tell: (slice: LiveReadSlices[Slice]) => void;
   readonly live: (key: Key) => HeldKeyRead;
 }
 
 export function toldReads<Slice extends SliceKeyed, Key>(options: {
   readonly slice: Slice;
-  readonly empty: AppState[Slice];
+  readonly empty: LiveReadSlices[Slice];
   readonly path: (key: Key) => HostReadKeyPath<Slice>;
-  readonly tell: (slice: AppState[Slice]) => void;
+  readonly tell: (slice: LiveReadSlices[Slice]) => void;
 }): ToldReads<Slice, Key> {
   let told = options.empty;
   const listeners = pathListeners((path) => readAt(told, path));
@@ -591,11 +591,11 @@ const KEEP_EVERY = Duration.seconds(10);
 
 export function heldSlice<Slice extends SliceKeyed, Key>(options: {
   readonly slice: Slice;
-  readonly empty: AppState[Slice];
+  readonly empty: LiveReadSlices[Slice];
   readonly path: (key: Key) => HostReadKeyPath<Slice>;
   readonly gate: () => boolean;
   readonly follow: (key: Key, answers: HeldAnswers<AppHostReads[Slice]>) => Effect.Effect<void>;
-  readonly tell: (slice: AppState[Slice]) => void;
+  readonly tell: (slice: LiveReadSlices[Slice]) => void;
   readonly pause?: boolean;
   readonly budget?: HeldBudget;
   readonly kept: HeldKeeping<Key, AppHostReads[Slice]>;
@@ -620,7 +620,7 @@ export function heldSlice<Slice extends SliceKeyed, Key>(options: {
     const lay = (key: Key, read: AppHostRead<AppHostReads[Slice]> | undefined) => {
       const path = options.path(key);
       // SAFETY: a read laid at a key's path keeps the slice's own shape, which that path is declared by.
-      held = withKeyLaid(held, path, read) as AppState[Slice];
+      held = withKeyLaid(held, path, read) as LiveReadSlices[Slice];
       MutableHashMap.remove(sizes, key);
       options.tell(held);
       listeners.laid(path);

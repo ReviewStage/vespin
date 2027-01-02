@@ -12,7 +12,7 @@ import {
   type Scope,
   Stream,
 } from "effect";
-import type { AppHostReads, AppState, HostReadKeyPath } from "./app-state.js";
+import type { AppHostReads, HostReadKeyPath, LiveReadSlices } from "./app-state.js";
 import type { HeldKeeping } from "./held-kept.js";
 import {
   type HeldAnswers,
@@ -60,7 +60,7 @@ export function unfetched(
 
 export function heldFetch<Slice extends SliceKeyed, Key>(options: {
   readonly slice: Slice;
-  readonly empty: AppState[Slice];
+  readonly empty: LiveReadSlices[Slice];
   readonly path: (key: Key) => HostReadKeyPath<Slice>;
   readonly gate: () => boolean;
   readonly focus: Pick<WindowFocus, "heard">;
@@ -78,7 +78,7 @@ export function heldFetch<Slice extends SliceKeyed, Key>(options: {
   readonly denied?: ((rows: AppHostReads[Slice]) => boolean) | undefined;
   readonly keptFails?: boolean | undefined;
   readonly refuses?: ((cause: FailureFacts) => boolean) | undefined;
-  readonly tell: (slice: AppState[Slice]) => void;
+  readonly tell: (slice: LiveReadSlices[Slice]) => void;
 }): Effect.Effect<HeldFetch<Key, AppHostReads[Slice]>, never, Scope.Scope> {
   return Effect.gen(function* () {
     type Rows = AppHostReads[Slice];
