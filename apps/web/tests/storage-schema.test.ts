@@ -55,7 +55,6 @@ const DECLARED_TABLES = [
   "device_agent_line",
   "device_agent_request",
   "follower",
-  "github_approval_request",
   "github_connect_intent",
   "github_install_intent",
   "github_installation",
