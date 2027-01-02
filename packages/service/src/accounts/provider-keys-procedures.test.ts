@@ -1036,9 +1036,11 @@ it.layer(getTestDB())("the provider keys route", (it) => {
           ),
         );
         const noPlan = keysOf(yield* ask(turnForAgents(other, false)));
+
         const [ownersKey] = keysOf(
           yield* ask(save(owner, PROVIDER_KEY_PROVIDER.ANTHROPIC, KEY.ANTHROPIC)),
         ).keys;
+
         assert.ok(ownersKey?.id !== undefined);
         keysOf(yield* ask(turnForAgents(other, false, PROVIDER_KEY_KIND.API_KEY, ownersKey.id)));
         const afterOther = keysOf(yield* ask(request(owner)));
