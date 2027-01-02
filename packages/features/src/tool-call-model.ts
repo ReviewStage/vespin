@@ -1490,6 +1490,14 @@ const AGENT_TOOL_VIEWS = {
     namedCall(CALL_KIND.LIST_MEMORIES, input, output, undefined),
   [AGENT_TOOL.FORGET_MEMORY]: ({ input, output }) =>
     namedCall(CALL_KIND.FORGET_MEMORY, input, output, undefined),
+  [AGENT_TOOL.READ_WORKING_BOARD]: ({ input, output }) => ({
+    ...namedCall(CALL_KIND.OTHER, input, output, undefined),
+    subject: AGENT_TOOL.READ_WORKING_BOARD,
+  }),
+  [AGENT_TOOL.UPDATE_WORKING_BOARD]: ({ input, output }) => ({
+    ...namedCall(CALL_KIND.OTHER, input, output, undefined),
+    subject: AGENT_TOOL.UPDATE_WORKING_BOARD,
+  }),
   [AGENT_TOOL.WEB_SEARCH]: READ_WEB_SEARCH,
   [AGENT_TOOL.READ_WEB_PAGE]: ({ input, output }) => ({
     kind: CALL_KIND.WEB_PAGE,

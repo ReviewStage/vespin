@@ -56,6 +56,7 @@ const DECLARED_TABLES = [
   "agent_session_sandbox",
   "agent_viewer",
   "agent_wakeup",
+  "agent_working_board",
   "attachment",
   "attachment_blob_tombstone",
   "automation",
