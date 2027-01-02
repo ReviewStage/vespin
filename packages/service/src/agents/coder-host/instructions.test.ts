@@ -51,6 +51,8 @@ import { pinnedMemoriesOf } from "./pinned-memory-lines.js";
 
 const ON_THE_MAC = "You run straight on the developer's own machine";
 
+const GIT_PROXY = "https://vespin.test/api/sandbox/git-proxy/";
+
 const cloudCoderInstructions = (
   repository: string | null,
   startBranch?: string,
@@ -87,6 +89,7 @@ const cloudCoderInstructions = (
       })),
       authorship: undefined,
       workspace: "acme",
+      gitProxy: GIT_PROXY,
       developerName: undefined,
       standing: yield* standingOfAgent(Option.some(agent)),
       harness: RUNNER_HARNESS.CLAUDE_CODE,
@@ -141,6 +144,7 @@ const instructionsOn = (onHostVm: boolean, folder?: string, cwd = folder) =>
       }),
       authorship: undefined,
       workspace: "acme",
+      gitProxy: GIT_PROXY,
       developerName: undefined,
       standing: yield* standingOfAgent(Option.some(agent)),
       harness: RUNNER_HARNESS.CLAUDE_CODE,
@@ -154,6 +158,19 @@ it.layer(getTestDB())("a coding agent's instructions", (it) => {
       Effect.gen(function* () {
         assert.ok(!(yield* instructionsOn(true)).includes(ON_THE_MAC));
         assert.ok((yield* instructionsOn(false)).includes(ON_THE_MAC));
+      }),
+  );
+
+  it.effect(
+    "only an agent in a cloud sandbox is told its git goes through the service's git proxy",
+    () =>
+      Effect.gen(function* () {
+        const named = `\`${GIT_PROXY}<owner>/<repo>.git\``;
+
+        expect(yield* cloudCoderInstructions("Acme/Relay")).toContain(named);
+        expect(yield* cloudCoderInstructions(null)).toContain(named);
+        expect(yield* instructionsOn(true)).not.toContain(GIT_PROXY);
+        expect(yield* instructionsOn(false)).not.toContain(GIT_PROXY);
       }),
   );
 
