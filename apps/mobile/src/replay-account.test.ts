@@ -779,7 +779,7 @@ describe("recordsReplay", () => {
 });
 
 describe("replayClientOptions", () => {
-  it("counts app opens, and records no log and no network request, whose whole address PostHog would keep", () => {
+  it("counts app opens and records no session replay", () => {
     expect(replayClientOptions(SHARES)).toEqual({
       host: "https://vespin.dev/k7x2",
       defaultOptIn: false,
@@ -787,7 +787,7 @@ describe("replayClientOptions", () => {
       before_send: expect.any(Function),
       disableSurveys: true,
       personProfiles: "always",
-      enableSessionReplay: true,
+      enableSessionReplay: false,
       sessionReplayConfig: {
         maskAllTextInputs: true,
         maskAllImages: true,
