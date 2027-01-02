@@ -10,6 +10,7 @@ import { agentSync, sectionEntrySync, taskSectionSync, taskSync } from "@repo/da
 import { SIDEBAR_READ } from "@repo/features/sidebar-live";
 import { and, eq, or, type SQL, sql } from "drizzle-orm";
 import type { SyncMoved } from "../../sync/live-query.js";
+import { RETIRED_PART } from "../live-parts.js";
 import { bindLiveRead, liveRowsStatement } from "../live-read-binding.js";
 import { LIVE_SCOPE } from "../live-scope.js";
 import { TASK_ADMISSION_TABLES } from "./task-reach.js";
@@ -79,14 +80,7 @@ function sidebarStatements(userId: string, narrowed: SidebarNarrowed = {}) {
           .innerJoin(agentTable, eq(agentTable.id, sectionEntry.targetId))
           .where(and(entryReadableBy(SECTION_ENTRY_TARGET.AGENT, userId), narrowed.agentEntries)),
     ),
-    pins: liveRowsStatement(
-      SIDEBAR_READ.parts.pins,
-      {
-        ordered: false,
-        columns: { repository: sql<string>`''`, pinnedAt: sql<number>`0` },
-      },
-      (selection) => queryBuilder.select(selection).from(taskSection).where(sql`false`),
-    ),
+    pins: RETIRED_PART,
   };
 }
 
