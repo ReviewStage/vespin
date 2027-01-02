@@ -292,7 +292,7 @@ export function accountReads<Name extends string>(
   });
 }
 
-const RECENT_READS = 32;
+export const RECENT_READS = 32;
 
 const RECENT_FOLLOWED = 8;
 
