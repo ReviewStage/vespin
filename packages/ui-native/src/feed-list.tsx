@@ -53,6 +53,7 @@ import {
   useNewAbove,
 } from "./new-above.js";
 import { useServiceReached } from "./offline-read-model.js";
+import { useOpenSwipe } from "./open-swipe.js";
 import { Press } from "./press.js";
 import { RecycledRow } from "./recycled-row.js";
 import { FOLD_HEARD, FOLD_HINT, FOLD_TURN } from "./row-look.js";
@@ -538,7 +539,7 @@ export function FeedList<Entry>({
     scrollTo(-top);
   }, [drawn, back, letRoomGo, heard, reduceMotion, scrollTo, top]);
 
-  const openSwipe = useRef<(() => void) | undefined>(undefined);
+  const openSwipe = useOpenSwipe();
 
   const hear = (
     phase: Parameters<typeof heard>[0],
@@ -608,6 +609,7 @@ export function FeedList<Entry>({
     <PictureSetProvider>
       <View
         ref={field.box}
+        {...openSwipe.taps}
         style={[styles.list, { backgroundColor: colors.GROUND }]}
         onLayout={({ nativeEvent }) => {
           setWidth(nativeEvent.layout.width);
@@ -618,7 +620,7 @@ export function FeedList<Entry>({
       >
         {width === 0 ? null : (
           <FeedRowsContext value={feed}>
-            <OpenSwipeProvider value={openSwipe}>
+            <OpenSwipeProvider value={openSwipe.open}>
               <ListOpeningProvider value={!placed}>
                 <FlashList
                   ref={list}
@@ -665,8 +667,7 @@ export function FeedList<Entry>({
                     lookAround();
                   }}
                   onScrollBeginDrag={(event) => {
-                    openSwipe.current?.();
-                    openSwipe.current = undefined;
+                    openSwipe.close();
                     hear(SCROLLING.INTERACTING, event);
                   }}
                   onScrollEndDrag={(event) =>

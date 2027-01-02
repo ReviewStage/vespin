@@ -125,6 +125,7 @@ import {
   useNewAbove,
 } from "./new-above.js";
 import { OFFLINE_READ, useServiceReached } from "./offline-read-model.js";
+import { useOpenSwipe } from "./open-swipe.js";
 import { ProblemLine } from "./problem-line.js";
 import {
   ReadingSidesContext,
@@ -1621,7 +1622,7 @@ export function FabricRowList({
   const [height, setHeight] = useState(0);
   const list = useRef<FlashListRef<Item>>(null);
   const refresher = useRefresh(onRefresh);
-  const openSwipe = useRef<(() => void) | undefined>(undefined);
+  const openSwipe = useOpenSwipe();
   const [placed, setPlaced] = useState(false);
 
   const { items, onFold } = useSectionItems(children, {
@@ -1733,6 +1734,7 @@ export function FabricRowList({
 
   return (
     <SafeAreaListener
+      {...openSwipe.taps}
       style={{ backgroundColor: seenThrough ? NO_GROUND : ground }}
       onChange={(moved) => setInside(moved.insets)}
       onLayout={({ nativeEvent }) => {
@@ -1754,7 +1756,7 @@ export function FabricRowList({
             <ReadingSidesContext value={readingSides(width)}>
               <FeedRowsContext value={feed}>
                 <RowListScrollContext value={scroll}>
-                  <OpenSwipeProvider value={openSwipe}>
+                  <OpenSwipeProvider value={openSwipe.open}>
                     <ListOpeningProvider value={!placed}>
                       <FabricTopEdge soft={!headersPin}>
                         <FlashList
@@ -1800,8 +1802,7 @@ export function FabricRowList({
                           onContentSizeChange={lookAround}
                           onScroll={scrolled}
                           onScrollBeginDrag={(event) => {
-                            openSwipe.current?.();
-                            openSwipe.current = undefined;
+                            openSwipe.close();
                             heard(SCROLLING.INTERACTING, scrolled(event));
                           }}
                           onScrollEndDrag={(event) =>
