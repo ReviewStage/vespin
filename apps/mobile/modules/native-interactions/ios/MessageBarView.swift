@@ -142,8 +142,6 @@ private final class MessageBar: UIView, UIGestureRecognizerDelegate {
     follow()
   }
 
-  // UIKit draws no glass under an ancestor whose alpha is below 1, so the glass
-  // animates by its effect and only the buttons fade.
   private func show() {
     layoutIfNeeded()
     UIView.animate(withDuration: 0.18) {
