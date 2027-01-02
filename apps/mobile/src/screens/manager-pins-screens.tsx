@@ -202,7 +202,7 @@ export function ManagerPinsList({
           onRefresh={refresh}
           empty={entries.length > 0 ? undefined : pinsEmpty(standing, () => void retry())}
         >
-          {inbox === HELD_STANDING.NEVER_FAILED ? (
+          {entries.length > 0 && inbox === HELD_STANDING.NEVER_FAILED ? (
             <FailedReadRow
               label={INBOX_NOT_READ}
               act={TRY_AGAIN_WORDS}
