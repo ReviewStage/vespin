@@ -150,8 +150,6 @@ const DECLARED_TABLES = [
   "rate_limit",
   "repository_pin",
   "runner_line",
-  "sandbox_firewall",
-  "sandbox_firewall_clone",
   "sandbox_namespace_record",
   "sandbox_owner",
   "sandbox_pool",
