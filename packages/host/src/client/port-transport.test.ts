@@ -436,6 +436,61 @@ it.effect("another account opens a mounted follow again and drops what the last 
   }).pipe(Effect.scoped),
 );
 
+it.effect("a read closed in the window opens on its last rows, kept until its stream answers", () =>
+  Effect.gen(function* () {
+    const { state, tells, transport } = yield* standing;
+    state.update(signedIn("ada"));
+    yield* settled;
+    const open = () => transport.liveRead(LIVE_READ.AGENT_SUGGESTION, suggestionOf("a"));
+    const stop = open().subscribe(() => undefined);
+    yield* settled;
+    tells.get("a")?.(suggestedEvent(SUGGESTED));
+    yield* settled;
+    stop();
+
+    const again = open();
+    expect(again.snapshot()).toEqual({ rows: SUGGESTED, kept: true });
+
+    const stopAgain = again.subscribe(() => undefined);
+    yield* settled;
+    expect(again.snapshot()).toEqual({ rows: SUGGESTED, kept: true });
+    tells.get("a")?.(suggestedEvent(RESUGGESTED));
+    yield* settled;
+    expect(again.snapshot()).toEqual({ rows: RESUGGESTED });
+
+    tells.get("a")?.(suggestedEvent(undefined));
+    yield* settled;
+    expect(again.snapshot()).toBeUndefined();
+    stopAgain();
+    expect(open().snapshot()).toBeUndefined();
+  }).pipe(Effect.scoped),
+);
+
+it.effect("a window keeps its last 32 closed reads, for the account that read them alone", () =>
+  Effect.gen(function* () {
+    const { state, tells, transport } = yield* standing;
+    state.update(signedIn("ada"));
+    yield* settled;
+    const open = (id: string) => transport.liveRead(LIVE_READ.AGENT_SUGGESTION, suggestionOf(id));
+    const ids = Array.from({ length: 33 }, (_, at) => `agent-${at}`);
+
+    for (const id of ids) {
+      const stop = open(id).subscribe(() => undefined);
+      yield* settled;
+      tells.get(id)?.(suggestedEvent(SUGGESTED));
+      yield* settled;
+      stop();
+    }
+
+    expect(ids.filter((id) => open(id).snapshot() === undefined)).toEqual(["agent-0"]);
+
+    state.update(signedIn("grace"));
+    expect(open("agent-32").snapshot()).toBeUndefined();
+    state.update(signedIn("ada"));
+    expect(open("agent-32").snapshot()).toBeUndefined();
+  }).pipe(Effect.scoped),
+);
+
 it.effect("a window's own state and task list serve every read", () =>
   Effect.gen(function* () {
     let held = { ...initialAppState(TEST_RUN, false, []), version: 0 };
