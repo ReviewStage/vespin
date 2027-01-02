@@ -50,6 +50,7 @@ import { useOtaStepCount } from "../../ota-step-count.js";
 import { useFixtureRun, useKeptStandingSignOut, usePushRegistration } from "../../push-device.js";
 import { useResumeLoadCount, useResumeTrace } from "../../resume-load.js";
 import { useCommentDraftsSignOut } from "../../screens/comment-screens.js";
+import { useScrollHitchCount } from "../../scroll-hitch-count.js";
 import { useRecentOpenedSignOut } from "../../search/recent-opened.js";
 import { SessionReplayKeeper } from "../../session-replay.js";
 import { useSetupGate } from "../../setup/use-setup-gate.js";
@@ -150,6 +151,7 @@ function RootKept({
   useOtaStepCount();
   useKeptOpenCount();
   useDroppedPushCount();
+  useScrollHitchCount();
   usePushRegistration(signedIn);
   useInboxNotifications(signedIn);
   useLiveActivity(signedIn);

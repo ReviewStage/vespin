@@ -393,6 +393,7 @@ const SHARE_EXTENSION: AppExtension = {
       "app-returns",
       "file-protection",
       "shake-undo",
+      "scroll-hitches",
       "expo-video",
     ],
     COMMUNITY_MODULES: ["react-native-safe-area-context", "react-native-worklets"],

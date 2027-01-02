@@ -680,6 +680,10 @@ export { NO_GROUND, SCREEN_GROUND, Screen, type ScreenGround, Spacer } from "./s
 
 export { ScreenFailure } from "./screen-failure.js";
 
+export { hearScrolls } from "./scroll-watch.js";
+
+export type { EndedScroll } from "./scroll-watch-model.js";
+
 export { SealedPage } from "./sealed-page.js";
 
 export {
