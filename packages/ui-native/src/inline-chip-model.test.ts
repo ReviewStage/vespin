@@ -34,16 +34,16 @@ describe("inlineChipMaxWidth", () => {
 describe("wordsBesideChips", () => {
   const TASK = "[@Inbox tab flow](https://vespin.dev/stage/task/14910)";
 
-  function lineOf(markdown: string) {
-    const [block] = markdownBlocks(markdown, { repository: null, now: 0, zone: "UTC" });
+  function lineOf(markdown: string, typed = false) {
+    const [block] = markdownBlocks(markdown, { repository: null, now: 0, zone: "UTC", typed });
 
     if (block?.kind !== MARKDOWN_BLOCK.PARAGRAPH) throw new Error("The line is no paragraph.");
 
     return block.runs;
   }
 
-  function drawn(markdown: string): string {
-    return lineOf(markdown)
+  function drawn(markdown: string, typed = false): string {
+    return lineOf(markdown, typed)
       .map((run, at, runs) =>
         run.kind === MARKDOWN_RUN.WORDS
           ? wordsBesideChips(run.text, runs[at - 1], runs[at + 1]).replaceAll("\u2060", "~")
@@ -67,6 +67,11 @@ describe("wordsBesideChips", () => {
     [`First  \n${TASK}`, "First@~@"],
   ])("opens a line on words where a chip leads it in %j", (markdown, words) => {
     expect(drawn(markdown)).toBe(words);
+  });
+
+  it("opens a typed message's new line on words where a chip leads it", () => {
+    expect(drawn(`First\n${TASK}`, true)).toBe("First\n~@");
+    expect(drawn(`First\n${TASK}`)).toBe("First @");
   });
 
   it("leaves what VoiceOver reads as written", () => {
