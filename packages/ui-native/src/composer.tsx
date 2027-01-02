@@ -185,7 +185,7 @@ const FIELD_TRAILING = SPACE.S1;
 
 const COMPOSER_MOTION = Animation.snappy({ duration: 0.28 });
 
-const FIELD_LINES = { REGULAR: 6, LARGE: 3, ONE_LINE: 1 } as const;
+const FIELD_LINES = { REGULAR: 5, LARGE: 3, ONE_LINE: 1 } as const;
 
 const ADD_LABEL = "Add";
 
