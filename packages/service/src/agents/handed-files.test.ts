@@ -2,13 +2,14 @@ import assert from "node:assert/strict";
 import { expect, it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
 import type { HandedFile } from "@repo/database/models/attached-file-parts";
+import { readConversationStoredFiles } from "@repo/database/models/conversation-pictures";
 import { attachment } from "@repo/database/schemas/attachment";
 import { attachmentBlobTombstone } from "@repo/database/schemas/attachment-blob-tombstone";
 import { getTestDB, openAccount, openManagerAgent } from "@repo/database/testing";
 import { AGENT_ATTACHMENT_TYPE } from "@repo/features/agent-wire";
 import { PICTURE_OMISSION } from "@repo/features/conversation-picture-wire";
 import { pngBytes } from "@repo/wire/testing";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { ConfigProvider, Deferred, Effect, Layer } from "effect";
 import { AUTH_SECRET_ENVIRONMENT } from "../auth/auth-deployment.js";
 import { HOSTED_REFUSAL } from "../http/http-effect.js";
@@ -60,6 +61,38 @@ const heldUntil = (count: number) =>
         : Deferred.await(together);
     });
   });
+
+const uploadedPng = (userId: string, name: string, width: number) =>
+  Effect.gen(function* () {
+    const bytes = pngBytes(width, 3);
+    const mediaType = AGENT_ATTACHMENT_TYPE.PNG;
+
+    const presigned = yield* presignClientUpload(userId, {
+      purpose: CLIENT_UPLOAD_PURPOSE.ATTACHMENT,
+      mediaType,
+      byteCount: bytes.byteLength,
+    });
+
+    blobs.acceptUpload(presigned.url, mediaType, bytes);
+
+    return {
+      file: { name, mediaType, upload: presigned.upload, byteCount: bytes.byteLength },
+      stored: new URL(presigned.url).pathname.slice(1),
+    };
+  });
+
+const keptRows = (conversationId: string) =>
+  Database.use((db) =>
+    db
+      .select({
+        id: attachment.id,
+        userId: attachment.userId,
+        blobKey: attachment.blobKey,
+        transaction: sql<string>`${attachment}.xmin::text`,
+      })
+      .from(attachment)
+      .where(eq(attachment.conversationId, conversationId)),
+  );
 
 it.layer(services)("files handed to an agent", (it) => {
   it.effect("inline images are stored at once and kept in the order attached", () =>
@@ -156,28 +189,9 @@ it.layer(services)("files handed to an agent", (it) => {
       const target = yield* openTarget;
       const store = yield* BlobStore;
 
-      const uploaded = (name: string, width: number) =>
-        Effect.gen(function* () {
-          const bytes = pngBytes(width, 3);
-          const mediaType = AGENT_ATTACHMENT_TYPE.PNG;
-
-          const presigned = yield* presignClientUpload(target.userId, {
-            purpose: CLIENT_UPLOAD_PURPOSE.ATTACHMENT,
-            mediaType,
-            byteCount: bytes.byteLength,
-          });
-
-          blobs.acceptUpload(presigned.url, mediaType, bytes);
-
-          return {
-            file: { name, mediaType, upload: presigned.upload, byteCount: bytes.byteLength },
-            stored: new URL(presigned.url).pathname.slice(1),
-          };
-        });
-
-      const first = yield* uploaded("a.png", 31);
-      const second = yield* uploaded("c.png", 32);
-      const third = yield* uploaded("d.png", 33);
+      const first = yield* uploadedPng(target.userId, "a.png", 31);
+      const second = yield* uploadedPng(target.userId, "c.png", 32);
+      const third = yield* uploadedPng(target.userId, "d.png", 33);
       const files = [first.file, inlinePng("b.png", 34), second.file, third.file];
 
       const handedTogether = Effect.gen(function* () {
@@ -203,6 +217,82 @@ it.layer(services)("files handed to an agent", (it) => {
       blobs.objects.delete(second.stored);
 
       assert.deepEqual(yield* Effect.flip(handedTogether), HOSTED_REFUSAL.UPLOAD_NOT_KEPT);
+    }),
+  );
+
+  it.effect("uploaded files are kept in one transaction, the same bytes as one row", () =>
+    Effect.gen(function* () {
+      const target = yield* openTarget;
+      const first = yield* uploadedPng(target.userId, "a.png", 41);
+      const second = yield* uploadedPng(target.userId, "b.png", 42);
+      const copy = yield* uploadedPng(target.userId, "a copy.png", 41);
+
+      const handed = yield* handedFilesOf(target.userId, target, [
+        first.file,
+        second.file,
+        copy.file,
+      ]);
+
+      const rows = yield* keptRows(target.conversationId);
+
+      expect(handed.map(({ name }) => name)).toEqual(["a.png", "b.png", "a copy.png"]);
+      expect(handed[2]?.kept).toEqual(handed[0]?.kept);
+      expect(handed[2]?.stored).toEqual(handed[0]?.stored);
+      expect(rows).toHaveLength(2);
+      expect(new Set(rows.map(({ transaction }) => transaction)).size).toBe(1);
+
+      const later = yield* uploadedPng(target.userId, "later.png", 42);
+      const fresh = yield* uploadedPng(target.userId, "fresh.png", 43);
+      const again = yield* handedFilesOf(target.userId, target, [later.file, fresh.file]);
+
+      expect(again.map(({ name, stored }) => [name, stored?.blobKey])).toEqual([
+        ["later.png", second.stored],
+        ["fresh.png", fresh.stored],
+      ]);
+      expect(yield* keptRows(target.conversationId)).toHaveLength(3);
+    }),
+  );
+
+  it.effect("the same uploaded bytes on two accounts stay each account's own rows", () =>
+    Effect.gen(function* () {
+      const owner = yield* openTarget;
+      const other = yield* openTarget;
+
+      const sent = (target: typeof owner) =>
+        Effect.gen(function* () {
+          const first = yield* uploadedPng(target.userId, "a.png", 51);
+          const second = yield* uploadedPng(target.userId, "b.png", 52);
+          const handed = yield* handedFilesOf(target.userId, target, [first.file, second.file]);
+
+          expect(handed.map(({ stored }) => stored?.blobKey)).toEqual([
+            first.stored,
+            second.stored,
+          ]);
+
+          return handed.flatMap(({ stored }) => (stored === undefined ? [] : [stored.id]));
+        });
+
+      const ownerIds = yield* sent(owner);
+      const before = yield* keptRows(owner.conversationId);
+      const otherIds = yield* sent(other);
+
+      expect(yield* keptRows(owner.conversationId)).toEqual(before);
+      expect(before.every(({ userId }) => userId === owner.userId)).toBe(true);
+
+      const readByOther = yield* readConversationStoredFiles(other.conversationId, [
+        ...ownerIds,
+        ...otherIds,
+      ]);
+
+      expect(new Set(readByOther.keys())).toEqual(new Set(otherIds));
+
+      const stolen = yield* uploadedPng(owner.userId, "c.png", 53);
+      const own = yield* uploadedPng(other.userId, "d.png", 54);
+
+      assert.deepEqual(
+        yield* Effect.flip(handedFilesOf(other.userId, other, [own.file, stolen.file])),
+        HOSTED_REFUSAL.UPLOAD_NOT_KEPT,
+      );
     }),
   );
 });
