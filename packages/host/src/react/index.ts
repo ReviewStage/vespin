@@ -1,10 +1,8 @@
-export type { LiveReadFollow } from "../read-transport.js";
-
 export type { HostFollow } from "../shared-follows.js";
 
 export { accountPreferencesQuery, useAccountPreferencesRetry } from "./account-preferences.js";
 
-export { type ActVariables, actMutation, useActMutation } from "./act-mutations.js";
+export { useActMutation } from "./act-mutations.js";
 
 export { agentOriginQuery } from "./agent-origin.js";
 
@@ -30,8 +28,6 @@ export {
   type AppStateReads,
   HostDataProvider,
   type HostDataProviderProps,
-  type ListenToFocus,
-  type UseHiddenHold,
   useHostActs,
 } from "./host-data.js";
 
