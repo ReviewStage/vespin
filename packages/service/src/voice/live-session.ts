@@ -9,6 +9,7 @@ const LIVE_SESSION = {
   MODEL: "gpt-live-1.2",
   TRANSPORT: "webrtc",
   DELEGATION: "client",
+  SPEECH_EAGERNESS: "low",
 } as const;
 
 export const LIVE_INPUT_ROLE = {
@@ -104,6 +105,7 @@ function sessionParams(input: LiveSessionInput): LiveCreateParams {
     session: {
       model: LIVE_SESSION.MODEL,
       instructions: input.instructions,
+      speech_eagerness: LIVE_SESSION.SPEECH_EAGERNESS,
       input: input.history.map(inputItem),
       delegation: {
         type: LIVE_SESSION.DELEGATION,
