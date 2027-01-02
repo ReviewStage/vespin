@@ -9,16 +9,12 @@ import {
   useRef,
   useState,
 } from "react";
+import type { Latest } from "./dock-latest-model.js";
 import type { Glyph } from "./glyph.js";
 
 export const LATEST_REACH = 240;
 
 export const ASK_SEEN_REACH = 120;
-
-interface Latest {
-  readonly onPress: () => void;
-  readonly count: number;
-}
 
 export interface DockAsk {
   readonly glyph: Glyph;
@@ -34,12 +30,17 @@ const OfferLatest = createContext<((jump: Latest | undefined) => void) | undefin
 
 const DockLatest = createContext<Latest | undefined>(undefined);
 
+const TellRowStands = createContext<((stands: boolean) => void) | undefined>(undefined);
+
+const RowStands = createContext(false);
+
 const SaySent = createContext<(() => void) | undefined>(undefined);
 
 const DockSent = createContext(0);
 
 export function DockLatestProvider({ children }: { readonly children: ReactNode }) {
   const [latest, setLatest] = useState<Latest | undefined>(undefined);
+  const [rowStands, setRowStands] = useState(false);
   const [sent, setSent] = useState(0);
   const [ask, setAsk] = useState<DockAsk | undefined>(undefined);
   const offer = useCallback((next: Latest | undefined) => setLatest(next), []);
@@ -52,7 +53,11 @@ export function DockLatestProvider({ children }: { readonly children: ReactNode 
         <DockSent value={sent}>
           <DockLatest value={latest}>
             <OfferAsk value={offerAsk}>
-              <DockAskShown value={ask}>{children}</DockAskShown>
+              <DockAskShown value={ask}>
+                <TellRowStands value={setRowStands}>
+                  <RowStands value={rowStands}>{children}</RowStands>
+                </TellRowStands>
+              </DockAskShown>
             </OfferAsk>
           </DockLatest>
         </DockSent>
@@ -67,6 +72,14 @@ export function useOfferLatest(): ((jump: Latest | undefined) => void) | undefin
 
 export function useDockLatest(): Latest | undefined {
   return useContext(DockLatest);
+}
+
+export function useTellRowStands(): ((stands: boolean) => void) | undefined {
+  return useContext(TellRowStands);
+}
+
+export function useRowStands(): boolean {
+  return useContext(RowStands);
 }
 
 export function useOfferAsk(): ((ask: DockAsk | undefined) => void) | undefined {
