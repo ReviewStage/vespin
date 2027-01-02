@@ -7,6 +7,7 @@ import {
   taskSummaryOf,
 } from "@repo/features/task-list-live";
 import type { TaskSummary } from "@repo/features/task-wire";
+import { DEVICE_STORED } from "@repo/host/device-stored";
 import { taskListFollowing } from "@repo/host/task-list-following";
 import {
   AGENT_WINDOW,
@@ -22,8 +23,9 @@ import {
   taskWindowWhere,
   workspaceOfManager,
 } from "@repo/host/task-list-windows";
+import { poolOn } from "@repo/host/testing/pool-on-disk";
 import { temporaryDirectoryScoped } from "@repo/runtime/testing";
-import { invalidationBus } from "@repo/sync";
+import { ephemeral, invalidationBus, NOT_KEPT, type RowKind, type StoredKind } from "@repo/sync";
 import { memoryQueryEngine, memoryRowStore } from "@repo/sync/memory-row-store";
 import {
   AGENT_VIEWPORT,
@@ -41,6 +43,7 @@ import { describe, expect } from "vitest";
 import { nodeOpenDatabaseAsync } from "./node-sqlite-stand-in.js";
 import { sqliteQueryEngine, sqliteRowStore } from "./sqlite-row-store.js";
 import { syncedAccountOpened } from "./synced-account.js";
+import { tablesCarriedOver } from "./tables-carried.js";
 
 type PlanRow = TaskListLiveRows["tasks"][number];
 
@@ -344,10 +347,8 @@ const AGENT_GROUPS: readonly {
 
 const NO_COLUMNS = () => ({});
 
-const onDisk = Effect.gen(function* () {
-  const root = yield* temporaryDirectoryScoped().pipe(Effect.provide(NodeFileSystem.layer));
-
-  const database = yield* syncedAccountOpened(nodeOpenDatabaseAsync, `${root}/account.sqlite`);
+const storedIn = Effect.fnUntraced(function* (file: string) {
+  const database = yield* syncedAccountOpened(nodeOpenDatabaseAsync, file);
 
   const store = sqliteRowStore<WindowRows>({
     database,
@@ -382,7 +383,52 @@ const onDisk = Effect.gen(function* () {
     },
   });
 
-  return { store, engine: sqliteQueryEngine<WindowRows>(database) };
+  return { store, engine: sqliteQueryEngine<WindowRows>(database), sql: database.sql };
+});
+
+const onDisk = Effect.gen(function* () {
+  const root = yield* temporaryDirectoryScoped().pipe(Effect.provide(NodeFileSystem.layer));
+
+  return yield* storedIn(`${root}/account.sqlite`);
+});
+
+const carriedOnDisk = Effect.gen(function* () {
+  const root = yield* temporaryDirectoryScoped().pipe(Effect.provide(NodeFileSystem.layer));
+  const file = `${root}/account.sqlite`;
+  const { pool, close } = yield* poolOn(file);
+
+  const kept = <Row extends { readonly id: string }>(stored: StoredKind, rows: readonly Row[]) =>
+    Effect.gen(function* () {
+      const kind: RowKind<Row, never> = { key: ({ id }) => id, stored, drawn: () => undefined };
+
+      const held = yield* pool.stand(kind, {
+        redraw: () => Effect.void,
+        confirmation: () => undefined,
+        kept: ephemeral(NOT_KEPT.POOL),
+        owns: true,
+      });
+
+      yield* held.answer(rows);
+      yield* held.accepted;
+    });
+
+  yield* Effect.scoped(
+    Effect.all([kept(DEVICE_STORED.PLAN, ROWS.tasks), kept(DEVICE_STORED.AGENT, ROWS.agents)]),
+  );
+  yield* close;
+
+  const subject = yield* storedIn(file);
+
+  yield* Effect.promise(() =>
+    tablesCarriedOver(
+      subject.sql,
+      undefined,
+      (_migration, step) => step(),
+      (cause) => Promise.reject(cause),
+    ),
+  );
+
+  return subject;
 });
 
 const inMemory = Effect.sync(() => {
@@ -429,18 +475,17 @@ const BACKENDS: readonly {
   readonly backend: string;
   readonly subject: Effect.Effect<Subject, unknown, Scope.Scope>;
 }[] = [
-  { backend: "account.sqlite", subject: onDisk },
-  { backend: "in memory", subject: inMemory },
+  { backend: "account.sqlite", subject: filled(onDisk) },
+  { backend: "account.sqlite, carried over", subject: carriedOnDisk },
+  { backend: "in memory", subject: filled(inMemory) },
 ];
 
 describe.each(BACKENDS)("the task list's windows: $backend", ({ subject }) => {
-  const opened = filled(subject);
-
   it.effect.each(TASK_CASES)("tasks: $name", ({ where, window }) =>
     Effect.gen(function* () {
       const ids = yield* tasksIn(window);
       expect(ids.length).toBeGreaterThan(0);
-      expect(yield* paged(yield* opened, { kind: ENTITY_KIND.PLAN, where })).toEqual(drawnAs(ids));
+      expect(yield* paged(yield* subject, { kind: ENTITY_KIND.PLAN, where })).toEqual(drawnAs(ids));
     }),
   );
 
@@ -448,27 +493,31 @@ describe.each(BACKENDS)("the task list's windows: $backend", ({ subject }) => {
     Effect.gen(function* () {
       const ids = yield* agentsIn(window);
       expect(ids.length).toBeGreaterThan(0);
-      expect(yield* paged(yield* opened, { kind: ENTITY_KIND.AGENT, where })).toEqual(drawnAs(ids));
+      expect(yield* paged(yield* subject, { kind: ENTITY_KIND.AGENT, where })).toEqual(
+        drawnAs(ids),
+      );
     }),
   );
 
   it.effect.each(TASK_GROUPS)("tasks: $name", ({ where, ids }) =>
     Effect.gen(function* () {
       expect(ids.length).toBeGreaterThan(0);
-      expect(yield* paged(yield* opened, { kind: ENTITY_KIND.PLAN, where })).toEqual(drawnAs(ids));
+      expect(yield* paged(yield* subject, { kind: ENTITY_KIND.PLAN, where })).toEqual(drawnAs(ids));
     }),
   );
 
   it.effect.each(AGENT_GROUPS)("agents: $name", ({ where, ids }) =>
     Effect.gen(function* () {
       expect(ids.length).toBeGreaterThan(0);
-      expect(yield* paged(yield* opened, { kind: ENTITY_KIND.AGENT, where })).toEqual(drawnAs(ids));
+      expect(yield* paged(yield* subject, { kind: ENTITY_KIND.AGENT, where })).toEqual(
+        drawnAs(ids),
+      );
     }),
   );
 
   it.effect("tasks and agents by id", () =>
     Effect.gen(function* () {
-      const { store } = yield* opened;
+      const { store } = yield* subject;
       const taskIds = [uuid(3), uuid(18), uuid(700)];
       const agentIds = [uuid(105), uuid(106), uuid(700)];
 

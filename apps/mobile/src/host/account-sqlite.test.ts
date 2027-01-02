@@ -315,6 +315,8 @@ it.effect("a table whose version moved is made again alone, and unsent work stay
 
 const QUERIES = {
   tasks: {
+    newest:
+      "SELECT payload FROM tasks WHERE updated_at >= 0 ORDER BY updated_at DESC, id DESC LIMIT 24",
     updated:
       "SELECT payload FROM tasks WHERE workspace_id = ? AND (updated_at, id) < (?, ?) ORDER BY updated_at DESC, id DESC LIMIT 50",
   },

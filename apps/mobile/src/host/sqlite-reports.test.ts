@@ -97,6 +97,12 @@ it.live("keeps a migration's time as a breadcrumb and captures nothing", () =>
       migrationCrumb("account synced_tables"),
       migrationCrumb("account chat_carried"),
       migrationCrumb("account inbox_carried"),
+      migrationCrumb("account tasks_carried"),
+      migrationCrumb("account agents_carried"),
+      migrationCrumb("account task_records_carried"),
+      migrationCrumb("account comment_threads_carried"),
+      migrationCrumb("account pages_carried"),
+      migrationCrumb("account revisions_carried"),
     ]);
     expect(heard.captured).toEqual([]);
   }).pipe(Effect.scoped),
