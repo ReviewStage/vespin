@@ -52,7 +52,7 @@ const SESSION_REPLAY_CONFIG = {
   maskAllTextInputs: true,
   maskAllImages: true,
   maskAllSandboxedViews: true,
-  iOSCaptureMethod: "gpu",
+  iOSCaptureMethod: "standard",
   screenshotScale: 0.67,
   captureLog: false,
   captureNetworkTelemetry: false,
