@@ -2,10 +2,12 @@ import type { MachineAllowedAppsAnswer } from "@repo/features/host-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import type { MacApp } from "@repo/host/contract";
 import { HOST_CAPABILITY } from "@repo/settings";
+import { PICTURE_STATE } from "@repo/ui/picture-read";
 import { queryOptions, skipToken, useQuery, useQueryClient } from "@tanstack/react-query";
 import { askAct } from "../act.js";
 import { QUERY_ROOT } from "../query-keys.js";
 import { selectCapability, useAppStateSlice } from "../use-app-state.js";
+import { useKeptPicture } from "./agent-pictures.js";
 
 const APPS_FRESH_MS = 30_000;
 
@@ -149,4 +151,15 @@ export function useAllowedAppIcon(app: string): string | undefined {
   }).data;
 
   return reads ? macAppIconAddress(icon) : undefined;
+}
+
+export function useMacAppIconAddress(app: string, kept: string | undefined): string | undefined {
+  const onMac = useMacAppIcon(app);
+  const posted = useAllowedAppIcon(app);
+  const own = onMac ?? posted;
+  const keptState = useKeptPicture(own === undefined ? kept : undefined);
+  const keptUrl = keptState.kind === PICTURE_STATE.READY ? keptState.url : undefined;
+  const asked = useAskedAppIcon(app, own === undefined && kept === undefined);
+
+  return own ?? keptUrl ?? asked;
 }
