@@ -3698,24 +3698,73 @@ const CATCH_UP_ANSWERS = {
 
 const CATCH_UP_ITEM: InboxItem = { ...ITEM };
 
-function deliverCatchUpItem(live: { readonly items: ItemsLive }) {
-  live.items.set({
-    stamps: [stampOf(CATCH_UP_ITEM, TASK_ID, { messages: 1 })],
-    items: [{ ...ITEM_ROW, ...CATCH_UP_ITEM, openAskMessageId: CATCH_UP_ASK_ID }],
-    messages: [
-      {
-        ...messageRowOf(CATCH_UP_ITEM, CATCH_UP_ASK_ID, 1_800_000_000_000),
-        text: "Ready to deploy?",
-        ask: {
-          type: INBOX_ASK.DECIDE,
-          status: INBOX_ASK_STATUS.OPEN,
-          options: [{ label: "Approve" }, { label: "Reject" }],
-        },
+const CATCH_UP_ROWS = {
+  stamps: [stampOf(CATCH_UP_ITEM, TASK_ID, { messages: 1 })],
+  items: [{ ...ITEM_ROW, ...CATCH_UP_ITEM, openAskMessageId: CATCH_UP_ASK_ID }],
+  messages: [
+    {
+      ...messageRowOf(CATCH_UP_ITEM, CATCH_UP_ASK_ID, 1_800_000_000_000),
+      text: "Ready to deploy?",
+      ask: {
+        type: INBOX_ASK.DECIDE,
+        status: INBOX_ASK_STATUS.OPEN,
+        options: [{ label: "Approve" }, { label: "Reject" }],
       },
-    ],
-    files: [],
-  });
+    },
+  ],
+  files: [],
+};
+
+function deliverCatchUpItem(live: { readonly items: ItemsLive }) {
+  live.items.set(CATCH_UP_ROWS);
 }
+
+it.effect(
+  "an ask answered in words with no option picked stays answered when the Inbox read is too late to confirm it, until that read carries something newer",
+  () =>
+    Effect.gen(function* () {
+      const harness = yield* subject();
+      harness.sealItems(LIVE_ANSWERED);
+      harness.pageItems([CATCH_UP_ROWS]);
+      yield* harness.open;
+      yield* toldTimes(harness.accountItems, 1);
+      yield* settled;
+      expect(heldItemTold(harness.accountItems)?.status).toBe(INBOX_STATUS.OPEN);
+
+      const answered = {
+        ...CATCH_UP_ITEM,
+        status: INBOX_STATUS.ANSWERED,
+        revision: CATCH_UP_ITEM.revision + 1,
+        updatedAt: NOW,
+      };
+
+      vi.spyOn(harness.client, "messageInbox").mockReturnValue(
+        Effect.succeed({ item: answered, txid: "9000" }),
+      );
+
+      yield* harness.acts.AGENTS_INBOX_MESSAGE({
+        itemId: CATCH_UP_ITEM.id,
+        text: "Shorten it first",
+        answers: { ask: CATCH_UP_ASK_ID, reply: INBOX_REPLY.ANSWERED },
+        revision: CATCH_UP_ITEM.revision,
+        clientKey: SENT_KEY,
+      });
+      yield* settled;
+      expect(heldItemTold(harness.accountItems)?.status).toBe(INBOX_STATUS.ANSWERED);
+
+      yield* TestClock.adjust("11 seconds");
+      yield* settled;
+      expect(heldItemTold(harness.accountItems)?.status).toBe(INBOX_STATUS.ANSWERED);
+
+      const reopened = { ...CATCH_UP_ITEM, revision: answered.revision + 1, updatedAt: NOW + 1 };
+      harness.moveItems({
+        stamps: [stampOf(reopened, TASK_ID)],
+        items: [{ ...ITEM_ROW, ...reopened }],
+      });
+      yield* settled;
+      expect(heldItemTold(harness.accountItems)?.status).toBe(INBOX_STATUS.OPEN);
+    }),
+);
 
 it.effect(
   "a Catch up answer the service never answered reopens its item and is told refused with its words, and sent again under its key settles it",
@@ -4026,6 +4075,32 @@ it.effect(
       yield* nextPoll;
       expect(told()).toEqual([1, 1, 2]);
     }),
+);
+
+it.effect(
+  "a launch the service never answers names the tasks the kept account inbox stands on",
+  () =>
+    Effect.gen(function* () {
+      const stateRoot = yield* temporaryDirectoryScoped("compose-agents-account-inbox-");
+      const before = yield* olderLaunch(stateRoot);
+      before.sealAccount(LIVE_ANSWERED);
+      before.live.account.set({
+        items: [],
+        taskless: [],
+        tasks: [{ taskId: TASK_ID, items: 1, updatedAt: 1 }],
+        automations: [],
+        failedRuns: [],
+      });
+      yield* Effect.scoped(Effect.andThen(before.accountInboxFollow, settled));
+      yield* before.quit;
+
+      const after = yield* olderLaunch(stateRoot);
+      after.sealAccount(undefined);
+      yield* after.accountInboxFollow;
+      yield* settled;
+      assert.deepEqual(after.keptNamed, [[TASK_ID]]);
+      yield* after.quit;
+    }).pipe(Effect.provide(localPlatform)),
 );
 
 it.effect("a reply in the thread of a send still in flight reaches the service after it", () =>

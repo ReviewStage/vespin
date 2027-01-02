@@ -1,4 +1,5 @@
 import { identityLetter } from "@repo/brand/identity";
+import type { StatusTone } from "@repo/brand/status-tone";
 import { accountPictureAt, pinnedPictureUrl, slackAvatarUrl } from "@repo/features/account-picture";
 import { FIRING_MARK } from "@repo/features/automation-firing-mark";
 import { ENTITY_KIND, type EntityOf } from "@repo/features/entity-kind";
@@ -23,7 +24,6 @@ import {
 } from "./markdown-model.js";
 import type { NativePill } from "./pill-field-native.js";
 import { ON_IDENTITY } from "./tokens/identity-hues.js";
-import type { StatusTone } from "./tokens/status-tone.js";
 import { tileHue } from "./workspace-tile-model.js";
 
 const FACE_PICTURE_PX = 64;

@@ -171,6 +171,64 @@ const MANAGER_FACE_INK = {
     : undefined;
 };
 
+type PrivacyManifest = NonNullable<NonNullable<ExpoConfig["ios"]>["privacyManifests"]>;
+
+const PRIVACY_MANIFEST_NAME = "PrivacyInfo.xcprivacy";
+
+const REQUIRED_REASON_APIS = [
+  {
+    NSPrivacyAccessedAPIType: "NSPrivacyAccessedAPICategoryUserDefaults",
+    NSPrivacyAccessedAPITypeReasons: ["CA92.1"],
+  },
+  {
+    NSPrivacyAccessedAPIType: "NSPrivacyAccessedAPICategorySystemBootTime",
+    NSPrivacyAccessedAPITypeReasons: ["35F9.1"],
+  },
+  {
+    NSPrivacyAccessedAPIType: "NSPrivacyAccessedAPICategoryFileTimestamp",
+    NSPrivacyAccessedAPITypeReasons: ["C617.1"],
+  },
+];
+
+const DATA_PURPOSE = {
+  APP: "NSPrivacyCollectedDataTypePurposeAppFunctionality",
+  ANALYTICS: "NSPrivacyCollectedDataTypePurposeAnalytics",
+} as const;
+
+const COLLECTED_DATA = {
+  Name: [DATA_PURPOSE.APP],
+  EmailAddress: [DATA_PURPOSE.APP],
+  UserID: [DATA_PURPOSE.APP, DATA_PURPOSE.ANALYTICS],
+  DeviceID: [DATA_PURPOSE.APP],
+  PhotosorVideos: [DATA_PURPOSE.APP],
+  AudioData: [DATA_PURPOSE.APP],
+  CustomerSupport: [DATA_PURPOSE.APP],
+  OtherUserContent: [DATA_PURPOSE.APP],
+  ProductInteraction: [DATA_PURPOSE.ANALYTICS],
+  CrashData: [DATA_PURPOSE.APP],
+  PerformanceData: [DATA_PURPOSE.APP, DATA_PURPOSE.ANALYTICS],
+  OtherDiagnosticData: [DATA_PURPOSE.APP, DATA_PURPOSE.ANALYTICS],
+} as const;
+
+type CollectedData = {
+  readonly [Type in keyof typeof COLLECTED_DATA]?: readonly (typeof DATA_PURPOSE)[keyof typeof DATA_PURPOSE][];
+};
+
+const collectedData = (collected: CollectedData) =>
+  Object.entries(collected).map(([type, purposes]) => ({
+    NSPrivacyCollectedDataType: `NSPrivacyCollectedDataType${type}`,
+    NSPrivacyCollectedDataTypeLinked: true,
+    NSPrivacyCollectedDataTypeTracking: false,
+    NSPrivacyCollectedDataTypePurposes: [...purposes],
+  }));
+
+const APP_PRIVACY_MANIFEST: PrivacyManifest = {
+  NSPrivacyTracking: false,
+  NSPrivacyTrackingDomains: [],
+  NSPrivacyAccessedAPITypes: REQUIRED_REASON_APIS,
+  NSPrivacyCollectedDataTypes: collectedData(COLLECTED_DATA),
+};
+
 interface XcodeBuildConfiguration {
   buildSettings?: Record<string, string>;
 }
@@ -194,6 +252,7 @@ type AppExtension = {
   readonly ENTITLEMENTS?: Readonly<Record<string, PlistValue>>;
   readonly INFO?: Readonly<Record<string, PlistValue>>;
   readonly FRAMEWORKS?: readonly string[];
+  readonly PRIVACY_MANIFEST?: Readonly<Record<string, PlistValue>>;
   readonly REACT_NATIVE?: {
     readonly ENTRY: string;
     readonly EXCLUDED_EXPO_MODULES: readonly string[];
@@ -335,6 +394,16 @@ const SHARE_EXTENSION: AppExtension = {
   EXTENSION_POINT: "com.apple.share-services",
   PRINCIPAL_CLASS: "ShareViewController",
   FRAMEWORKS: ["Intents"],
+  PRIVACY_MANIFEST: {
+    NSPrivacyTracking: false,
+    NSPrivacyTrackingDomains: [],
+    NSPrivacyAccessedAPITypes: REQUIRED_REASON_APIS,
+    NSPrivacyCollectedDataTypes: collectedData({
+      UserID: [DATA_PURPOSE.APP],
+      OtherUserContent: [DATA_PURPOSE.APP],
+      PhotosorVideos: [DATA_PURPOSE.APP],
+    }),
+  },
   ATTRIBUTES: {
     NSExtensionActivationRule: {
       NSExtensionActivationSupportsText: true,
@@ -855,6 +924,9 @@ const withAppExtension = (config: ExpoConfig, extension: AppExtension): ExpoConf
           plist.build(extension.ENTITLEMENTS),
         );
 
+      if (extension.PRIVACY_MANIFEST !== undefined)
+        writeFileSync(join(folder, PRIVACY_MANIFEST_NAME), plist.build(extension.PRIVACY_MANIFEST));
+
       if (catalogued) {
         const catalog = join(folder, extensionCatalogName(extension));
         mkdirSync(catalog, { recursive: true });
@@ -890,7 +962,11 @@ const withAppExtension = (config: ExpoConfig, extension: AppExtension): ExpoConf
   return withXcodeProject(written, (modConfig) => {
     const project = modConfig.modResults;
     const sources = extension.SOURCES.map(copiedName);
-    const resources = catalogued ? [extensionCatalogName(extension)] : [];
+
+    const resources = [
+      ...(catalogued ? [extensionCatalogName(extension)] : []),
+      ...(extension.PRIVACY_MANIFEST === undefined ? [] : [PRIVACY_MANIFEST_NAME]),
+    ];
 
     const entitlements =
       extension.ENTITLEMENTS === undefined ? [] : [extensionEntitlementsName(extension)];
@@ -1162,6 +1238,7 @@ const baseConfig = (_context?: ConfigContext): ExpoConfig =>
       buildNumber: BUILD_NUMBER,
       deploymentTarget: "26.0",
       supportsTablet: true,
+      privacyManifests: APP_PRIVACY_MANIFEST,
       icon: ICON.BUNDLE,
       associatedDomains: [
         `applinks:${ASSOCIATED_DOMAIN}`,

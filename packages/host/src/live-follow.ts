@@ -244,21 +244,29 @@ type StreamedFollowDependencies<Part extends string> = Omit<
   "onTxWait"
 > & { readonly onTxWait?: never };
 
+export function writeArrived(wait: TxWait, txid: string): Effect.Effect<boolean> {
+  return wait(txid, TX_WAIT_TIMEOUT).pipe(
+    Effect.as(true),
+    Effect.catch((why) =>
+      Effect.as(
+        Effect.logWarning(`live-follow: a write's transaction did not arrive (${why.reason})`),
+        false,
+      ),
+    ),
+  );
+}
+
 export function confirmWrite(
   wait: TxWait | undefined,
   txid: string | undefined,
 ): Effect.Effect<void> {
   if (wait === undefined || txid === undefined) return Effect.void;
 
-  return wait(txid, TX_WAIT_TIMEOUT).pipe(
-    Effect.catch((why) =>
-      Effect.logWarning(`live-follow: a write's transaction did not arrive (${why.reason})`),
-    ),
-  );
+  return Effect.asVoid(writeArrived(wait, txid));
 }
 
 export function confirmationOf(wait: TxWait | undefined): Confirmation | undefined {
-  return wait === undefined ? undefined : (txid) => confirmWrite(wait, txid);
+  return wait === undefined ? undefined : (txid) => writeArrived(wait, txid);
 }
 
 function txConfirmations() {
@@ -681,7 +689,6 @@ export function liveAnswers<Part extends string>(
 
         const behind = behindAt !== undefined && foregroundPassed(foreground, behindAt);
         const askedAt = yield* Clock.monotonicTimeNanos;
-        const asked = { after: seen, cursor };
         const read = yield* dependencies.poll(seen, cursor, stalled ? undefined : sync);
 
         if ("failure" in read) {
@@ -715,17 +722,11 @@ export function liveAnswers<Part extends string>(
           stallAt = foregroundAfter(foreground.now(), SYNC_STALL);
         }
 
-        const next = yield* answered(read);
+        const after = yield* answered(read);
         yield* caughtUp(read, false);
         yield* pagesFollowed(read);
 
-        const moved =
-          asked.after !== undefined &&
-          stood === undefined &&
-          rowsOf(parts, read) !== undefined &&
-          (seen !== asked.after || cursor !== asked.cursor);
-
-        return moved ? POLL_AFTER.WOKEN : next;
+        return after;
       });
 
       yield* Effect.forkScoped(

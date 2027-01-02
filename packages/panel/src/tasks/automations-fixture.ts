@@ -30,7 +30,7 @@ import {
   type ManagerFace,
 } from "@repo/features/manager-face";
 import type { ListedTasksView } from "@repo/features/tasks-view";
-import { type AppAutomationReads, type AppStateSnapshot, RUN_PROFILE } from "@repo/host/app-state";
+import { type AppAutomationReads, RUN_PROFILE, type StagedAppState } from "@repo/host/app-state";
 import { AUTOMATIONS_PAGE, type AutomationsPlace } from "./automations-place.js";
 
 const NOW = Date.parse("2026-10-24T09:00:00Z");
@@ -631,9 +631,9 @@ function laidOver<Read extends keyof AppAutomationReads>(
 }
 
 export function automationsAppState(
-  state: AppStateSnapshot,
+  state: StagedAppState,
   workspaceIds: readonly string[],
-): AppStateSnapshot {
+): StagedAppState {
   if (!AUTOMATIONS_PLACES.has(state.run.profile)) return state;
   let staged = STAGED_READS.get(workspaceIds);
 

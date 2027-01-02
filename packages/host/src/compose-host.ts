@@ -770,6 +770,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
         pullRequestListings: tasks.pullRequestListings,
         openedOutside: tasks.openedOutside,
         inboxNamed: tasks.inboxNamed,
+        inboxKeptNamed: tasks.inboxKeptNamed,
         coldMarked: tasks.coldMarked,
         tasksListed,
         reaches: tasks.reaches,

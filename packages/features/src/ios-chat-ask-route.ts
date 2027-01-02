@@ -1,3 +1,4 @@
+import { LATER_SUBJECT, type LaterRow } from "@repo/wire/later";
 import {
   iosAppRouteOf,
   iosCatchUpItemOf,
@@ -5,7 +6,6 @@ import {
   iosRouteOnTab,
   iosTabOfGroup,
 } from "./ios-app-links.js";
-import { LATER_SUBJECT, type LaterRow } from "./later-wire.js";
 import { LINK_DESTINATION } from "./link-grammar.js";
 import type { ManagerChatLiveMessage } from "./manager-chat-live.js";
 import { heldThreadRootOf, type ThreadRead, threadRootOf } from "./manager-chat-thread-read.js";

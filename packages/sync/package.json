@@ -8,7 +8,6 @@
     ".": "./src/index.js",
     "./inbox-badge-store": "./src/inbox-badge-store.js",
     "./memory-row-store": "./src/memory-row-store.js",
-    "./merge-viewport-overlay": "./src/merge-viewport-overlay.js",
     "./operation-hooks": "./src/operation-hooks.js",
     "./operations": "./src/operations.js",
     "./overlay": "./src/overlay.js",

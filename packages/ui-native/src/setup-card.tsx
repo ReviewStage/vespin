@@ -40,7 +40,8 @@ const styles = StyleSheet.create({
   boldTitle: { fontWeight: "600" },
   line: { fontSize: ROLE_SIZE.ROW_LINE },
   presses: { flexDirection: "row", alignItems: "center", flexShrink: 0, gap: SPACE.S1 },
-  wrapped: { flexWrap: "wrap", rowGap: SPACE.S2 },
+  acts: { flexDirection: "row", alignItems: "center", flexShrink: 0, gap: SPACE.S2 },
+  wrapped: { flexWrap: "wrap" },
   glyphPress: {
     minWidth: PRESS_SIZE,
     minHeight: PRESS_SIZE,
@@ -113,14 +114,16 @@ function SetupActButton({ act }: { readonly act: SetupCardAct }) {
 function SetupActs({
   act,
   edit,
-  wraps = false,
+  stacked = false,
 }: {
   readonly act: SetupCardAct;
   readonly edit: SetupCardAct | undefined;
-  readonly wraps?: boolean | undefined;
+  readonly stacked?: boolean | undefined;
 }) {
+  const wordsStart = useScaledSize(MARK_SIZE.CONNECTION) + styles.body.gap;
+
   return (
-    <View style={[styles.presses, wraps ? styles.wrapped : undefined]}>
+    <View style={[styles.acts, stacked ? [styles.wrapped, { marginLeft: wordsStart }] : undefined]}>
       <SetupActButton act={act} />
       {edit === undefined ? null : <SetupActButton act={edit} />}
     </View>
@@ -269,7 +272,7 @@ function ActsThatFit({
       {stacked ? (
         <>
           <SetupBody {...body} />
-          <SetupActs act={act} edit={edit} wraps />
+          <SetupActs act={act} edit={edit} stacked />
         </>
       ) : (
         <SetupBody {...body} act={act} edit={edit} natural filling={fit !== undefined} end={end} />

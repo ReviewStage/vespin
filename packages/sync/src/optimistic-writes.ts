@@ -185,12 +185,11 @@ function confirmedOn<Row extends object, Change, Answer>(
   earlier: Effect.Effect<void>,
 ): Effect.Effect<void> {
   const wait = holder.confirmation();
+  const taken = holder.take(write.keys, written.taken ?? write.change);
 
   if (wait !== undefined && written.txid !== undefined && movesShown(rows, holder, write)) {
-    return wait(written.txid);
+    return Effect.flatMap(wait(written.txid), (arrived) => (arrived ? Effect.void : taken));
   }
-
-  const taken = holder.take(write.keys, written.taken ?? write.change);
 
   if (written.carried === undefined) return taken;
 

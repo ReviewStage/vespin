@@ -42,13 +42,13 @@ import {
   INBOX_STATUS,
   type InboxItem,
 } from "@repo/features/inbox-wire";
-import { LATER_SUBJECT } from "@repo/features/later-wire";
 import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
 import { PUSH_ENVIRONMENT } from "@repo/features/push-device-wire";
 import { READ_MARK } from "@repo/features/read-mark";
 import { TASK_SECTION_WRITE } from "@repo/features/task-section-wire";
 import { DESCRIPTION_ACTOR } from "@repo/features/task-wire";
 import { TURN_ORIGIN, TURN_STATUS, type WireBoundaryInput } from "@repo/wire";
+import { LATER_SUBJECT } from "@repo/wire/later";
 import { eq } from "drizzle-orm";
 import { Clock, type Context, Duration, Effect, Layer, Option } from "effect";
 import { SqlClient } from "effect/sql";

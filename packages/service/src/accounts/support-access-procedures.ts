@@ -1,5 +1,5 @@
-import type { SupportAccessAnswerWire } from "@repo/features/account-wire";
 import { hostedOperations } from "@repo/features/contract";
+import type { SupportAccessAnswerWire } from "@repo/wire/support-access";
 import { Effect } from "effect";
 import { sessionCredential } from "../auth/session-credential.js";
 import {

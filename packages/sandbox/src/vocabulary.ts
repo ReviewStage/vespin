@@ -16,11 +16,6 @@ export const UP_STATUSES: ReadonlySet<SandboxStatus | undefined> = new Set([
   SANDBOX_STATUS.RUNNING,
 ]);
 
-export const ENDED_STATUSES: ReadonlySet<SandboxStatus | undefined> = new Set([
-  SANDBOX_STATUS.STOPPED,
-  SANDBOX_STATUS.FAILED,
-]);
-
 export const SANDBOX_ROUTED_PORT = 9400;
 
 export const SANDBOX_PORT_AUTH = {
@@ -348,16 +343,6 @@ export interface CommandRun {
   readonly exitCode: number;
   readonly stdout: string;
   readonly stderr: string;
-}
-
-interface HeaderRule {
-  readonly path?: { readonly startsWith: string } | { readonly exact: string };
-  readonly headers?: Readonly<Record<string, string>>;
-  readonly set: Readonly<Record<string, string>>;
-}
-
-export interface NetworkPolicy {
-  readonly hosts: Readonly<Record<string, readonly HeaderRule[]>>;
 }
 
 export interface CommandAsk {

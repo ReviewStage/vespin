@@ -3,12 +3,9 @@ import { closedToSome } from "@repo/features/agent-wire";
 import { CLI_EXIT } from "@repo/features/cli-exit";
 import { HOSTED_DEADLINE } from "@repo/features/hosted-link";
 import { agentServerNamed } from "@repo/features/integration-wire";
-import type {
-  ManagerMembersAnswer,
-  ManagerServersAnswer,
-} from "@repo/features/manager-members-wire";
 import { everyoneIn } from "@repo/features/skills-settings-words";
 import type { WorkspaceMember } from "@repo/features/workspace-wire";
+import type { ManagerMembersAnswer, ManagerServersAnswer } from "@repo/wire/manager-members";
 import { Effect } from "effect";
 import { Argument, Command } from "effect/cli";
 import { yesFlag } from "../flags.js";

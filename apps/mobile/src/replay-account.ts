@@ -82,7 +82,7 @@ export function replayClientOptions(sharesUsage: () => boolean) {
     before_send: sharedWithoutLaunchLink(sharesUsage),
     disableSurveys: true,
     personProfiles: "always",
-    enableSessionReplay: true,
+    enableSessionReplay: false,
     sessionReplayConfig: SESSION_REPLAY_CONFIG,
   } as const satisfies PostHogOptions;
 }

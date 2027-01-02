@@ -109,7 +109,6 @@ import {
   managerServersAnswerViewSchema,
   managerServersParamsSchema,
 } from "@repo/features/manager-members-view";
-import { managerCreateRequestSchema } from "@repo/features/manager-wire";
 import {
   agentPortShareAnswerViewSchema,
   agentPortShareParamsSchema,
@@ -121,6 +120,7 @@ import {
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { tasksWorkspaceParamsSchema } from "@repo/features/tasks-view";
 import { ACT } from "@repo/sync";
+import { managerCreateRequestSchema } from "@repo/wire/agents";
 import { Schema as EffectSchema } from "effect";
 import { actProcedure, exactInput } from "./base.js";
 import { contractOf, declaredActs, hostAct } from "./declared-act.js";

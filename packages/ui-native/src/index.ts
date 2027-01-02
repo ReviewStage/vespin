@@ -102,7 +102,11 @@ export {
   useShownChatBackground,
 } from "./chat-background.js";
 
-export { ChatBackgroundRow } from "./chat-background-row.js";
+export {
+  CHAT_BACKGROUND,
+  ChatBackgroundRow,
+  type ChatBackgroundShown,
+} from "./chat-background-row.js";
 
 export {
   type ChatMessageMenu,
@@ -169,8 +173,6 @@ export {
   type ComposerPills,
   type ComposerSaving,
   type ComposerSendAs,
-  DICTATION_PHASE,
-  type DictationPhase,
 } from "./composer.js";
 
 export { useComposerField } from "./composer-field.js";
@@ -201,6 +203,8 @@ export {
   type ThreadComment,
   ThreadRow,
 } from "./conversation-rows.js";
+
+export { DICTATION_PHASE, type DictationPhase } from "./dictation-model.js";
 
 export { combinedDictationWords } from "./dictation-wave-model.js";
 

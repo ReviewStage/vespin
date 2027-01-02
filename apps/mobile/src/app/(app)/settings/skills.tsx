@@ -1,5 +1,4 @@
 import { signedInAccountId } from "@repo/credentials/snapshot";
-import type { InstalledSkillSummary } from "@repo/features/installed-skill-route-wire";
 import { INSTALLED_SKILL_SCOPE } from "@repo/features/installed-skill-wire";
 import { PENDING_SKILL_LINE } from "@repo/features/pending-skills-model";
 import {
@@ -33,6 +32,7 @@ import {
   SettingsForm,
   useColors,
 } from "@repo/ui-native";
+import type { InstalledSkillSummary } from "@repo/wire/installed-skills";
 
 import { Stack, useRouter } from "expo-router";
 import { useState } from "react";

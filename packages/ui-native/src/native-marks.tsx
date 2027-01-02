@@ -1,3 +1,4 @@
+import type { StatusTone } from "@repo/brand/status-tone";
 import { GLYPH_STATE, GLYPH_STATE_WORDS } from "@repo/features/glyph-state";
 import type { ManagerFace } from "@repo/features/manager-face";
 import { requireNativeView } from "expo";
@@ -10,7 +11,6 @@ import { FACE_DISC, useFacesShowWork } from "./marks.js";
 import { NativeManagerFace } from "./message-row.js";
 import { toneColor, useColors } from "./tokens/colors.js";
 import { MARK_SIZE } from "./tokens/space.js";
-import type { StatusTone } from "./tokens/status-tone.js";
 import {
   BREATH,
   BREATH_CELLS,

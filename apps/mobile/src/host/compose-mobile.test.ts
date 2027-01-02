@@ -14,7 +14,7 @@ import { VIEW_CHOICE_KEY } from "@repo/features/view-choice-wire";
 import { isChiefOfStaff, isManager, MANAGER_SORT } from "@repo/features/workspace-managers-model";
 import { GATE_STEP, type GateStep } from "@repo/host";
 import { ACT_KIND } from "@repo/host/acts";
-import { type AppStateSnapshot, RUN_PROFILE, type RunProfile } from "@repo/host/app-state";
+import { type AppState, RUN_PROFILE, type RunProfile } from "@repo/host/app-state";
 import { selectReaderThreads } from "@repo/host/app-state-reads";
 import { FIXTURE_IDS } from "@repo/host/fixture-stage";
 import { POOL_INDEX, POOL_KIND } from "@repo/host/pool-rows";
@@ -117,21 +117,19 @@ it.effect(
       Effect.gen(function* () {
         const root = yield* ownFolder;
 
-        const { bridge } = yield* standingHost(root, RUN_PROFILE.INBOX, testDevice, {
+        const { state } = yield* standingHost(root, RUN_PROFILE.INBOX, testDevice, {
           emptyTasks: true,
           noChiefOfStaff: true,
         });
 
-        const versionNow = Effect.promise(() => bridge.requestAppState()).pipe(
-          Effect.map((state) => state.version),
-        );
+        const versionNow = Effect.sync(() => state.snapshot().version);
 
         expect(yield* standsStillWithin(STAGE_TURNS, versionNow)).toBe(true);
       }),
     ),
 );
 
-const stagedSidebar = (snapshot: AppStateSnapshot, scenario: Partial<FixtureScenario>) => {
+const stagedSidebar = (snapshot: AppState, scenario: Partial<FixtureScenario>) => {
   let held = snapshot;
   let lists: TaskListParts = { tasks: [], taskAgents: [] };
 
@@ -181,8 +179,8 @@ it.effect.each([RUN_PROFILE.INBOX, RUN_PROFILE.INBOX_MANAGER_LIMIT])(
     Effect.scoped(
       Effect.gen(function* () {
         const root = yield* ownFolder;
-        const { bridge } = yield* standingHost(root, profile);
-        const snapshot = yield* Effect.promise(() => bridge.requestAppState());
+        const { state } = yield* standingHost(root, profile);
+        const snapshot = state.snapshot();
         const clean = stagedSidebar(snapshot, {});
 
         expect(clean.list.pinned).toEqual([]);
@@ -214,7 +212,7 @@ it.effect(
       Effect.gen(function* () {
         const root = yield* ownFolder;
 
-        const { acts, bridge, inboxRows } = yield* standingHost(
+        const { acts, state, inboxRows } = yield* standingHost(
           root,
           RUN_PROFILE.INBOX,
           testDevice,
@@ -223,14 +221,11 @@ it.effect(
           },
         );
 
-        const versionNow = Effect.promise(() => bridge.requestAppState()).pipe(
-          Effect.map((state) => state.version),
-        );
+        const versionNow = Effect.sync(() => state.snapshot().version);
 
         expect(yield* standsStillWithin(STAGE_TURNS, versionNow)).toBe(true);
-        const state = yield* Effect.promise(() => bridge.requestAppState());
 
-        expect(state[LIVE_READ.INBOX_ITEMS]).toEqual({
+        expect(state.snapshot()[LIVE_READ.INBOX_ITEMS]).toEqual({
           rows: { [INBOX_SCOPE_KIND.TASK]: {} },
           stored: true,
         });
@@ -270,19 +265,17 @@ it.effect(
     Effect.scoped(
       Effect.gen(function* () {
         const root = yield* ownFolder;
-        const { acts, bridge } = yield* standingHost(root, RUN_PROFILE.INBOX);
+        const { acts, state } = yield* standingHost(root, RUN_PROFILE.INBOX);
 
-        const versionNow = Effect.promise(() => bridge.requestAppState()).pipe(
-          Effect.map((state) => state.version),
-        );
+        const versionNow = Effect.sync(() => state.snapshot().version);
 
-        const threadsNow = Effect.promise(() => bridge.requestAppState()).pipe(
-          Effect.map((state) =>
-            Object.keys(
-              state[LIVE_READ.POOL_ROWS][POOL_KIND.MANAGER_THREAD]?.[POOL_INDEX.WHOLE] ?? {},
-            ).flatMap((readerId) => selectReaderThreads(readerId)(state)?.rows?.threads ?? []),
-          ),
-        );
+        const threadsNow = Effect.sync(() => {
+          const now = { ...state.snapshot(), window: { fullScreen: false } };
+
+          return Object.keys(
+            now[LIVE_READ.POOL_ROWS][POOL_KIND.MANAGER_THREAD]?.[POOL_INDEX.WHOLE] ?? {},
+          ).flatMap((readerId) => selectReaderThreads(readerId)(now)?.rows?.threads ?? []);
+        });
 
         expect(yield* standsStillWithin(STAGE_TURNS, versionNow)).toBe(true);
         const [staged] = yield* threadsNow;
@@ -306,12 +299,11 @@ it.effect("draws an Inbox fixture task where its status, priority and assignee w
   Effect.scoped(
     Effect.gen(function* () {
       const root = yield* ownFolder;
-      const { acts, bridge } = yield* standingHost(root, RUN_PROFILE.INBOX);
-      const stateNow = Effect.promise(() => bridge.requestAppState());
-      const versionNow = Effect.map(stateNow, (state) => state.version);
+      const { acts, state } = yield* standingHost(root, RUN_PROFILE.INBOX);
+      const versionNow = Effect.sync(() => state.snapshot().version);
 
-      const taskNow = Effect.map(stateNow, (state) =>
-        state.taskList?.tasks.find((task) => task.name === "Usage alerts"),
+      const taskNow = Effect.sync(() =>
+        state.taskList().tasks.find((task) => task.name === "Usage alerts"),
       );
 
       expect(yield* standsStillWithin(STAGE_TURNS, versionNow)).toBe(true);
@@ -352,17 +344,15 @@ it.effect(
       Effect.gen(function* () {
         const root = yield* ownFolder;
 
-        const { bridge, inboxRows } = yield* standingHost(root, RUN_PROFILE.INBOX, testDevice, {
+        const { state, inboxRows } = yield* standingHost(root, RUN_PROFILE.INBOX, testDevice, {
           inboxStored: true,
           inboxLate: true,
         });
 
-        const versionNow = Effect.promise(() => bridge.requestAppState()).pipe(
-          Effect.map((state) => state.version),
-        );
+        const versionNow = Effect.sync(() => state.snapshot().version);
 
-        const storedNow = Effect.promise(() => bridge.requestAppState()).pipe(
-          Effect.map((state) => state[LIVE_READ.INBOX_ITEMS].stored === true),
+        const storedNow = Effect.sync(
+          () => state.snapshot()[LIVE_READ.INBOX_ITEMS].stored === true,
         );
 
         expect(yield* standsStillWithin(STAGE_TURNS, versionNow)).toBe(true);
@@ -385,15 +375,16 @@ it.effect(
       Effect.gen(function* () {
         const root = yield* ownFolder;
 
-        const { bridge } = yield* standingHost(root, RUN_PROFILE.INBOX, testDevice, {
+        const { state } = yield* standingHost(root, RUN_PROFILE.INBOX, testDevice, {
           managerChatLate: true,
         });
 
-        const stateNow = Effect.promise(() => bridge.requestAppState());
-        const versionNow = Effect.map(stateNow, (state) => state.version);
+        const versionNow = Effect.sync(() => state.snapshot().version);
 
-        const chatsNow = Effect.map(stateNow, (state) =>
-          Object.keys(state[LIVE_READ.POOL_ROWS][POOL_KIND.MESSAGE]?.[POOL_INDEX.CHAT] ?? {}),
+        const chatsNow = Effect.sync(() =>
+          Object.keys(
+            state.snapshot()[LIVE_READ.POOL_ROWS][POOL_KIND.MESSAGE]?.[POOL_INDEX.CHAT] ?? {},
+          ),
         );
 
         expect(yield* standsStillWithin(STAGE_TURNS, versionNow)).toBe(true);
@@ -469,12 +460,12 @@ it.effect(
 
         const steps: GateStep[] = [];
 
-        const { acts, begin, bridge } = yield* standingHost(root, undefined, device, {}, (step) =>
+        const { acts, begin, state } = yield* standingHost(root, undefined, device, {}, (step) =>
           steps.push(step),
         );
 
         const opening = () => steps.includes(GATE_STEP.ACCESS);
-        const relaunched = yield* Effect.promise(() => bridge.requestAppState());
+        const relaunched = state.snapshot();
         expect(relaunched.account.status).toBe(ACCOUNT_STATUS.SIGNED_IN);
         expect(relaunched.sessionReplay.accountId).toBe(signedInAccountId(relaunched.account));
         expect(relaunched.sessionReplay.accountId).toBeDefined();

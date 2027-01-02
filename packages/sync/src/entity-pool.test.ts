@@ -515,7 +515,7 @@ it.effect(
 
       const tags: HeldRows<Row> = yield* pool.stand(TAG, {
         redraw: () => Effect.void,
-        confirmation: () => () => Deferred.await(confirmed),
+        confirmation: () => () => Effect.as(Deferred.await(confirmed), true),
         kept: ephemeral(NOT_KEPT.HOLDER),
       });
 

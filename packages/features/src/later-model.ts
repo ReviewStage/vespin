@@ -1,6 +1,6 @@
+import { LATER_SUBJECT, type LaterRow } from "@repo/wire/later";
 import type { InboxDigest } from "./inbox-digest.js";
 import { INBOX_ASK_STATUS, type InboxMessage } from "./inbox-wire.js";
-import { LATER_SUBJECT, type LaterRow } from "./later-wire.js";
 import { inboxItemPlace, type LinkDestination, messagePlace } from "./link-grammar.js";
 
 export const LATER_FILTER = {

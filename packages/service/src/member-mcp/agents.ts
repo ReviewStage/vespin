@@ -16,16 +16,13 @@ import {
   managerChatReadingIdSchema,
   managerChatReadingLimitSchema,
 } from "@repo/features/manager-chat-reading-wire";
-import {
-  managerMemberAddRequestSchema,
-  managerServersSchema,
-} from "@repo/features/manager-members-wire";
-import { managerCreateRequestSchema } from "@repo/features/manager-wire";
 import { MEMBER_MCP_TOOL } from "@repo/features/member-mcp-tool";
 import { agentName } from "@repo/features/model-label";
 import { modelChoiceSchema } from "@repo/features/models-wire";
 import { PRODUCT_NAME } from "@repo/features/product-name";
+import { managerCreateRequestSchema } from "@repo/wire/agents";
 import { describeWire } from "@repo/wire/effect";
+import { managerMemberAddRequestSchema, managerServersSchema } from "@repo/wire/manager-members";
 import { Effect, Option, Result, Schema } from "effect";
 import {
   BROWSER_TAKEOVER_HOLD_MS,

@@ -1,3 +1,4 @@
+import { STATUS_TONE, type StatusTone } from "@repo/brand/status-tone";
 import {
   TASK_PRIORITY,
   TASK_STATUS,
@@ -5,7 +6,6 @@ import {
   type TaskStatus,
 } from "@repo/features/task-wire";
 import { GLYPH, type Glyph, type MarkLayer } from "./glyph.js";
-import { STATUS_TONE, type StatusTone } from "./tokens/status-tone.js";
 import { TASK_PRIORITY_UNLIT_OPACITY } from "./tokens/task-status-symbols.js";
 
 export const STATUS_MARK_SYMBOL = {

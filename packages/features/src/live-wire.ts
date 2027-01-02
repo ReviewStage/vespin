@@ -75,7 +75,7 @@ export const liveSocketTraceSchema = EffectSchema.Struct({
   ),
 });
 
-const liveSocketAskSchema = EffectSchema.Struct({
+export const liveSocketAskSchema = EffectSchema.Struct({
   id: liveSocketAskIdSchema,
   path: EffectSchema.String.check(
     EffectSchema.isMaxLength(LIVE_SOCKET_PATH_MAX_CHARS),
@@ -172,8 +172,6 @@ export const LIVE_READ = {
   PERSON_MACHINES: "personMachines",
   PERSON_PAGE: "personPage",
   TASK_PAGE: "taskPage",
-  WORKSPACE_BILLING: "workspaceBilling",
-  WORKSPACE_BILLING_USAGE: "workspaceBillingUsage",
   COMPUTER_USE_STATUS: "computerUseStatus",
   INSTALLED_SKILL_CONTENT: "installedSkillContent",
   INBOX_ITEMS: "inboxItems",

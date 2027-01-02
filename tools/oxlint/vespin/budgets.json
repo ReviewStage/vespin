@@ -1,7 +1,7 @@
 {
   "host-acts": {
     "counts": "acts and follows the host contract declares",
-    "count": 337,
+    "count": 335,
     "direction": "fall",
     "files": ["packages/host/src/contract/*.ts"],
     "except": ["**/*.test.*"],
@@ -23,7 +23,7 @@
   },
   "app-state-slices": {
     "counts": "server-state slices, the rows of HOST_READ_SLICE",
-    "count": 67,
+    "count": 65,
     "direction": "fall",
     "files": ["packages/host/src/app-state.ts"],
     "pattern": "^ {2}\\[LIVE_READ\\.[A-Z_]+\\]: \\{(?: keys:|$)"
@@ -54,7 +54,7 @@
   },
   "hosted-api-versions": {
     "counts": "constants naming a hosted API version, HOSTED_API_VERSION and HOSTED_API_FLOOR among them",
-    "count": 5,
+    "count": 3,
     "direction": "fall",
     "files": ["{apps,packages}/**/*.{ts,tsx}"],
     "except": ["**/*.test.*"],
@@ -62,7 +62,7 @@
   },
   "import-cycle-edges": {
     "counts": "import edges import-cycle-baseline.json names",
-    "count": 43,
+    "count": 25,
     "direction": "fall",
     "files": ["tools/oxlint/vespin/import-cycle-baseline.json"],
     "pattern": "\"[^\"]+\"(?=[,\\]\\n])"

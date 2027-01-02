@@ -11,10 +11,11 @@ import { TASK_PRIORITY, TASK_STATUS, type Task, type TaskSummary } from "@repo/f
 import type { ListedTasksView, TasksView } from "@repo/features/tasks-view";
 import { ACT_KIND } from "@repo/host/acts";
 import {
-  type AppStateSnapshot,
   type AppTranscript,
+  type LiveReadSlices,
   OWN_TRANSCRIPT,
   RUN_PROFILE,
+  type StagedAppState,
 } from "@repo/host/app-state";
 import type { PortActKind, PortActPayload, PortActResult } from "@repo/host/contract";
 import { FIXTURE_IDS } from "@repo/host/fixture-stage";
@@ -466,7 +467,7 @@ function largeStep(stage: LargeStage, move: LargeMove): void {
   fixtureMoved();
 }
 
-const DOCUMENTS: AppStateSnapshot[typeof LIVE_READ.HELD_TASK] = Object.fromEntries(
+const DOCUMENTS: LiveReadSlices[typeof LIVE_READ.HELD_TASK] = Object.fromEntries(
   TASK_ROWS.map((row, index): [string, { readonly rows: { readonly task: Task } }] => {
     const { agents: _agents, ...task } = row;
 
@@ -477,7 +478,7 @@ const DOCUMENTS: AppStateSnapshot[typeof LIVE_READ.HELD_TASK] = Object.fromEntri
   }),
 );
 
-const TRANSCRIPTS: AppStateSnapshot[typeof LIVE_READ.TRANSCRIPT] = Object.fromEntries(
+const TRANSCRIPTS: LiveReadSlices[typeof LIVE_READ.TRANSCRIPT] = Object.fromEntries(
   AGENTS.map((agent) => [
     agent.id,
     {
@@ -527,8 +528,8 @@ export function openTasksView(profile: string, list: ListedTasksView): ListedTas
   return laid;
 }
 
-const STAGED_DOCUMENTS = new WeakMap<object, AppStateSnapshot[typeof LIVE_READ.HELD_TASK]>();
-const STAGED_TRANSCRIPTS = new WeakMap<object, AppStateSnapshot[typeof LIVE_READ.TRANSCRIPT]>();
+const STAGED_DOCUMENTS = new WeakMap<object, LiveReadSlices[typeof LIVE_READ.HELD_TASK]>();
+const STAGED_TRANSCRIPTS = new WeakMap<object, LiveReadSlices[typeof LIVE_READ.TRANSCRIPT]>();
 
 const STAGED_OPEN = new WeakMap<TasksView, Map<string | undefined, TasksView>>();
 
@@ -550,7 +551,7 @@ function openedTasks(tasks: TasksView): TasksView {
   return laid;
 }
 
-export function openTasksAppState(state: AppStateSnapshot): AppStateSnapshot {
+export function openTasksAppState(state: StagedAppState): StagedAppState {
   if (!opensTasks(state.run.profile)) return state;
   const heldTasks = state[LIVE_READ.HELD_TASK];
   const heldTranscripts = state[LIVE_READ.TRANSCRIPT];

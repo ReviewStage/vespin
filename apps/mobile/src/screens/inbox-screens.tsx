@@ -66,7 +66,6 @@ import {
 } from "@repo/features/ios-chat-ask-route";
 import { threadActivity } from "@repo/features/ios-system-activity";
 import type { LaterThread } from "@repo/features/later-model";
-import { LATER_SUBJECT, type LaterSubject } from "@repo/features/later-wire";
 import { LINK_DESTINATION, linkOf, linkWorkspaceStep } from "@repo/features/link-grammar";
 import {
   CHAT_ASK,
@@ -120,6 +119,7 @@ import {
   useWindowSizeClass,
   WINDOW_SIZE_CLASS,
 } from "@repo/ui-native";
+import { LATER_SUBJECT, type LaterSubject } from "@repo/wire/later";
 
 import { Equal, Struct } from "effect";
 import { Stack, useLocalSearchParams, useNavigation, useRouter } from "expo-router";

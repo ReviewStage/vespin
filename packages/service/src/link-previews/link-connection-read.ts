@@ -6,14 +6,14 @@ import {
   type ConnectionPreviewProvider,
   type LinkPreviewRoute,
 } from "@repo/features/link-preview-route";
+import { catchAllButInterrupt, causeKind } from "@repo/runtime/effect";
+import type { WireRecord, WireValue } from "@repo/wire";
 import {
   LINK_PREVIEW_BOUNDS,
   LINK_PREVIEW_REFUSAL,
   type LinkPreview,
   type LinkPreviewAnswer,
-} from "@repo/features/link-preview-wire";
-import { catchAllButInterrupt, causeKind } from "@repo/runtime/effect";
-import type { WireRecord, WireValue } from "@repo/wire";
+} from "@repo/wire/link-previews";
 import { type Cause, Duration, Effect, Option, Result, Schema } from "effect";
 import type { HttpClient } from "effect/http";
 import type { GitHubApp } from "../github/github-app.js";

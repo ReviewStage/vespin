@@ -1,8 +1,8 @@
-import type { DefaultMachine } from "@repo/features/workspace-tools-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import { heldValue } from "@repo/host/held-read";
 import { agentWorkspaceToolsQuery, useHeld, useHostActs } from "@repo/host/react";
 import { BUZZ } from "@repo/ui-native";
+import type { DefaultMachine } from "@repo/wire/task-followers";
 
 import { useWrite, WRITE_SUBJECT } from "../use-write.js";
 

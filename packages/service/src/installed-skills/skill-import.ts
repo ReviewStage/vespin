@@ -4,13 +4,13 @@ import {
   skillHead,
   skillRefusal,
 } from "@repo/features/installed-skill-check";
-import type { InstalledSkillImportRequest } from "@repo/features/installed-skill-route-wire";
 import {
   INSTALLED_SKILL_BOUNDS,
   INSTALLED_SKILL_MAIN_FILE,
   INSTALLED_SKILL_REFUSAL,
   INSTALLED_SKILL_SOURCE,
 } from "@repo/features/installed-skill-wire";
+import type { InstalledSkillImportRequest } from "@repo/wire/installed-skills";
 import { Effect } from "effect";
 import { HOSTED_REFUSAL, type HostedRefusal, installedSkillRefused } from "../http/http-effect.js";
 import type { MadeSkill } from "./skill-paste-install.js";

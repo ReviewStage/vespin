@@ -62,15 +62,16 @@ import {
 } from "@repo/database/sync/tables";
 import { USER_PIN_TARGET } from "@repo/database/user-pin-vocabulary";
 import { BOOT_PHASE, type WireBootPhase } from "@repo/features/agent-boot";
-import { SANDBOX_STATE, type SandboxState } from "@repo/features/agent-sandbox-wire";
 import { type AgentFailure, CONTEXT_WINDOW } from "@repo/features/agent-wire";
 import { NO_OWNER } from "@repo/features/owner-wire";
 import { TASK_LIST_READ } from "@repo/features/task-list-live";
 import { TASK_BLOCK_RELATION, TASK_SETTLED } from "@repo/features/task-wire";
 import { SANDBOX_STOP_AFTER } from "@repo/sandbox";
 import { Viewer } from "@repo/wire";
+import { SANDBOX_STATE, type SandboxState } from "@repo/wire/agents";
 import {
   and,
+  asc,
   eq,
   exists,
   gte,
@@ -103,34 +104,26 @@ const manager = alias(agentTable, "manager");
 
 const subTask = alias(task, "sub_task");
 
-function subTasksOf(db: ScopedQueries) {
+function subTaskCountOf(db: ScopedQueries, finished: boolean): SQL<number> {
   const reached = db.selectTasks({ id: task.id });
 
-  return queryBuilder
-    .select({
-      count: sql<number>`count(*)::int`.as("count"),
-      finished:
-        sql<number>`(count(*) filter (where ${inArray(subTask.status, [...TASK_SETTLED])}))::int`.as(
-          "finished",
-        ),
-    })
+  const children = queryBuilder
+    .select({ count: sql<number>`count(*)::int` })
     .from(subTask)
-    .where(and(eq(subTask.parentTaskId, task.id), inArray(subTask.id, reached)))
-    .as("sub_tasks");
+    .where(
+      and(
+        eq(subTask.parentTaskId, task.id),
+        inArray(subTask.id, reached),
+        finished ? inArray(subTask.status, [...TASK_SETTLED]) : undefined,
+      ),
+    );
+
+  return sql<number>`(${children})`;
 }
 
-function followersOf() {
-  const followerOrder = sql`order by ${follower.createdAt}, ${follower.userId}`;
-
-  return queryBuilder
-    .select({
-      ids: sql<string[] | null>`coalesce(array_agg(${follower.userId} ${followerOrder}), '{}')`.as(
-        "ids",
-      ),
-      machines: sql<
-        boolean[] | null
-      >`coalesce(array_agg(${follower.machines} ${followerOrder}), '{}')`.as("machines"),
-    })
+function followersColumnOf<Value>(column: typeof follower.userId | typeof follower.machines) {
+  const followers = queryBuilder
+    .select({ value: column })
     .from(follower)
     .where(
       and(
@@ -149,13 +142,12 @@ function followersOf() {
         ),
       ),
     )
-    .as("followers");
+    .orderBy(asc(follower.createdAt), asc(follower.userId));
+
+  return sql<Value[] | null>`array(${followers})`;
 }
 
 export function tasksStatement(db: ScopedQueries, userId: string, narrowed?: SQL) {
-  const subTasks = subTasksOf(db);
-  const followers = followersOf();
-
   return liveRowsStatement(
     TASK_LIST_READ.parts.tasks,
     {
@@ -186,16 +178,16 @@ export function tasksStatement(db: ScopedQueries, userId: string, narrowed?: SQL
           task.id,
         ),
         parentTaskId: task.parentTaskId,
-        subTaskCount: subTasks.count,
-        finishedSubTaskCount: subTasks.finished,
+        subTaskCount: subTaskCountOf(db, false),
+        finishedSubTaskCount: subTaskCountOf(db, true),
         mode: task.mode,
         blocked: sql<boolean>`${taskBlockedFor(userId)}`,
         blockedBy: taskBlockIdsFor(userId, TASK_BLOCK_RELATION.BLOCKED_BY),
         blocks: taskBlockIdsFor(userId, TASK_BLOCK_RELATION.BLOCKS),
         madeByRun: sql<boolean>`${taskMadeByRun(task.id)}`,
         markedUnread: sql<boolean>`coalesce(${readState.markedUnread}, false)`,
-        followerIds: followers.ids,
-        followerMachines: followers.machines,
+        followerIds: followersColumnOf<string>(follower.userId),
+        followerMachines: followersColumnOf<boolean>(follower.machines),
       },
       instants: {
         pinnedAt: outerJoined(userPin.pinnedAt),
@@ -218,9 +210,7 @@ export function tasksStatement(db: ScopedQueries, userId: string, narrowed?: SQL
             eq(manager.id, task.managerAgentId),
             joinedAgentScope(Viewer.cases.Member.make({ userId }), manager),
           ),
-        )
-        .crossJoinLateral(subTasks)
-        .crossJoinLateral(followers),
+        ),
   );
 }
 

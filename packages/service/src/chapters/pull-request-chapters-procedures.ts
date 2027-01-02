@@ -1,8 +1,5 @@
 import { hostedOperations } from "@repo/features/contract";
-import {
-  NO_CHAPTERS,
-  type PullRequestChaptersAnswer,
-} from "@repo/features/pull-request-chapters-wire";
+import { NO_CHAPTERS, type PullRequestChaptersAnswer } from "@repo/wire/pull-request-chapters";
 import { Effect } from "effect";
 import { pullRequestNumberOf } from "../agents/asked-pull-request.js";
 import type { UserIdResolver } from "../http/http-effect.js";

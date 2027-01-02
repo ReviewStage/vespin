@@ -13,6 +13,9 @@ import { MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
 import { TOPIC } from "@repo/database/sync/notification";
 import { AGENT_PART, type AgentPart, agentPart } from "@repo/features/agent-parts";
 import { VOICE_SPEAKER } from "@repo/features/agent-wire";
+import { redactCredentialsKeepingPaths } from "@repo/features/credential-redaction";
+import { callDescription, toolCallView } from "@repo/features/tool-call-model";
+import { CALL_WORDS, moreFiles } from "@repo/features/turn-rows";
 import { failureKind } from "@repo/runtime/effect";
 import { hostMintedId } from "@repo/wire/host-ids";
 import { type Cause, Deferred, Effect, Fiber, Option, Queue, Result, Stream } from "effect";
@@ -23,6 +26,7 @@ import { steerMemberWords } from "../agents/coder-host/steer.js";
 import { CODER_TOOL_SET } from "../agents/coder-host/tool-set.js";
 import { titleNativeAgent } from "../agents/native-events/native-title.js";
 import {
+  isSettledToolPartState,
   MESSAGE_CHANNEL,
   TURN_STATUS,
   TURN_UNFINISHED,
@@ -106,6 +110,59 @@ const turnReply = Effect.fnUntraced(function* (target: AgentTarget, turnId: stri
   return journal === undefined ? "" : replyOf(journal);
 });
 
+type ToolCall = Extract<AgentPart, { readonly kind: typeof AGENT_PART.TOOL }>;
+
+function callWords({ tool, input }: ToolCall): string {
+  const view = toolCallView({ tool, input, output: undefined });
+
+  if ("files" in view) {
+    return [CALL_WORDS[view.kind].verb, view.files[0], moreFiles(view.files)]
+      .filter((words) => words !== undefined)
+      .join(" ");
+  }
+
+  return callDescription(view) ?? `Used the ${tool} tool`;
+}
+
+function stepWords(call: ToolCall): string {
+  const words = redactCredentialsKeepingPaths(callWords(call));
+
+  return isSettledToolPartState(call.state) ? words : `${words} (running)`;
+}
+
+const latestStep = Effect.fnUntraced(function* (target: AgentTarget, turnId: string) {
+  const read = yield* readMessageByClientId(
+    target.userId,
+    target.conversationId,
+    CODER_TOOL_SET,
+    turnId,
+  );
+
+  const parts = read.ok ? (read.value[0]?.message.parts ?? []) : [];
+  const call = parts.map(partOf).findLast((part) => part.kind === AGENT_PART.TOOL);
+
+  return call === undefined ? undefined : stepWords(call);
+});
+
+const steppedTurn = Effect.fnUntraced(function* (
+  target: AgentTarget,
+  callId: string,
+  turnId: string,
+  seen: Map<string, string | undefined>,
+): Effect.fn.Return<AgentTurnEvent | undefined, StoreFailure, DatabaseServices> {
+  const delegationId = Option.getOrUndefined(yield* turnDelegationOf(target, turnId, callId));
+
+  if (delegationId === undefined) return undefined;
+  const step = yield* latestStep(target, turnId);
+
+  const changed = seen.has(turnId) && seen.get(turnId) !== step;
+  seen.set(turnId, step);
+
+  return changed && step !== undefined
+    ? { kind: AGENT_TURN.PROGRESS, step, delegationId }
+    : undefined;
+});
+
 const endedTurn = Effect.fnUntraced(function* (
   target: AgentTarget,
   callId: string,
@@ -144,9 +201,23 @@ const followed = Effect.fnUntraced(function* (
   );
 
   const told = new Set<string>();
+  const steps = new Map<string, string | undefined>();
 
   while (true) {
     for (const turn of yield* turnsFollowedFrom(target, from)) {
+      if (turn.status === TURN_STATUS.RUNNING) {
+        const progress = yield* steppedTurn(target, callId, turn.id, steps).pipe(
+          Effect.catch((failure) =>
+            Effect.as(
+              Effect.logWarning(`a voice call's progress was not read: ${failureKind(failure)}`),
+              undefined,
+            ),
+          ),
+        );
+
+        if (progress !== undefined) yield* offer(progress);
+      }
+
       if (!turnEnded(turn.status) || told.has(turn.id)) continue;
       told.add(turn.id);
       const event = yield* endedTurn(target, callId, turn);

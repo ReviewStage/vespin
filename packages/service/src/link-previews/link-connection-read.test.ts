@@ -5,8 +5,8 @@ import {
   CONNECTION_PREVIEW_PROVIDER,
   type ConnectionPreviewProvider,
 } from "@repo/features/link-preview-route";
-import { LINK_PREVIEW_REFUSAL } from "@repo/features/link-preview-wire";
 import type { WireRecord, WireValue } from "@repo/wire";
+import { LINK_PREVIEW_REFUSAL } from "@repo/wire/link-previews";
 import { Effect, Layer, Result } from "effect";
 import {
   beginIntegrationSignIn,

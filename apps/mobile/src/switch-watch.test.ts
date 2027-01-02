@@ -5,13 +5,12 @@ import {
   productEventFromWire,
 } from "@repo/features/analytics";
 import { SWITCH_CAP_MS, type SwitchEnd, switchWatch } from "@repo/features/switch-watch";
-import type { AppStateBridgeReads } from "@repo/host/app-state-reads";
 import { QueryClient } from "@tanstack/react-query";
 import { AppState, type AppStateStatus } from "react-native";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { followAppStateInto } from "./host/use-app-state.js";
 import { onBackground, switches } from "./switch-watch.js";
-import { testAppState } from "./testing/host-data.js";
+import { testAppState, testAppStateStore } from "./testing/host-data.js";
 
 const ACME = "acme-rockets";
 
@@ -153,7 +152,7 @@ it("fails a switch whose reads failed, and one never drawn by the cap", () => {
   ]);
 });
 
-it("times an account switch from the next account's sign-in, as the host's document tells it", async () => {
+it("times an account switch from the next account's sign-in, as the host's document tells it", () => {
   const signedInAs = (email: string): AccountSnapshot => ({
     status: ACCOUNT_STATUS.SIGNED_IN,
     id: email,
@@ -161,13 +160,15 @@ it("times an account switch from the next account's sign-in, as the host's docum
     provider: "github",
   });
 
-  let deliver: Parameters<AppStateBridgeReads["onAppState"]>[0] = () => undefined;
+  const state = testAppStateStore({ account: signedInAs(DANA) });
+  let moved: () => void = () => undefined;
 
   const following = followAppStateInto(
     {
-      requestAppState: () => Promise.resolve(testAppState({ account: signedInAs(DANA) })),
-      onAppState: (listener) => {
-        deliver = listener;
+      snapshot: () => state.snapshot(),
+      taskList: () => state.taskList(),
+      hear: (heardMove) => {
+        moved = heardMove;
 
         return () => undefined;
       },
@@ -175,16 +176,20 @@ it("times an account switch from the next account's sign-in, as the host's docum
     new QueryClient(),
   );
 
+  const becomes = (account: AccountSnapshot) => {
+    state.update({ account });
+    moved();
+  };
+
   const stop = switches.watch(heard);
-  await following.written;
   switches.drawn({ workspaceId: ACME, reads: [ANSWERED] });
   switches.workspacePressed(GLOBEX);
 
-  deliver({ version: 2, entries: { account: testAppState().account } });
+  becomes(testAppState().account);
   expect(outcomes()).toEqual([["workspace", "canceled", 0]]);
 
   vi.advanceTimersByTime(60_000);
-  deliver({ version: 3, entries: { account: signedInAs(SAM) } });
+  becomes(signedInAs(SAM));
   switches.drawn({ workspaceId: undefined, reads: [OUT] });
   vi.advanceTimersByTime(900);
   switches.drawn({ workspaceId: INITECH, reads: [ANSWERED] });

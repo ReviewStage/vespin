@@ -22,7 +22,8 @@ import { handState } from "../testing/app-state.js";
 import { settleQueries, withQueryClient } from "../testing/copy-feedback.js";
 import { listedAgent } from "../testing/tasks-control.js";
 import { TurnWorkRows } from "./agent-tab.js";
-import { TaskMentions, type TaskMentionsValue } from "./task-mentions.js";
+import { TaskMentions } from "./task-mentions.js";
+import type { TaskMentionsValue } from "./task-mentions-context.js";
 import { TranscriptAgent } from "./transcript-agent.js";
 
 const MANAGER_ID = "2185d442-8e33-44f1-8765-51e918ffa629";

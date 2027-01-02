@@ -1,4 +1,4 @@
-import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
+import { type DatabaseServices, readsAtOnce, type StoreFailure } from "@repo/database/core/query";
 import { type AgentBootRow, agentBootOf } from "@repo/database/models/agent-boot-store";
 import {
   AGENT_PLACE,
@@ -196,7 +196,7 @@ const statusNow = (target: ConversationTarget, { createdAt, blank }: AgentStart,
         booted:
           own === undefined ? Effect.succeed(Option.none<AgentBootRow>()) : agentBootOf(own.id),
       },
-      { concurrency: CODER.READ_CONCURRENCY },
+      { concurrency: yield* readsAtOnce(CODER.READ_CONCURRENCY) },
     );
 
     const now = yield* Clock.currentTimeMillis;
@@ -502,17 +502,23 @@ const switchReachOf = (target: ConversationTarget, own: OwnAgent | undefined) =>
     ),
   );
 
-const withUsage = (
+interface StandingPage {
+  readonly page: TranscriptPage;
+  readonly turn: NewestTurn;
+}
+
+const withUsage = <E = never, R = never>(
   target: ConversationTarget,
-  page: TranscriptPage,
-  turn: NewestTurn,
+  standing: Effect.Effect<StandingPage, E, R>,
   own: OwnAgent | undefined,
   gate: ReadGate = UNGATED,
-): TranscriptEffect<TranscriptPage, ModelCatalog> =>
+): Effect.Effect<TranscriptPage, StoreFailure | E, DatabaseServices | ModelCatalog | R> =>
   Effect.gen(function* () {
     const catalog = yield* ModelCatalog;
+    const standingOnce = yield* Effect.cached(standing);
 
     const {
+      read: { page, turn },
       totals,
       offered,
       routing,
@@ -525,14 +531,16 @@ const withUsage = (
       switchReach,
     } = yield* Effect.all(
       {
+        read: standingOnce,
         totals: gate(conversationUsageOf(target.userId, target.conversationId)),
         offered: catalog.read,
         routing: gate(routingOf(target, own)),
         held: gate(heldContextOf(target, own)),
-        delegations:
-          own !== undefined && agentAtWork(page.status)
-            ? gate(delegationsUnderWay(target, turn))
+        delegations: Effect.flatMap(standingOnce, (stood) =>
+          own !== undefined && agentAtWork(stood.page.status)
+            ? gate(delegationsUnderWay(target, stood.turn))
             : Effect.succeed<readonly AgentDelegationStart[]>([]),
+        ),
         subagentTitles:
           own === undefined
             ? Effect.succeed<readonly AgentSubagentTitle[]>([])
@@ -542,10 +550,12 @@ const withUsage = (
             ? Effect.succeed<readonly AgentSubagentStanding[]>([])
             : gate(subagentStandingsOf(target)),
         queue: own === undefined ? Effect.succeed(undefined) : gate(queueOnPage(own.id)),
-        launch: gate(launchOf(target, own, turn, page.status)),
+        launch: Effect.flatMap(standingOnce, (stood) =>
+          gate(launchOf(target, own, stood.turn, stood.page.status)),
+        ),
         switchReach: gate(switchReachOf(target, own)),
       },
-      { concurrency: CODER.READ_CONCURRENCY },
+      { concurrency: yield* readsAtOnce(CODER.READ_CONCURRENCY) },
     );
 
     const launchUnstarted =
@@ -669,14 +679,20 @@ export function transcriptHeadOf(
   own?: OwnAgent,
 ): TranscriptEffect<TranscriptHeadPage, ModelCatalog> {
   return Effect.gen(function* () {
-    const standing = yield* statusNow(target, agent, own);
-    const empty = pageOfStanding([], CURSOR_START, standing);
-    const page = yield* withUsage(target, empty, standing.turn, own);
+    const standing = yield* Effect.cached(statusNow(target, agent, own));
 
-    if (!agentAtWork(page.status) || standing.graceEdge === undefined) return { page };
+    const empty = Effect.map(standing, (stood) => ({
+      page: pageOfStanding([], CURSOR_START, stood),
+      turn: stood.turn,
+    }));
+
+    const page = yield* withUsage(target, empty, own);
+    const { graceEdge } = yield* standing;
+
+    if (!agentAtWork(page.status) || graceEdge === undefined) return { page };
     const now = yield* Clock.currentTimeMillis;
 
-    return { page, wakeIn: Math.max(1, standing.graceEdge - now) };
+    return { page, wakeIn: Math.max(1, graceEdge - now) };
   });
 }
 
@@ -850,7 +866,7 @@ export function transcriptPast(
         ? Effect.succeed(held.value.read.read)
         : pagePast(target, after, agent, own),
     ),
-    Effect.flatMap(({ page, turn }) => withUsage(target, page, turn, own)),
+    Effect.flatMap(({ page, turn }) => withUsage(target, Effect.succeed({ page, turn }), own)),
   );
 }
 
@@ -871,7 +887,7 @@ export function transcriptNow(
   return Effect.gen(function* () {
     const { page, turn, graceEdge } = yield* pagePast(target, after, agent, own);
     const holds = yield* holdsFor(page, titleAwaited);
-    const read = { page: yield* withUsage(target, page, turn, own), holds };
+    const read = { page: yield* withUsage(target, Effect.succeed({ page, turn }), own), holds };
 
     if (!holds) return read;
     const edge = yield* holdEdgeOf(page, graceEdge, titleEdge);
@@ -945,7 +961,7 @@ export function transcriptNewest<A, E, R>(
     const { older, page, after } = yield* Effect.all(
       {
         older: olderPageOf(target, read, CODER.NEWEST_PAGE, gate),
-        page: withUsage(target, unlisted, standing.turn, own, gate),
+        page: withUsage(target, Effect.succeed({ page: unlisted, turn: standing.turn }), own, gate),
         after: afterRows(gate),
       },
       { concurrency: "unbounded" },

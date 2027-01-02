@@ -27,7 +27,6 @@ import {
   type PictureOmission,
 } from "@repo/features/conversation-picture-wire";
 import type { DescriptionFile } from "@repo/features/description-attachment-wire";
-import { isStillGif } from "@repo/features/gif-frames";
 import {
   imageDimensions,
   PICTURE_TYPE,
@@ -37,6 +36,7 @@ import {
 import { type MeasuredMedia, measuredMedia, sniffMediaType } from "@repo/features/media-signature";
 import type { RecordingMark } from "@repo/features/recording-wire";
 import { sha256Hex } from "@repo/wire";
+import { isStillGif } from "@repo/wire/media";
 import { Effect, Option } from "effect";
 import { FAN_OUT } from "../fan-out.js";
 import {

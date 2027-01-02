@@ -29,7 +29,6 @@ import {
   AGENT_FOLLOWER_FAILURE,
   type AgentFollowersAnswerView,
 } from "@repo/features/agent-followers-view";
-import type { AgentFollowerWire } from "@repo/features/agent-followers-wire";
 import {
   type AgentQueue,
   QUEUE_PAUSE,
@@ -127,15 +126,6 @@ import {
   inboxSendingDrawn,
   takenBackNow,
 } from "@repo/features/inbox-writes";
-import {
-  type InstalledSkillCandidate,
-  type InstalledSkillDraft,
-  type InstalledSkillPreview,
-  type InstalledSkillSummary,
-  SKILL_DRAFT_KIND,
-  SKILL_PASTE_KIND,
-  UNSUPPORTED_PREVIEW,
-} from "@repo/features/installed-skill-route-wire";
 import { INSTALLED_SKILL_CALL_FAILURE } from "@repo/features/installed-skill-view";
 import { INSTALLED_SKILL_SCOPE, INSTALLED_SKILL_SOURCE } from "@repo/features/installed-skill-wire";
 import type { IntegrationStatusesAnswer } from "@repo/features/integration-live";
@@ -146,11 +136,9 @@ import {
 } from "@repo/features/integration-wire";
 import type { LaterLiveRow } from "@repo/features/later-live";
 import type { LaterChangeParams, LaterPutParams } from "@repo/features/later-view";
-import { LATER_SUBJECT, type LaterSubject } from "@repo/features/later-wire";
 import { laterRowOn } from "@repo/features/later-words";
 import { LINK_DESTINATION, linkOf, mentionMarkdownLink } from "@repo/features/link-grammar";
 import type { LinkPreviewView } from "@repo/features/link-preview-view";
-import { LINK_PREVIEW_REFUSAL } from "@repo/features/link-preview-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
 import type { MachineAskLine } from "@repo/features/machine-ask-live";
 import {
@@ -241,14 +229,6 @@ import { PUSH_NOTIFY } from "@repo/features/push-device-wire";
 import { RECORDING_MARK_KIND, type RecordingMark } from "@repo/features/recording-wire";
 import { matchesTokens, searchTokens } from "@repo/features/search-tokens";
 import {
-  SENT_BLOCK,
-  SENT_TURN_HARNESS,
-  SENT_TURN_SOURCE,
-  type SentBlock,
-  type SentTurnAnswer,
-} from "@repo/features/sent-turn-wire";
-import { SENT_PLACE, type SentRow } from "@repo/features/sent-wire";
-import {
   SLACK_MANAGER_APP_ROW_STATE,
   slackHandleClashingChannel,
 } from "@repo/features/slack-manager-app-wire";
@@ -281,7 +261,6 @@ import { mediaCommentReplyText } from "@repo/features/transcript-lines";
 import { MP4_TYPE } from "@repo/features/video-signature";
 import type { ViewChoiceLiveRow } from "@repo/features/view-choice-live";
 import { VIEW_CHOICE_KEY, type ViewChoiceWrite } from "@repo/features/view-choice-wire";
-import type { WorkspaceEnvironmentAnswer } from "@repo/features/workspace-environment-wire";
 import {
   INVITATION_ROLE,
   type WorkspaceInvitation,
@@ -293,7 +272,28 @@ import {
   type WorkspaceMembersAnswer,
 } from "@repo/features/workspace-wire";
 import { MESSAGE_ROLE, TURN_STATUS } from "@repo/wire";
+import type { AgentFollowerWire } from "@repo/wire/agent-followers";
 import type { ManagerBackground } from "@repo/wire/agents";
+import {
+  type InstalledSkillCandidate,
+  type InstalledSkillDraft,
+  type InstalledSkillPreview,
+  type InstalledSkillSummary,
+  SKILL_DRAFT_KIND,
+  SKILL_PASTE_KIND,
+  UNSUPPORTED_PREVIEW,
+} from "@repo/wire/installed-skills";
+import { LATER_SUBJECT, type LaterSubject } from "@repo/wire/later";
+import { LINK_PREVIEW_REFUSAL } from "@repo/wire/link-previews";
+import {
+  SENT_BLOCK,
+  SENT_TURN_HARNESS,
+  SENT_TURN_SOURCE,
+  type SentBlock,
+  type SentTurnAnswer,
+} from "@repo/wire/messages";
+import { SENT_PLACE, type SentRow } from "@repo/wire/sent";
+import type { WorkspaceEnvironmentAnswer } from "@repo/wire/workspace-environment";
 import { Array as Arr, Option, Schema, Struct } from "effect";
 import { ACT_KIND } from "./acts.js";
 import {
@@ -304,10 +304,11 @@ import {
   type AppInboxTask,
   type AppInboxTaskHolding,
   type AppManagerChat,
-  type AppStateSnapshot,
   type AppTranscript,
+  type LiveReadSlices,
   OWN_TRANSCRIPT,
   RUN_PROFILE,
+  type StagedAppState,
   WORKSPACE_OWN_MEMORIES,
 } from "./app-state.js";
 import type { PortActCall, PortActKind, PortActPayload, PortActResult } from "./contract/index.js";
@@ -3464,11 +3465,11 @@ const MANAGER_PAGES: readonly PageLine[] = [
 ];
 
 const STAGED_DOCUMENTS = new WeakMap<
-  AppStateSnapshot[typeof LIVE_READ.HELD_TASK],
-  AppStateSnapshot[typeof LIVE_READ.HELD_TASK]
+  LiveReadSlices[typeof LIVE_READ.HELD_TASK],
+  LiveReadSlices[typeof LIVE_READ.HELD_TASK]
 >();
 
-function stagedDocuments(state: AppStateSnapshot): AppStateSnapshot[typeof LIVE_READ.HELD_TASK] {
+function stagedDocuments(state: StagedAppState): LiveReadSlices[typeof LIVE_READ.HELD_TASK] {
   const held = state[LIVE_READ.HELD_TASK];
   const staged = STAGED_DOCUMENTS.get(held);
 
@@ -3490,11 +3491,11 @@ function stagedDocuments(state: AppStateSnapshot): AppStateSnapshot[typeof LIVE_
 }
 
 const STAGED_PAGES = new WeakMap<
-  AppStateSnapshot[typeof LIVE_READ.PAGES],
-  AppStateSnapshot[typeof LIVE_READ.PAGES]
+  LiveReadSlices[typeof LIVE_READ.PAGES],
+  LiveReadSlices[typeof LIVE_READ.PAGES]
 >();
 
-function stagedPages(state: AppStateSnapshot): AppStateSnapshot[typeof LIVE_READ.PAGES] {
+function stagedPages(state: StagedAppState): LiveReadSlices[typeof LIVE_READ.PAGES] {
   const held = state[LIVE_READ.PAGES];
   const staged = STAGED_PAGES.get(held);
 
@@ -3699,16 +3700,16 @@ function keepChanged(thread: DescriptionCommentThread): DescriptionCommentThread
 }
 
 const STAGED_COMMENTS = new WeakMap<
-  AppStateSnapshot[typeof LIVE_READ.DESCRIPTION_COMMENTS],
+  LiveReadSlices[typeof LIVE_READ.DESCRIPTION_COMMENTS],
   {
     readonly writes: number;
-    readonly laid: AppStateSnapshot[typeof LIVE_READ.DESCRIPTION_COMMENTS];
+    readonly laid: LiveReadSlices[typeof LIVE_READ.DESCRIPTION_COMMENTS];
   }
 >();
 
 function stagedComments(
-  state: AppStateSnapshot,
-): AppStateSnapshot[typeof LIVE_READ.DESCRIPTION_COMMENTS] {
+  state: StagedAppState,
+): LiveReadSlices[typeof LIVE_READ.DESCRIPTION_COMMENTS] {
   const held = state[LIVE_READ.DESCRIPTION_COMMENTS];
   const staged = STAGED_COMMENTS.get(held);
 
@@ -3787,9 +3788,9 @@ export function inboxReader(profile: string): string | undefined {
   return STAGED_PROFILES.has(profile) ? DEAN.userId : undefined;
 }
 
-const STAGED_INBOX = new WeakMap<AppStateSnapshot["inbox"], AppStateSnapshot["inbox"]>();
+const STAGED_INBOX = new WeakMap<StagedAppState["inbox"], StagedAppState["inbox"]>();
 
-function stagedInbox(inbox: AppStateSnapshot["inbox"]): AppStateSnapshot["inbox"] {
+function stagedInbox(inbox: StagedAppState["inbox"]): StagedAppState["inbox"] {
   const held = STAGED_INBOX.get(inbox);
 
   if (held !== undefined) return held;
@@ -4867,14 +4868,14 @@ function withQueued(transcript: AppTranscript): AppTranscript {
 }
 
 const STAGED_TRANSCRIPTS = new WeakMap<
-  AppStateSnapshot[typeof LIVE_READ.TRANSCRIPT],
-  AppStateSnapshot[typeof LIVE_READ.TRANSCRIPT]
+  LiveReadSlices[typeof LIVE_READ.TRANSCRIPT],
+  LiveReadSlices[typeof LIVE_READ.TRANSCRIPT]
 >();
 
 function stagedTranscripts(
-  held: AppStateSnapshot[typeof LIVE_READ.TRANSCRIPT],
+  held: LiveReadSlices[typeof LIVE_READ.TRANSCRIPT],
   profile: string,
-): AppStateSnapshot[typeof LIVE_READ.TRANSCRIPT] {
+): LiveReadSlices[typeof LIVE_READ.TRANSCRIPT] {
   const kept = STAGED_TRANSCRIPTS.get(held);
 
   if (kept !== undefined) return kept;
@@ -4971,7 +4972,7 @@ let lastStreamed:
   | { readonly changes: number; readonly streamed: ReturnType<typeof fixtureStreamedManager> }
   | undefined;
 
-export function streamedTurnAppState(state: AppStateSnapshot, changes: number): AppStateSnapshot {
+export function streamedTurnAppState(state: StagedAppState, changes: number): StagedAppState {
   if (changes === 0) return state;
   const transcripts = state[LIVE_READ.TRANSCRIPT];
   const held = transcripts[AGENT.MANAGER]?.[OWN_TRANSCRIPT]?.rows;
@@ -5017,7 +5018,7 @@ const INVITES_OLDER = {
   },
 } as const satisfies Record<string, AppTranscript>;
 
-export function olderPageAppState(state: AppStateSnapshot, asks: number): AppStateSnapshot {
+export function olderPageAppState(state: StagedAppState, asks: number): StagedAppState {
   if (!STAGED_PROFILES.has(state.run.profile)) return state;
   const held = state[LIVE_READ.TRANSCRIPT];
   const rows = asks >= OLDER_LANDS_ON ? INVITES_OLDER.READ : INVITES_OLDER.OFFERED;
@@ -5056,7 +5057,7 @@ function apartThreads(read: number): StagedThreads {
   };
 }
 
-export function managerThreadGapAppState(state: AppStateSnapshot, read: number): AppStateSnapshot {
+export function managerThreadGapAppState(state: StagedAppState, read: number): StagedAppState {
   if (state.run.profile !== RUN_PROFILE.INBOX_MANAGER_APART) return state;
 
   return withStagedThreads(state, AGENT.MANAGER, apartThreads(read));
@@ -5096,9 +5097,9 @@ export function topThreadGapLanding(
 }
 
 export function managerChatThreadsAppState(
-  state: AppStateSnapshot,
+  state: StagedAppState,
   landed: ReadonlySet<TopLanding>,
-): AppStateSnapshot {
+): StagedAppState {
   if (!STAGED_PROFILES.has(state.run.profile)) return state;
   const { kept, landing } = TOP_RELEASE_MANAGER;
 
@@ -5117,9 +5118,9 @@ export function managerChatThreadsAppState(
 }
 
 export function topChiefOfStaffAppState(
-  state: AppStateSnapshot,
+  state: StagedAppState,
   landed: ReadonlySet<TopLanding>,
-): AppStateSnapshot {
+): StagedAppState {
   if (state.run.profile !== RUN_PROFILE.INBOX_MANAGER_TOP) return state;
 
   return withStagedChats(state, {
@@ -5224,7 +5225,7 @@ function queuedTranscript(rows: AppTranscript, queue: AgentQueue): AppTranscript
   return queued;
 }
 
-export function queuedAppState(state: AppStateSnapshot, queues: KeptQueues): AppStateSnapshot {
+export function queuedAppState(state: StagedAppState, queues: KeptQueues): StagedAppState {
   if (!STAGED_PROFILES.has(state.run.profile) || queues.size === 0) return state;
   const held = state[LIVE_READ.TRANSCRIPT];
   const laid = { ...held };
@@ -5386,7 +5387,7 @@ const WORKSPACE_INTEGRATION_TOOLS = {
   "notion-2": { failed: true },
 } as const;
 
-const WORKSPACE_INTEGRATIONS: AppStateSnapshot[typeof LIVE_READ.WORKSPACE_INTEGRATIONS] = {
+const WORKSPACE_INTEGRATIONS: LiveReadSlices[typeof LIVE_READ.WORKSPACE_INTEGRATIONS] = {
   [FIXTURE_WORKSPACE.id]: {
     rows: {
       linear: {
@@ -5521,9 +5522,9 @@ const TOKEN_REPOSITORIES: readonly WorkspaceTokenRepository[] = [
 ];
 
 export function inboxAppState(
-  state: AppStateSnapshot,
+  state: StagedAppState,
   workspaceIds: readonly string[],
-): AppStateSnapshot {
+): StagedAppState {
   if (!STAGED_PROFILES.has(state.run.profile)) return state;
   const laid = stagedChatsAppState(stagedInboxAppState(state, workspaceIds));
 
@@ -5570,7 +5571,7 @@ function releaseManagerThreads(profile: string): ManagerThreadsPageView {
   }
 }
 
-function stagedChatsAppState(state: AppStateSnapshot): AppStateSnapshot {
+function stagedChatsAppState(state: StagedAppState): StagedAppState {
   const { profile } = state.run;
   const asks = profile === RUN_PROFILE.INBOX_ASKS;
 
@@ -5640,7 +5641,7 @@ const FIXTURE_COMPOSER_DRAFTS: readonly FixtureComposerDraft[] = [
   },
 ];
 
-export function inboxFixtureDrafts(state: AppStateSnapshot): readonly FixtureComposerDraft[] {
+export function inboxFixtureDrafts(state: StagedAppState): readonly FixtureComposerDraft[] {
   if (state.run.profile === RUN_PROFILE.LIVED_IN || !STAGED_PROFILES.has(state.run.profile)) {
     return [];
   }
@@ -5679,7 +5680,7 @@ const FIXTURE_SENT_MESSAGES: readonly SentRow[] = [
   },
 ];
 
-const FIXTURE_SUGGESTIONS: AppStateSnapshot[typeof LIVE_READ.AGENT_SUGGESTION] = {
+const FIXTURE_SUGGESTIONS: LiveReadSlices[typeof LIVE_READ.AGENT_SUGGESTION] = {
   [AGENT.MANAGER]: {
     rows: [
       {
@@ -5691,9 +5692,9 @@ const FIXTURE_SUGGESTIONS: AppStateSnapshot[typeof LIVE_READ.AGENT_SUGGESTION] =
 };
 
 function stagedInboxAppState(
-  state: AppStateSnapshot,
+  state: StagedAppState,
   workspaceIds: readonly string[],
-): AppStateSnapshot {
+): StagedAppState {
   const inboxes =
     state.run.profile === RUN_PROFILE.INBOX_LARGE
       ? LARGE_INBOXES
@@ -5829,9 +5830,9 @@ function stagedInboxAppState(
 export type InboxReminders = ReadonlyMap<string, number | null>;
 
 function feedItemsChanged(
-  state: AppStateSnapshot,
+  state: StagedAppState,
   change: (item: InboxItem) => InboxItem,
-): AppStateSnapshot {
+): StagedAppState {
   const read = state[LIVE_READ.INBOX_ITEMS];
   const { rows } = read;
 
@@ -5940,7 +5941,7 @@ const MACHINE_CHIPS_LAID = [
   },
 ];
 
-export function machineChipsAppState(state: AppStateSnapshot, on: boolean): AppStateSnapshot {
+export function machineChipsAppState(state: StagedAppState, on: boolean): StagedAppState {
   return on ? feedItemsChanged(state, (item) => messagesLaid(item, MACHINE_CHIPS_LAID)) : state;
 }
 
@@ -5961,7 +5962,7 @@ const PULL_REQUEST_CHIPS_REPLY: ManagerChatLiveMessage = {
   editedAt: null,
 };
 
-export function pullRequestChipsAppState(state: AppStateSnapshot, on: boolean): AppStateSnapshot {
+export function pullRequestChipsAppState(state: StagedAppState, on: boolean): StagedAppState {
   if (!on) return state;
 
   const laid = withChatMessages(feedItemsChanged(state, pullRequestChipsLaid), AGENT.MANAGER, [
@@ -6011,10 +6012,7 @@ export function viewChoicesKept(kept: KeptViewChoices, write: ViewChoiceWrite): 
   return value === null ? others : [...others, { id: standing?.id ?? id, key, workspaceId, value }];
 }
 
-export function viewChoicesAppState(
-  state: AppStateSnapshot,
-  kept: KeptViewChoices,
-): AppStateSnapshot {
+export function viewChoicesAppState(state: StagedAppState, kept: KeptViewChoices): StagedAppState {
   const accountId = signedInAccountId(state.account);
   const held = state[LIVE_READ.VIEW_CHOICES];
 
@@ -6024,9 +6022,9 @@ export function viewChoicesAppState(
 }
 
 export function agentDefaultAppState(
-  state: AppStateSnapshot,
+  state: StagedAppState,
   agent: ModelChoice | undefined,
-): AppStateSnapshot {
+): StagedAppState {
   const accountId = signedInAccountId(state.account);
 
   if (accountId === undefined || agent === undefined) return state;
@@ -6265,7 +6263,7 @@ export function laterRemoveKept(kept: KeptLater, id: string): KeptLater {
   return kept.filter((row) => row.id !== id);
 }
 
-export function laterAppState(state: AppStateSnapshot, kept: KeptLater): AppStateSnapshot {
+export function laterAppState(state: StagedAppState, kept: KeptLater): StagedAppState {
   const accountId = signedInAccountId(state.account);
   const held = state[LIVE_READ.LATER];
 
@@ -6290,9 +6288,9 @@ export function dueThreadReminders(): ThreadReminders {
 }
 
 export function threadRemindersAppState(
-  state: AppStateSnapshot,
+  state: StagedAppState,
   reminders: ThreadReminders,
-): AppStateSnapshot {
+): StagedAppState {
   if (reminders.size === 0) return state;
 
   return {
@@ -6313,9 +6311,9 @@ export function threadRemindersAppState(
 }
 
 export function inboxRemindersAppState(
-  state: AppStateSnapshot,
+  state: StagedAppState,
   reminders: InboxReminders,
-): AppStateSnapshot {
+): StagedAppState {
   if (reminders.size === 0) return state;
 
   return feedItemsChanged(state, (item) => remindedItem(item, reminders));
@@ -6368,9 +6366,9 @@ export function inboxSentReply(
 }
 
 export function inboxSentRepliesAppState(
-  state: AppStateSnapshot,
+  state: StagedAppState,
   sent: InboxSentReplies,
-): AppStateSnapshot {
+): StagedAppState {
   if (sent.size === 0) return state;
 
   return feedItemsChanged(state, (item) => {
@@ -6402,9 +6400,9 @@ export function inboxSentFile(
 export type InboxReadMarks = ReadonlyMap<string, boolean>;
 
 export function inboxReadMarksAppState(
-  state: AppStateSnapshot,
+  state: StagedAppState,
   marks: InboxReadMarks,
-): AppStateSnapshot {
+): StagedAppState {
   if (marks.size === 0) return state;
 
   return feedItemsChanged(state, (item) => {
@@ -6421,7 +6419,7 @@ export interface StagedThreadMark {
 
 export type ThreadMarks = ReadonlyMap<string, ReadonlyMap<string, StagedThreadMark>>;
 
-export function threadMarksAppState(state: AppStateSnapshot, marks: ThreadMarks): AppStateSnapshot {
+export function threadMarksAppState(state: StagedAppState, marks: ThreadMarks): StagedAppState {
   if (marks.size === 0) return state;
 
   return {
@@ -6473,24 +6471,24 @@ function machineChanged(machine: MachineLine, change: MachineChangeParams): Mach
 }
 
 export function changedMachinesAppState(
-  state: AppStateSnapshot,
+  state: StagedAppState,
   changes: readonly MachineChangeParams[],
-): AppStateSnapshot {
+): StagedAppState {
   const rows = MACHINES.map((machine) => changes.reduce(machineChanged, machine));
 
   return { ...state, [LIVE_READ.MACHINES]: { [DEAN.userId]: { rows } } };
 }
 
-export function pairedHostAppState(state: AppStateSnapshot): AppStateSnapshot {
+export function pairedHostAppState(state: StagedAppState): StagedAppState {
   const rows = { hosts: [...HOSTS, PAIRED_HOST], installScriptUrl: INSTALL_SCRIPT_URL };
 
   return { ...state, [LIVE_READ.HOSTS]: { [DEAN.userId]: { rows } } };
 }
 
 export function machineAskAppState(
-  state: AppStateSnapshot,
+  state: StagedAppState,
   answered: ReadonlySet<string>,
-): AppStateSnapshot {
+): StagedAppState {
   return {
     ...state,
     [LIVE_READ.MACHINE_ASKS]: {
@@ -6501,9 +6499,9 @@ export function machineAskAppState(
 }
 
 export function savedMemoriesAppState(
-  state: AppStateSnapshot,
+  state: StagedAppState,
   writes: SavedMemories,
-): AppStateSnapshot {
+): StagedAppState {
   const workspace = state[LIVE_READ.MEMORIES][FIXTURE_IDS.WORKSPACE];
   const held = workspace?.[WORKSPACE_OWN_MEMORIES];
   const rows = held?.rows;
@@ -6968,13 +6966,13 @@ const AUTOMATIONS: readonly AutomationSummary[] = [
 
 export type AutomationSwitches = ReadonlyMap<string, boolean>;
 
-const SWITCHED = new WeakMap<AutomationSwitches, AppStateSnapshot[typeof LIVE_READ.AUTOMATIONS]>();
+const SWITCHED = new WeakMap<AutomationSwitches, LiveReadSlices[typeof LIVE_READ.AUTOMATIONS]>();
 
-const HELD_RUNS: AppStateSnapshot[typeof LIVE_READ.AUTOMATION_RUNS] = Object.fromEntries(
+const HELD_RUNS: LiveReadSlices[typeof LIVE_READ.AUTOMATION_RUNS] = Object.fromEntries(
   [...AUTOMATION_RUNS].map(([id, runs]) => [id, { rows: runs }]),
 );
 
-const HELD_WORKSPACE_RUNS: AppStateSnapshot[typeof LIVE_READ.AUTOMATION_WORKSPACE_RUNS] = {
+const HELD_WORKSPACE_RUNS: LiveReadSlices[typeof LIVE_READ.AUTOMATION_WORKSPACE_RUNS] = {
   [FIXTURE_IDS.WORKSPACE]: {
     rows: AUTOMATIONS.flatMap((automation) =>
       (AUTOMATION_RUNS.get(automation.id) ?? []).map((run) => ({
@@ -6986,9 +6984,9 @@ const HELD_WORKSPACE_RUNS: AppStateSnapshot[typeof LIVE_READ.AUTOMATION_WORKSPAC
 };
 
 export function inboxAutomationsAppState(
-  state: AppStateSnapshot,
+  state: StagedAppState,
   switches: AutomationSwitches,
-): AppStateSnapshot {
+): StagedAppState {
   if (!STAGED_PROFILES.has(state.run.profile)) return state;
   let held = SWITCHED.get(switches);
 

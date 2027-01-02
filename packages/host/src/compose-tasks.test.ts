@@ -70,7 +70,13 @@ import {
 import * as FileSystem from "effect/FileSystem";
 import { TestClock } from "effect/testing";
 import { afterEach, vi } from "vitest";
-import { type AppDescriptionComments, type AppState, AT_HEAD, NO_REPOSITORY } from "./app-state.js";
+import {
+  type AppDescriptionComments,
+  type AppState,
+  AT_HEAD,
+  type LiveReadSlices,
+  NO_REPOSITORY,
+} from "./app-state.js";
 import { CommentSubjectKey, descriptionCommentReads } from "./description-comment-reads.js";
 import type { DraftStore } from "./description-drafts.js";
 import { DESCRIPTION_DRAFT } from "./description-drafts.js";
@@ -258,7 +264,7 @@ function toldLast<Read extends LiveRead & keyof AppState>(
   const told = launch.pushed.findLast(([kind]) => kind === read)?.[1];
 
   // SAFETY: the host tells a held read whole under its read's name (`liveTold`).
-  return told as AppState[Read] | undefined;
+  return told as LiveReadSlices[Read] | undefined;
 }
 
 it.effect(
@@ -2685,6 +2691,40 @@ it.effect.each(
       yield* Deferred.succeed(unanswered, undefined);
       yield* again.settled;
       yield* again.quit;
+    }).pipe(Effect.provide(platform)),
+);
+
+it.effect.each(PLATFORMS)(
+  "a settled task the kept Inbox stands on draws after a relaunch without asking the service, and is let go once the service says the reader can no longer reach it, %s",
+  ([, platform]) =>
+    Effect.gen(function* () {
+      const directory = yield* temporaryDirectoryScoped("tasks-cold-");
+      const service = fakeService([OPEN_TASK, BILLING_DONE]);
+      service.taskRowAgents = [BILLING_AGENT];
+
+      const before = yield* coldLaunch(directory, service);
+      yield* before.tasks.inboxNamed([BILLING]);
+      yield* before.settled;
+      assert.deepEqual(before.names(), ["Billing export", "Teammate invitations"]);
+      yield* before.quit;
+
+      service.tasks = [OPEN_TASK];
+      service.taskRowAgents = [];
+      const reads = () => service.reads.filter((read) => read === `task-rows:${BILLING}`).length;
+      const readBefore = reads();
+      const after = yield* coldLaunch(directory, service);
+      assert.deepEqual(after.names(), ["Teammate invitations"]);
+
+      yield* after.tasks.inboxKeptNamed([BILLING]);
+      yield* after.settled;
+      assert.deepEqual(after.names(), ["Billing export", "Teammate invitations"]);
+      assert.equal(reads(), readBefore, "it is drawn from the device alone");
+
+      yield* after.tasks.inboxNamed([]);
+      yield* after.settled;
+      assert.equal(reads(), readBefore + 1);
+      assert.deepEqual(after.names(), ["Teammate invitations"]);
+      yield* after.quit;
     }).pipe(Effect.provide(platform)),
 );
 

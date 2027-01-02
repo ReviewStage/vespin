@@ -19,7 +19,7 @@ import {
 import { useChatRead, useSoughtThread } from "./chat-reads.js";
 import { drawnLinkChip } from "./mention-chip.js";
 import { SentMessageWords } from "./skill-chip.js";
-import { useMentionDoors } from "./task-mentions.js";
+import { useMentionDoors } from "./task-mentions-context.js";
 import { useWorkspaceStepOf } from "./workspace-step.js";
 
 const FROM_LEAD_WORDS = "From your message";

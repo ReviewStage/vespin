@@ -8,7 +8,6 @@ import {
 import { DESCRIPTION_FILE_TYPE } from "@repo/features/description-attachment-wire";
 import { startsLikePdf } from "@repo/features/media-signature";
 import { formatBytes } from "@repo/features/number-format";
-import { PICTURE_BOUNDS } from "@repo/features/picture-wire";
 import { FAILURE_CONDITION, FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { PICTURE_KEEP_FAILURE } from "@repo/features/tasks-view";
 import { ACT_KIND } from "@repo/host/acts";
@@ -36,6 +35,7 @@ import {
 } from "@repo/ui";
 import { CaptionsIcon, GLYPH, Maximize2Icon, TextCursorInputIcon } from "@repo/ui/icons";
 import { PICTURE_STATE, usePicture } from "@repo/ui/picture-read";
+import { PICTURE_BOUNDS } from "@repo/wire/task-files";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { type ReactNode, useCallback, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";

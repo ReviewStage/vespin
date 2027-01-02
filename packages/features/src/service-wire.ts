@@ -5,7 +5,6 @@ import {
   HOSTED_API_ERROR,
   type HostedApiError,
   isWireUuid,
-  WIRE_UUID_LENGTH,
   wireUuidSchema,
 } from "@repo/wire";
 import { readEither, verbatimJsonSchema } from "@repo/wire/effect";
@@ -13,14 +12,7 @@ import { Schema as EffectSchema, SchemaTransformation } from "effect";
 
 export { memberRefSchema } from "@repo/wire";
 
-export {
-  countedNumber,
-  HOSTED_API_ERROR,
-  type HostedApiError,
-  isWireUuid,
-  WIRE_UUID_LENGTH,
-  wireUuidSchema,
-};
+export { countedNumber, HOSTED_API_ERROR, type HostedApiError, isWireUuid, wireUuidSchema };
 
 export const IDEMPOTENCY_KEY = {
   HEADER: "idempotency-key",
@@ -32,14 +24,6 @@ const HOSTED_API_ERROR_NAMES = Object.values(HOSTED_API_ERROR);
 
 export const readServiceAnswer = <S extends EffectSchema.ConstraintDecoder<unknown>>(schema: S) =>
   readEither(schema, { excess: EXCESS_KEYS.DROP });
-
-export const hostedQuotaSchema = EffectSchema.Struct({
-  used: countedNumber,
-  limit: countedNumber,
-  resetsAt: countedNumber,
-});
-
-export type HostedQuota = typeof hostedQuotaSchema.Type;
 
 function trimmedEnum<const Member extends string>(members: readonly Member[]) {
   return verbatimJsonSchema(

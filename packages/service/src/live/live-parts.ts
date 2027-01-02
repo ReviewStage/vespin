@@ -3,6 +3,7 @@ import type { AnyLiveRead, LiveReadParams } from "@repo/features/live-read";
 import { LIVE_POLL_URL, type SealedLiveQueryWire } from "@repo/features/live-wire";
 import { Clock, Duration, Effect, Record as EffectRecord, Option } from "effect";
 import { SqlClient } from "effect/sql";
+import { lanedUnheld } from "../http/held-read.js";
 import {
   HOSTED_REFUSAL,
   type HostedRefusal,
@@ -104,6 +105,27 @@ export function readParts<Part extends string>(
   );
 }
 
+export function readPartsTogether<Part extends string>(
+  statements: Readonly<Record<Part, LiveStatement>>,
+): Effect.Effect<ReadParts<Part>, HostedRefusal, SqlClient.SqlClient> {
+  return Effect.flatMap(SqlClient.SqlClient, (sql) => {
+    const sealer = pollSealer(sql);
+    const parts = Object.keys(statements);
+
+    return Effect.map(sealer.sealTogether(Object.values<LiveStatement>(statements)), (sealed) => ({
+      url: sealer.url,
+      // SAFETY: each statement is sealed at its own place, under its part's name.
+      queries: Object.fromEntries(parts.map((part, at) => [part, sealed[at]])) as Record<
+        Part,
+        SealedLiveQueryWire
+      >,
+    }));
+  }).pipe(
+    Effect.tapError(logStoreFailureAmong),
+    Effect.mapError(() => HOSTED_REFUSAL.UNAVAILABLE),
+  );
+}
+
 export function emptyParts<Read extends AnyLiveRead>({
   parts,
 }: Read): Effect.Effect<ReadParts<PartOf<Read>>> {
@@ -117,13 +139,16 @@ export function emptyParts<Read extends AnyLiveRead>({
   }));
 }
 
-export function topicsNamed(named: LiveTopics) {
-  return Effect.isEffect(named) ? hostedStoreOrUnavailable(named) : Effect.succeed(named);
+export function topicsNamed(named: LiveTopics, unheld: boolean) {
+  return Effect.isEffect(named)
+    ? lanedUnheld(unheld, hostedStoreOrUnavailable(named))
+    : Effect.succeed(named);
 }
 
 export function topicsOf<Read extends AnyLiveRead>(
   query: BoundLiveRead<Read>,
   params: LiveReadParams<Read>,
+  unheld: boolean,
 ) {
-  return topicsNamed(query.topics(params));
+  return topicsNamed(query.topics(params), unheld);
 }

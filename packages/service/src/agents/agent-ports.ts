@@ -4,12 +4,12 @@ import { taskKeyOfAgent } from "@repo/database/models/task-number-store";
 import { AGENT_SANDBOX_BEAT_KIND } from "@repo/database/schemas/agent-sandbox";
 import { AGENT_MACHINE } from "@repo/features/agent-wire";
 import { AGENT_PORTS_FORWARDING, type AgentPortsForwarding } from "@repo/features/contract";
+import type { SandboxError, SandboxRegistry } from "@repo/sandbox";
 import type {
   ListeningPortsAnswer,
   PortShareAnswer,
   SharedPortAnswer,
-} from "@repo/features/listening-ports-wire";
-import type { SandboxError, SandboxRegistry } from "@repo/sandbox";
+} from "@repo/wire/agent-ports";
 import { Data, Effect, Predicate, Result } from "effect";
 import {
   HOSTED_REFUSAL,

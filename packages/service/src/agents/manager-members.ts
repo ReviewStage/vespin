@@ -32,12 +32,9 @@ import { readAccountNames } from "@repo/database/models/workspace-store";
 import { storeWriter } from "@repo/database/models/writer";
 import { MANAGER_MEMBER_ROLE } from "@repo/database/storage-vocabulary";
 import { AGENT_ARCHIVER, AGENT_KIND } from "@repo/features/agent-wire";
-import type {
-  ManagerMembersAnswer,
-  ManagerServersAnswer,
-} from "@repo/features/manager-members-wire";
 import { isChiefOfStaff } from "@repo/features/workspace-managers-model";
 import { failureKind } from "@repo/runtime/effect";
+import type { ManagerMembersAnswer, ManagerServersAnswer } from "@repo/wire/manager-members";
 import { Clock, Effect, Option } from "effect";
 import { managerAutomationsPaused } from "../automations/automation-cadence.js";
 import { TURN_FAILURE } from "../core.js";

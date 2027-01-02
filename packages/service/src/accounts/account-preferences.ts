@@ -9,7 +9,6 @@ import {
   WORKSPACE_PREFERENCE_KEYS,
 } from "@repo/database/models/account-store";
 import type { TaskStoreFailure } from "@repo/database/models/task-store";
-import type { accountPreferencesWriteSchema } from "@repo/features/account-wire";
 import { contextWindowSchema } from "@repo/features/agent-wire";
 import { CHAPTERS_MODEL_DEFAULT, isChaptersModel } from "@repo/features/chapters-model-choice";
 import { withoutPersistent } from "@repo/features/model-effort";
@@ -32,6 +31,7 @@ import {
 } from "@repo/settings";
 import { isPreferenceSettingKey } from "@repo/settings/setting-tiers";
 import { isRecord, type UnparsedWireValue } from "@repo/wire";
+import type { accountPreferencesWriteSchema } from "@repo/wire/account";
 import { readEither } from "@repo/wire/effect";
 import { Effect, Result, Schema } from "effect";
 import { chiefsOfStaffEnsured } from "../agents/chief-of-staff.js";

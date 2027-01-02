@@ -1,5 +1,5 @@
 import { RUNNER_HARNESS } from "@repo/agent-runner/protocol";
-import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
+import { type DatabaseServices, readsAtOnce, type StoreFailure } from "@repo/database/core/query";
 import { memberDb } from "@repo/database/core/scoped-db";
 import {
   AGENT_PLACE,
@@ -185,10 +185,15 @@ const keyRowsOf = (
   }
 
   return Effect.map(
-    Effect.all([
-      listAccountProviderKeyRows(userId, workspaceId),
-      listWorkspaceProviderKeyRows(workspaceId),
-    ]),
+    Effect.flatMap(readsAtOnce(1), (concurrency) =>
+      Effect.all(
+        [
+          listAccountProviderKeyRows(userId, workspaceId),
+          listWorkspaceProviderKeyRows(workspaceId),
+        ],
+        { concurrency },
+      ),
+    ),
     ([account, workspace]) => [...account, ...workspace],
   );
 };

@@ -47,6 +47,7 @@ import {
   tint,
   zIndex,
 } from "@expo/ui/swift-ui/modifiers";
+import type { StatusTone } from "@repo/brand/status-tone";
 import type { InboxLineKind } from "@repo/features/inbox-list-model";
 import type { MatchRange } from "@repo/features/search-tokens";
 import { TASK_AGENTS_STATUS } from "@repo/features/task-agents-model";
@@ -187,7 +188,6 @@ import {
   SPACE,
   SPACE_OFF_GRID,
 } from "./tokens/space.js";
-import type { StatusTone } from "./tokens/status-tone.js";
 import { useSystemColors } from "./tokens/swipe-colors.js";
 import { TYPE_ROLE } from "./tokens/type.js";
 import { UsageHoldMark } from "./usage-hold-mark.js";

@@ -37,7 +37,7 @@ import { linkChip, type MentionDoors } from "./mention-chip.js";
 import { usePersonDoor, usePreviewPerson } from "./message-author.js";
 import { Section } from "./pull-request-section.js";
 import { SentMessageWords } from "./skill-chip.js";
-import { useMentionDoors } from "./task-mentions.js";
+import { useMentionDoors } from "./task-mentions-context.js";
 import { useChatMessage } from "./thread-from-message.js";
 import { AgentFace } from "./transcript-blocks.js";
 import { useOpenLink } from "./use-open-link.js";

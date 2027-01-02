@@ -29,11 +29,11 @@ export const DISCORD_URL = "/discord";
 
 export const MAC_REQUIREMENT = "macOS 14+";
 
-export const DOWNLOAD_THANKS_PATH = "/download/thanks";
+const DOWNLOAD_THANKS_PATH = "/download/thanks";
 
 export const WEB_APP_URL = PANEL_PATH;
 
-export const WORDMARK =
+const WORDMARK =
   "font-brand text-(length:--ui-display-wordmark-size) font-(--ui-display-wordmark-weight) tracking-(--ui-display-wordmark-tracking)";
 
 export const SITE_PAGE = {
@@ -44,9 +44,9 @@ export const SITE_PAGE = {
   PRIVACY: "/privacy",
 } as const;
 
-export type SitePage = (typeof SITE_PAGE)[keyof typeof SITE_PAGE];
+type SitePage = (typeof SITE_PAGE)[keyof typeof SITE_PAGE];
 
-export type SitePlace = { readonly page: SitePage; readonly beneath?: boolean };
+type SitePlace = { readonly page: SitePage; readonly beneath?: boolean };
 
 type ChromeProps = { readonly current?: SitePlace };
 

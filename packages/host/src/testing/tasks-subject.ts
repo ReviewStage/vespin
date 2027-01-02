@@ -7,7 +7,6 @@ import {
   WORKSPACE_CALL_FAILURE,
   type WorkspaceCallResult,
 } from "@repo/features";
-import type { BillingDailyUsageAnswer, BillingStatusAnswer } from "@repo/features/billing-wire";
 import {
   MEDIA_COMMENTS_READ,
   PAGE_COMMENTS_READ,
@@ -62,7 +61,6 @@ import {
   type TasksCommentMarkAnswer,
 } from "@repo/features/tasks-view";
 import { WORKSPACE_ENVIRONMENT_READ } from "@repo/features/workspace-environment-live";
-import type { WorkspaceEnvironmentAnswer } from "@repo/features/workspace-environment-wire";
 import {
   type IntegrationsConfigured,
   WORKSPACE_INTEGRATIONS_READ,
@@ -80,6 +78,7 @@ import { type EntityPool, entityPool } from "@repo/sync";
 import type { WireBoundaryInput, WireRecord, WireValue } from "@repo/wire";
 import { readEither } from "@repo/wire/effect";
 import { noNetwork } from "@repo/wire/testing";
+import type { WorkspaceEnvironmentAnswer } from "@repo/wire/workspace-environment";
 import { Data, Deferred, Duration, Effect, FiberMap, Predicate, Result, type Scope } from "effect";
 import { TestClock } from "effect/testing";
 import { type AppHeldTasks, type AppHostRead, NO_KEYS_HELD } from "../app-state.js";
@@ -169,8 +168,6 @@ export interface FakeService extends TasksClient, WorkspacesClient {
   folders: Record<string, TaskTreeAnswer>;
   sandboxSetup: WorkspaceSandboxSetupAnswer | undefined;
   machines: WorkspaceMachinesAnswer | undefined;
-  billing: BillingStatusAnswer | undefined;
-  billingUsage: BillingDailyUsageAnswer | undefined;
   installScriptAnswered: Effect.Effect<void>;
   olderHistory: Record<number, DescriptionRevisionsAnswer>;
   revisions: Record<number, DescriptionRevisionAnswer["revision"]>;
@@ -579,8 +576,6 @@ export function fakeService(tasks: Task[]): FakeService {
     folders: {},
     sandboxSetup: undefined,
     machines: undefined,
-    billing: undefined,
-    billingUsage: undefined,
     installScriptAnswered: Effect.void,
     olderHistory: {},
     revisions: {},
@@ -711,19 +706,9 @@ export function fakeService(tasks: Task[]): FakeService {
       putRunActions: unasked,
       sandboxSize: unasked,
       putSandboxSize: unasked,
-      billingStatus: () =>
-        Effect.sync(() =>
-          service.billing === undefined
-            ? UNANSWERED_WORKSPACE
-            : ({ ok: true, answer: service.billing } as const),
-        ),
+      billingStatus: unasked,
       billingMembers: unasked,
-      billingDaily: () =>
-        Effect.sync(() =>
-          service.billingUsage === undefined
-            ? UNANSWERED_WORKSPACE
-            : ({ ok: true, answer: service.billingUsage } as const),
-        ),
+      billingDaily: unasked,
       billingBreakdown: unasked,
       billingTokens: unasked,
       billingActivity: unasked,

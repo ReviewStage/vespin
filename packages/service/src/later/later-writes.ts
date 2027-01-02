@@ -12,6 +12,7 @@ import {
   uncompleteLaterItem,
 } from "@repo/database/models/later-items";
 import { writeReceiptKept } from "@repo/database/models/write-receipts";
+import { isUuid } from "@repo/wire";
 import {
   LATER_SUBJECT,
   type LaterChangeRequest,
@@ -19,8 +20,7 @@ import {
   type LaterSubject,
   type LaterSubjectKind,
   type LaterWritten,
-} from "@repo/features/later-wire";
-import { isUuid } from "@repo/wire";
+} from "@repo/wire/later";
 import { Effect, Option } from "effect";
 import { ownRowOfClientId } from "../http/client-id.js";
 import {

@@ -6,7 +6,6 @@ import {
   BROWSER_TABS_PLACE,
   type BrowserTabsPlaceKind,
 } from "@repo/features/agent-browser-tab-wire";
-import type { AgentFollowerWire } from "@repo/features/agent-followers-wire";
 import type { AgentSuggestion } from "@repo/features/agent-suggestion-live";
 import {
   type AgentCallFailure,
@@ -33,7 +32,6 @@ import type {
   AutomationSummary,
   AutomationWorkspaceRun,
 } from "@repo/features/automation-wire";
-import type { BillingDailyUsageAnswer, BillingStatusAnswer } from "@repo/features/billing-wire";
 import type { DescriptionCommentThread } from "@repo/features/description-comment-wire";
 import type { FailureFacts } from "@repo/features/failure-facts";
 import type {
@@ -46,7 +44,6 @@ import type { GitHubTokenSummary } from "@repo/features/github-token-wire";
 import type { HostLine } from "@repo/features/host-live";
 import type { InboxSearchPlace } from "@repo/features/inbox-service-search";
 import type { InboxAnswers, InboxItem, InboxThreadOlder } from "@repo/features/inbox-wire";
-import type { InstalledSkillSummary } from "@repo/features/installed-skill-route-wire";
 import type { InstalledSkillContentView } from "@repo/features/installed-skill-view";
 import type { IntegrationStatusesAnswer } from "@repo/features/integration-live";
 import type { IntegrationToolsAnswer } from "@repo/features/integration-wire";
@@ -88,12 +85,10 @@ import {
 } from "@repo/features/tasks-view";
 import type { ViewChoiceLiveRow } from "@repo/features/view-choice-live";
 import type { StandingCall } from "@repo/features/voice-wire";
-import type { WorkspaceVariable } from "@repo/features/workspace-environment-wire";
 import type { WorkspaceIntegrations } from "@repo/features/workspace-integrations-live";
 import type { WorkspaceInvitation } from "@repo/features/workspace-invitation-wire";
 import type { WorkspaceSandboxSetupAnswer } from "@repo/features/workspace-sandbox-setup-wire";
 import type { WorkspaceSandboxSizeAnswer } from "@repo/features/workspace-sandbox-size-wire";
-import type { WorkspaceToolsAnswer } from "@repo/features/workspace-tools-wire";
 import type { WorkspaceMachine, WorkspaceMembersAnswer } from "@repo/features/workspace-wire";
 import type { SessionReplayBootstrap } from "@repo/gateway/window-session";
 import { HOST_CAPABILITY, type HostCapability } from "@repo/settings";
@@ -103,7 +98,11 @@ import type { NotificationsStatus } from "@repo/settings/settings-controls";
 import type { BuildCommit, UpdateSnapshot } from "@repo/settings/update";
 import type { AppSettings } from "@repo/settings/wire";
 import { EXCESS_KEYS, keepIdentity, type UnparsedWireValue } from "@repo/wire";
+import type { AgentFollowerWire } from "@repo/wire/agent-followers";
+import type { WorkspaceToolsAnswer } from "@repo/wire/agents";
 import { readEither } from "@repo/wire/effect";
+import type { InstalledSkillSummary } from "@repo/wire/installed-skills";
+import type { WorkspaceVariable } from "@repo/wire/workspace-environment";
 import {
   Array as Arr,
   Record as EffectRecord,
@@ -637,10 +636,6 @@ export interface AppSettledRun {
 
 type AppSettledRuns = AppHeldById<AppSettledRun>;
 
-export type AppWorkspaceBilling = AppHeldById<BillingStatusAnswer>;
-
-export type AppWorkspaceBillingUsage = AppHeldById<BillingDailyUsageAnswer>;
-
 type AppInstalledSkillContents = Readonly<Record<string, AppHeldById<InstalledSkillContentView>>>;
 
 export const WORKSPACE_OWN_MEMORIES = "workspace";
@@ -711,8 +706,6 @@ export interface AppHostReads {
   [LIVE_READ.PERSON_MACHINES]: readonly WorkspaceMachine[];
   [LIVE_READ.PERSON_PAGE]: AppPersonPage;
   [LIVE_READ.TASK_PAGE]: AppSettledRun;
-  [LIVE_READ.WORKSPACE_BILLING]: BillingStatusAnswer;
-  [LIVE_READ.WORKSPACE_BILLING_USAGE]: BillingDailyUsageAnswer;
   [LIVE_READ.COMPUTER_USE_STATUS]: ComputerUseStatus;
   [LIVE_READ.INSTALLED_SKILL_CONTENT]: InstalledSkillContentView;
   [LIVE_READ.INBOX_ITEMS]: AppInboxItems;
@@ -796,21 +789,7 @@ export interface AppAccessSlice {
   pending?: true;
 }
 
-export interface AppState {
-  readonly version: number;
-  run: AppRunFacts;
-  settings?: AppSettings;
-  account: AccountSnapshot;
-  access: AppAccessSlice;
-  update: UpdateSnapshot;
-  audio: AppAudioSlice;
-  tasks: TasksView;
-  agents: AppAgentsSlice;
-  inbox: AppInboxSlice;
-  inboxStarts?: AppInboxStarts;
-  messageSends?: AppMessageSends;
-  syncApplied: readonly SyncSwitch[];
-  inboxWordsMoved?: number;
+export interface LiveReadSlices {
   [LIVE_READ.AGENT_ORIGINS]: AppAgentOrigins;
   [LIVE_READ.AGENT_SUGGESTION]: AppAgentSuggestions;
   [LIVE_READ.AGENT_FOLLOWERS]: AppAgentFollowers;
@@ -818,8 +797,6 @@ export interface AppState {
   [LIVE_READ.PERSON_MACHINES]: AppPersonMachines;
   [LIVE_READ.PERSON_PAGE]: AppPersonPages;
   [LIVE_READ.TASK_PAGE]: AppSettledRuns;
-  [LIVE_READ.WORKSPACE_BILLING]: AppWorkspaceBilling;
-  [LIVE_READ.WORKSPACE_BILLING_USAGE]: AppWorkspaceBillingUsage;
   [LIVE_READ.COMPUTER_USE_STATUS]: AppHeldById<ComputerUseStatus>;
   [LIVE_READ.POOL_ROWS]: AppPoolRows;
   [LIVE_READ.POOL_THREAD]: AppPoolThreads;
@@ -878,6 +855,23 @@ export interface AppState {
   [LIVE_READ.DESCRIPTION_COMMENTS]: AppDescriptionComments;
   [LIVE_READ.HISTORY]: AppHistories;
   [LIVE_READ.HELD_TASK]: AppHeldTasks;
+}
+
+export interface AppState extends LiveReadSlices {
+  readonly version: number;
+  run: AppRunFacts;
+  settings?: AppSettings;
+  account: AccountSnapshot;
+  access: AppAccessSlice;
+  update: UpdateSnapshot;
+  audio: AppAudioSlice;
+  tasks: TasksView;
+  agents: AppAgentsSlice;
+  inbox: AppInboxSlice;
+  inboxStarts?: AppInboxStarts;
+  messageSends?: AppMessageSends;
+  syncApplied: readonly SyncSwitch[];
+  inboxWordsMoved?: number;
   machineCommands: AppMachineCommandsSlice;
   notifications: AppNotificationsSlice;
   network: AppNetworkSlice;
@@ -893,6 +887,8 @@ export interface AppWindowFacts {
 }
 
 export type AppStateSnapshot = AppState & { window: AppWindowFacts };
+
+export type StagedAppState = AppStateSnapshot & LiveReadSlices;
 
 const appStateSnapshotSchema = Schema.Struct({
   version: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
@@ -950,8 +946,6 @@ export const HOST_READ_SLICE = {
   [LIVE_READ.PERSON_MACHINES]: { keys: READ_KEYS.TWO, on: KEYS_ON.SLICE },
   [LIVE_READ.PERSON_PAGE]: { keys: READ_KEYS.TWO, on: KEYS_ON.SLICE },
   [LIVE_READ.TASK_PAGE]: { keys: READ_KEYS.ONE, on: KEYS_ON.SLICE },
-  [LIVE_READ.WORKSPACE_BILLING]: { keys: READ_KEYS.ONE, on: KEYS_ON.SLICE },
-  [LIVE_READ.WORKSPACE_BILLING_USAGE]: { keys: READ_KEYS.ONE, on: KEYS_ON.SLICE },
   [LIVE_READ.COMPUTER_USE_STATUS]: { keys: READ_KEYS.ONE, on: KEYS_ON.SLICE },
   [LIVE_READ.POOL_ROWS]: {
     keys: READ_KEYS.THREE,
@@ -1545,8 +1539,6 @@ export const NO_LIVE_READS = {
   [LIVE_READ.PERSON_MACHINES]: NO_KEYS_HELD,
   [LIVE_READ.PERSON_PAGE]: NO_KEYS_HELD,
   [LIVE_READ.TASK_PAGE]: NO_KEYS_HELD,
-  [LIVE_READ.WORKSPACE_BILLING]: NO_KEYS_HELD,
-  [LIVE_READ.WORKSPACE_BILLING_USAGE]: NO_KEYS_HELD,
   [LIVE_READ.COMPUTER_USE_STATUS]: NO_KEYS_HELD,
   [LIVE_READ.POOL_ROWS]: NO_KEYS_HELD,
   [LIVE_READ.POOL_THREAD]: NO_KEYS_HELD,
@@ -1604,7 +1596,7 @@ export const NO_LIVE_READS = {
   [LIVE_READ.DESCRIPTION_COMMENTS]: NO_DESCRIPTION_COMMENTS,
   [LIVE_READ.HISTORY]: NO_KEYS_HELD,
   [LIVE_READ.HELD_TASK]: NO_KEYS_HELD,
-} as const satisfies Partial<AppState>;
+} as const satisfies Partial<LiveReadSlices>;
 
 export function withoutPanelReads(state: AppStateSnapshot): AppStateSnapshot {
   return {

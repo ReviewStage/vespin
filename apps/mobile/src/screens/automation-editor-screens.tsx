@@ -95,7 +95,6 @@ import { agentName } from "@repo/features/model-label";
 import { pickedModelId, readModelChoice, speedRead } from "@repo/features/model-search";
 import type { ModelChoice } from "@repo/features/models-wire";
 import { matchesTokens, searchTokens } from "@repo/features/search-tokens";
-import type { WorkspaceSentry } from "@repo/features/sentry-install-wire";
 import type { AutomationProposal } from "@repo/features/setup-proposal-wire";
 import { dayAndTimeText, timeZoneNames } from "@repo/features/time-format";
 import { INTEGRATION_TRIGGER_FILTER, triggerEventFilters } from "@repo/features/trigger-catalog";
@@ -140,6 +139,7 @@ import {
   WORDS_LOOK,
   WordsField,
 } from "@repo/ui-native";
+import type { WorkspaceSentry } from "@repo/wire/workspace-sentry";
 
 import { setStringAsync } from "expo-clipboard";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";

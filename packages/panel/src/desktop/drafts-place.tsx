@@ -11,7 +11,6 @@ import {
 import { keptFirst } from "@repo/features/kept-first";
 import { agentPlace, inboxItemPlace, messagePlace } from "@repo/features/link-grammar";
 import { chatAskMessage } from "@repo/features/manager-chat-ask";
-import { SENT_PLACE, type SentRow } from "@repo/features/sent-wire";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { isManager } from "@repo/features/workspace-managers-model";
 import { ACT_KIND } from "@repo/host/acts";
@@ -34,6 +33,7 @@ import {
   Toolbar,
 } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
+import { SENT_PLACE, type SentRow } from "@repo/wire/sent";
 import {
   experimental_streamedQuery as streamedQuery,
   useQuery,

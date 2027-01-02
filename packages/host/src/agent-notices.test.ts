@@ -9,11 +9,11 @@ import {
   type ManagerNotice,
 } from "@repo/features/agent-wire";
 import type { LaterLiveRow } from "@repo/features/later-live";
-import { LATER_SUBJECT } from "@repo/features/later-wire";
 import { LINK_DESTINATION, type LinkDestination } from "@repo/features/link-grammar";
 import { MANAGER_FACE_CHARACTER, MANAGER_FACE_COLOR } from "@repo/features/manager-face";
 import { APP_SETTING_DEFAULTS, SOUND_WHEN, type SoundWhen } from "@repo/settings";
 import type { CompletionSound } from "@repo/wire/app-settings";
+import { LATER_SUBJECT } from "@repo/wire/later";
 import { Cause, Duration, Effect, ErrorReporter, Queue, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import {

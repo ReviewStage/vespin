@@ -1,3 +1,4 @@
+import { STATUS_TONE, type StatusTone } from "@repo/brand/status-tone";
 import { BOT_TAG_WORDS } from "@repo/features/github-login";
 import { isGithubHost } from "@repo/wire";
 import { StyleSheet, View } from "react-native";
@@ -15,7 +16,6 @@ import type { RowHeard } from "./row-look.js";
 import { useRowShown } from "./row-shown.js";
 import { toneColor, useColors } from "./tokens/colors.js";
 import { GLYPH_GAP, MARK_SIZE, RADIUS, SPACE, SPACE_OFF_GRID } from "./tokens/space.js";
-import { STATUS_TONE, type StatusTone } from "./tokens/status-tone.js";
 import { ROLE_SIZE } from "./tokens/type.js";
 
 export type MarkRowProps = {

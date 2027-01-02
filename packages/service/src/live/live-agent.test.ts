@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
+import { PgClient } from "@effect/sql-pg";
 import { it, vi } from "@effect/vitest";
-import { Database, type DatabaseServices } from "@repo/database/core/query";
+import { Database, type DatabaseServices, makeDatabase } from "@repo/database/core/query";
 import { memberDb } from "@repo/database/core/scoped-db";
 import { settleRunnerLostTurns } from "@repo/database/models/abandoned-turns";
 import { beginAgentBoot } from "@repo/database/models/agent-boot-store";
@@ -89,14 +90,29 @@ import {
   toolPartType,
 } from "@repo/wire/ui-messages";
 import { sql as drizzleSql, eq } from "drizzle-orm";
-import { Clock, Context, Duration, Effect, Fiber, Layer, Option, Queue, Ref, Schema } from "effect";
-import { SqlClient } from "effect/sql";
+import {
+  Clock,
+  Context,
+  Duration,
+  Effect,
+  Record as EffectRecord,
+  Fiber,
+  Layer,
+  Option,
+  Queue,
+  Ref,
+  Schema,
+} from "effect";
+import { SqlClient, type Statement } from "effect/sql";
 import { TestClock } from "effect/testing";
+import { shownAgentById } from "../agents/agent-reach.js";
 import { HOST_VM_AWAY_DETAIL, launchStoppedDetail } from "../agents/coder-host/status.js";
 import { CODER_TOOL_SET } from "../agents/coder-host/tool-set.js";
+import { agentTranscriptHead } from "../agents/transcript-head.js";
 import { TURN_FAILURE } from "../core.js";
 import { HOSTED_API_ERROR, HOSTED_HTTP_STATUS } from "../http/http.js";
-import { modelCatalogOf } from "../providers/model-catalog.js";
+import { HOSTED_REFUSAL } from "../http/http-effect.js";
+import { type ModelCatalog, modelCatalogOf } from "../providers/model-catalog.js";
 import { syncHub } from "../sync/hub.js";
 import { LookLane } from "../sync/lane.js";
 import { Sync } from "../sync/watch.js";
@@ -111,6 +127,7 @@ import {
   readOf,
 } from "../testing/live-asks.js";
 import { liveProcedures } from "./live-procedures.js";
+import { liveCursorParts } from "./live-query-parts.js";
 import { agentTranscriptRead } from "./reads/agent-transcript.js";
 
 const askTranscript = (options: {
@@ -941,6 +958,141 @@ const openReply = Effect.gen(function* () {
   return { owner, agentId, begin, write, rewind, read };
 });
 
+const agentWithWorker = Effect.gen(function* () {
+  const owner = yield* openUser;
+  const { id: taskId, workspaceId } = yield* startTask(owner, { name: "Teammate invitations" });
+  const agentId = yield* openTaskAgent(owner, workspaceId, taskId);
+  const reactorAgentId = yield* openTaskAgent(owner, workspaceId, taskId);
+  const conversationId = yield* conversationOf(agentId);
+  const worker = childConversationId(conversationId, "call-1");
+  const now = new Date(yield* Clock.currentTimeMillis);
+
+  yield* openRunningTurn({ userId: owner, conversationId }, []);
+
+  yield* (yield* Database).insert(conversations).values({
+    id: worker,
+    userId: owner,
+    kind: CONVERSATION_KIND.CHILD,
+    parentConversationId: conversationId,
+    title: "Run the tests",
+    delegation: { callId: "call-1", model: "m", effort: "high" },
+  });
+
+  yield* openRunningTurn({ userId: owner, conversationId: worker }, []);
+  yield* queueAgentMessage(owner, agentId, { id: randomUUID(), text: "Next, it's $1" });
+
+  yield* insertVoiceCall(yield* memberDb(owner), {
+    liveSessionId: randomUUID(),
+    agentId,
+    voice: "marin",
+    startedAt: now,
+    leaseUntil: new Date(now.getTime() + 60_000),
+  });
+
+  yield* reactAgentMessage({
+    senderAgentId: agentId,
+    lineId: "line-1",
+    reactorAgentId,
+    kind: "thumbsup",
+    emoji: "👍",
+    reacted: true,
+    now,
+  });
+
+  return { owner, agentId, conversationId };
+});
+
+const countedRun = <A extends object>(statement: Statement.Statement<A>, count: () => void) =>
+  new Proxy(statement, {
+    get: (run, name: keyof Statement.Statement<A>) => {
+      if (name === "values") count();
+
+      return run[name];
+    },
+  });
+
+it.layer(getTestDB())("a transcript's head", (it) => {
+  it.effect(
+    "is read in three statements, as its reads answer alone, and ends at the access check for an account that does not reach the agent",
+    () =>
+      Effect.gen(function* () {
+        const { owner, agentId, conversationId } = yield* agentWithWorker;
+        const outsider = yield* openUser;
+        const sql = yield* SqlClient.SqlClient;
+        const ran: string[] = [];
+
+        const counted = new Proxy(sql, {
+          get: (client, key: keyof SqlClient.SqlClient) =>
+            key === "unsafe"
+              ? (statement: string, params?: readonly unknown[]) =>
+                  countedRun(client.unsafe(statement, params), () => ran.push(statement))
+              : client[key],
+        });
+
+        const overCounted = Layer.provideMerge(
+          Layer.effect(Database, makeDatabase),
+          Layer.mergeAll(
+            // SAFETY: Drizzle runs its statements through `unsafe` alone, which every SqlClient has.
+            Layer.succeed(PgClient.PgClient, counted as PgClient.PgClient),
+            Layer.succeed(SqlClient.SqlClient, counted),
+            modelCatalogOf([]),
+          ),
+        );
+
+        const besideFor = (userId: string) => {
+          ran.length = 0;
+
+          const read =
+            agentTranscriptRead.beside?.({
+              request: new Request("https://vespin.test/api/live/agent-transcript"),
+              params: {
+                id: agentId,
+                call: "",
+                head: TRANSCRIPT_HEAD.ASKED,
+                held: "",
+                userId,
+                ownerId: owner,
+                conversationId,
+                parentConversationId: conversationId,
+                agentId,
+              },
+            }) ?? assert.fail("the read has no head");
+
+          // SAFETY: a head is read from the database and the model catalog alone.
+          return (
+            read as Effect.Effect<
+              Effect.Success<typeof read>,
+              Effect.Error<typeof read>,
+              DatabaseServices | ModelCatalog
+            >
+          ).pipe(Effect.provide(overCounted));
+        };
+
+        const { head } = yield* besideFor(owner);
+        assert.equal(ran.length, 3);
+
+        const alone = yield* Effect.flatMap(
+          Effect.flatMap(memberDb(owner), (db) => shownAgentById(db, agentId)),
+          ({ agent, target }) => agentTranscriptHead(owner, agent, target),
+        ).pipe(Effect.provide(modelCatalogOf([])));
+
+        assert.deepEqual(head, alone);
+        assert.equal(head?.subagents?.length, 1);
+        assert.equal(head?.queue?.messages.length, 1);
+        assert.equal(head?.calls?.length, 1);
+        assert.equal(head?.reactions?.length, 1);
+
+        assert.equal(yield* Effect.flip(besideFor(outsider)), HOSTED_REFUSAL.NOT_FOUND);
+        assert.equal(ran.length, 1);
+        assert.deepEqual(
+          (yield* besideFor(owner)).head,
+          head,
+          "an outsider's read changes none of it",
+        );
+      }),
+  );
+});
+
 it.layer(getTestDB())("a transcript read past a reply its reader holds", (it) => {
   it.effect("answers a reader that names no held reply every part, and no count of places", () =>
     Effect.gen(function* () {
@@ -1081,6 +1233,64 @@ it.layer(getTestDB())("a transcript read past a reply its reader holds", (it) =>
         yield* write(id, { finishedAt: new Date(0) });
         const finished = yield* read({ cursor: settled.cursor, held: `${id}:${settled.snapshot}` });
         assert.deepEqual(finished.sent, whole);
+      }),
+  );
+
+  it.effect(
+    "is read in one statement a look, which holds nothing of it for an account that does not reach the agent",
+    () =>
+      Effect.gen(function* () {
+        const { owner, agentId, begin } = yield* openReply;
+        const outsider = yield* openUser;
+        const conversationId = yield* conversationOf(agentId);
+        const id = yield* begin(1, [words("Theirs.")]);
+        const sql = yield* SqlClient.SqlClient;
+        const ran: string[] = [];
+
+        const counted = new Proxy(sql, {
+          get: (client, key: keyof SqlClient.SqlClient) =>
+            key === "unsafe"
+              ? (statement: string, params?: readonly unknown[]) => {
+                  ran.push(statement);
+
+                  return client.unsafe(statement, params);
+                }
+              : client[key],
+        });
+
+        const lookedBy = (userId: string) =>
+          Effect.map(
+            liveCursorParts(
+              agentTranscriptRead,
+              {
+                id: agentId,
+                call: "",
+                head: "",
+                held: "",
+                userId,
+                ownerId: owner,
+                conversationId,
+                parentConversationId: conversationId,
+                agentId,
+              },
+              {
+                [LIVE_POLL.CURSOR]: AGENT_CURSOR_START,
+                [LIVE_POLL.AFTER]: "moved",
+                [LIVE_POLL.HOLD]: LIVE_POLL.UNHELD,
+              },
+            ).pipe(Effect.provideService(SqlClient.SqlClient, counted)),
+            ({ queries }) => EffectRecord.map(queries, ({ rows }) => rows ?? []),
+          );
+
+        const own = yield* lookedBy(owner);
+        assert.equal(ran.length, 1);
+        assert.deepEqual(keysOf({ rows: own.window }, "id"), [id]);
+        assert.deepEqual(keysOf({ rows: own.windowParts }, "messageId"), [id]);
+
+        const { messages: counts, ...others } = yield* lookedBy(outsider);
+        assert.deepEqual(counts, [{ rows: 0, seq: 0 }]);
+        assert.deepEqual(Object.values(others).flat(), []);
+        assert.deepEqual(yield* lookedBy(owner), own, "an outsider's look changes none of it");
       }),
   );
 
