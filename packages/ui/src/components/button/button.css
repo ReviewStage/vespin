@@ -50,6 +50,37 @@
 
   .ui-button[data-variant="outline"] {
     --ui-button-edge: var(--ui-color-border-strong);
+    --ui-button-ground: var(--ui-button-outline-ground, transparent);
+    background: linear-gradient(var(--ui-button-fill), var(--ui-button-fill))
+      var(--ui-button-ground);
+  }
+
+  .ui-button:is([data-variant="outline"], [data-variant="danger-outline"]) {
+    box-shadow: var(--ui-button-shadow-outline, none);
+  }
+
+  .ui-button:is(
+    [data-variant="primary"],
+    [data-variant="attention"],
+    [data-variant="ink"],
+    [data-variant="danger"]:not([aria-pressed])
+  ) {
+    box-shadow: var(--ui-button-shadow-solid, none);
+  }
+
+  .ui-button:is(
+    [data-variant="primary"],
+    [data-variant="attention"],
+    [data-variant="ink"],
+    [data-variant="danger"]:not([aria-pressed]),
+    [data-variant="outline"],
+    [data-variant="danger-outline"]
+  ):active {
+    box-shadow: var(--ui-button-shadow-pressed, none);
+  }
+
+  .ui-button[data-variant]:is(:disabled, [aria-disabled="true"]) {
+    box-shadow: none;
   }
 
   .ui-button[data-variant="subtle"] {

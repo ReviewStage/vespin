@@ -3,6 +3,7 @@
   "git": {
     "deploymentEnabled": {
       "main": true,
+      "agent/coss-ui-preview": true,
       "**": false
     }
   },

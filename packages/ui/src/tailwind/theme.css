@@ -22,6 +22,7 @@
   --opacity-unsent: var(--ui-unsent-opacity);
 
   --font-ui: var(--ui-font-sans);
+  --font-heading: var(--ui-font-title);
   --text-body: var(--ui-type-body-size);
   --text-body--line-height: var(--ui-type-body-leading);
   --text-label: var(--ui-type-label-size);
@@ -90,6 +91,8 @@
   --color-field: var(--ui-color-input);
   --color-surface: var(--ui-color-surface);
   --color-control-edge: var(--ui-color-border-selected);
+  --color-checkbox-edge: var(--ui-checkbox-edge, var(--ui-color-border-selected));
+  --shadow-checkbox: var(--ui-checkbox-shadow, none);
   --color-accent-fill: var(--ui-color-accent);
   --color-on-accent: var(--ui-color-on-accent);
   --color-button-fill: var(--ui-button-fill);
@@ -489,6 +492,7 @@
   --font-weight-title: var(--ui-type-title-weight);
   --font-weight-figure: var(--ui-type-figure-weight);
   --tracking-title: var(--ui-type-title-tracking);
+  --tracking-dialog: var(--ui-type-dialog-tracking);
   --tracking-figure: var(--ui-type-figure-tracking);
   --leading-figure: var(--ui-type-figure-leading);
   --animate-menu-leave: ui-menu-leave var(--ui-duration-exit) var(--ui-motion-exit) forwards;

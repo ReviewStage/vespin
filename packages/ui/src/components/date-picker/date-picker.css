@@ -13,18 +13,26 @@
     --ui-dpk-accent: var(--ui-color-accent);
     --ui-dpk-on-accent: var(--ui-color-on-accent);
     --ui-dpk-today: var(--ui-color-accent-text);
-    --ui-dpk-shadow:
+    --ui-dpk-shadow: var(
+      --ui-field-shadow-rest,
       0 0 0 0.5px var(--ui-color-border),
-      0 1px 2px 0 color-mix(in srgb, var(--ui-color-shadow-soft) 50%, transparent);
-    --ui-dpk-shadow-hover:
+      0 1px 2px 0 color-mix(in srgb, var(--ui-color-shadow-soft) 50%, transparent)
+    );
+    --ui-dpk-shadow-hover: var(
+      --ui-field-shadow-hover,
       0 0 0 0.5px var(--ui-color-border-strong),
-      0 1px 2px 0 color-mix(in srgb, var(--ui-color-shadow-soft) 60%, transparent);
-    --ui-dpk-shadow-open:
+      0 1px 2px 0 color-mix(in srgb, var(--ui-color-shadow-soft) 60%, transparent)
+    );
+    --ui-dpk-shadow-open: var(
+      --ui-field-shadow-focus,
       0 0 0 1px var(--ui-color-border-selected),
-      0 1px 2px 0 color-mix(in srgb, var(--ui-color-shadow-soft) 60%, transparent);
-    --ui-dpk-shadow-invalid:
+      0 1px 2px 0 color-mix(in srgb, var(--ui-color-shadow-soft) 60%, transparent)
+    );
+    --ui-dpk-shadow-invalid: var(
+      --ui-field-shadow-invalid,
       0 0 0 1px var(--ui-dpk-danger-edge),
-      0 1px 2px 0 color-mix(in srgb, var(--ui-color-shadow-soft) 50%, transparent);
+      0 1px 2px 0 color-mix(in srgb, var(--ui-color-shadow-soft) 50%, transparent)
+    );
     --ui-dpk-shadow-disabled: 0 0 0 0.5px var(--ui-color-border);
     --ui-dpk-shadow-pop:
       0 0 0 0.5px var(--ui-color-border), 0 8px 24px -6px var(--ui-color-shadow-deep),

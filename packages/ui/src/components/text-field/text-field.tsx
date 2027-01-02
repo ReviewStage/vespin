@@ -97,7 +97,7 @@ export type EnterKeyHint = (typeof ENTER_KEY_HINT)[keyof typeof ENTER_KEY_HINT];
 const TEXT_FIELD_SIZE_CLASS = {
   [TEXT_FIELD_SIZE.CONTROL]: undefined,
   [TEXT_FIELD_SIZE.COMPACT]: undefined,
-  [TEXT_FIELD_SIZE.TITLE]: "text-title font-title tracking-title",
+  [TEXT_FIELD_SIZE.TITLE]: "text-title font-heading font-title tracking-title",
   [TEXT_FIELD_SIZE.INLINE]: "[font:inherit] text-inherit pointer-coarse:text-touch",
 } as const satisfies Record<TextFieldSize, string | undefined>;
 

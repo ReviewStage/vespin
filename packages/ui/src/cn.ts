@@ -363,7 +363,7 @@ const merge = extendTailwindMerge({
         ...CONTENT_TEXT["font-weight"],
         ...PAGE_PATTERNS["font-weight"],
       ],
-      tracking: ["title", "figure", ...PANEL_SHELL.tracking, ...TASK_SURFACES.tracking],
+      tracking: ["title", "dialog", "figure", ...PANEL_SHELL.tracking, ...TASK_SURFACES.tracking],
       leading: [
         "body",
         "figure",
@@ -488,7 +488,7 @@ const merge = extendTailwindMerge({
         ...PAGE_PATTERNS.shadow,
         ...TASK_SURFACES.shadow,
       ],
-      font: ["ui"],
+      font: ["ui", "heading"],
       aspect: [...CHIPS_MEDIA.aspect],
       container: [
         "dialog-confirm",

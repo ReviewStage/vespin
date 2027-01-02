@@ -43,11 +43,19 @@ export type TextElement = (typeof TEXT_ELEMENT)[keyof typeof TEXT_ELEMENT];
 const TEXT_BASE =
   "ui-text m-0 wrap-anywhere data-[tone=muted]:text-muted-foreground data-[tone=soft]:text-soft-foreground data-[tone=danger]:text-destructive data-[font=mono]:font-mono";
 
+const HEADINGS: ReadonlySet<TextVariant> = new Set([
+  TEXT_VARIANT.DIALOG,
+  TEXT_VARIANT.TITLE,
+  TEXT_VARIANT.FIGURE,
+]);
+
 function roleClass(variant: TextVariant): string {
   if (variant === TEXT_VARIANT.INHERIT) return "[font:inherit] text-inherit";
   const ink = variant === TEXT_VARIANT.GROUP ? "text-muted-foreground" : "text-foreground";
 
-  return `${TEXT_ROLE_CLASS[variant]} font-ui ${ink}`;
+  const face = HEADINGS.has(variant) ? "font-heading" : "font-ui";
+
+  return `${TEXT_ROLE_CLASS[variant]} ${face} ${ink}`;
 }
 
 function truncateClass(truncate: boolean | TextTruncate): string | undefined {
