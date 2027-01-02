@@ -292,6 +292,18 @@ test("a saved model the plan leaves off the list keeps its checked row and note"
     RUNNER_HARNESS.GEMINI,
   );
 
+  const search = document.body.querySelector("input");
+
+  if (search === null) throw new Error("The menu drew no search field");
+
+  act(() => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(
+      search,
+      "google",
+    );
+    search.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+
   const rows = [...document.body.querySelectorAll<HTMLElement>('[role="option"]')];
 
   expect(rows.map((row) => [row.textContent, row.getAttribute("aria-current")])).toEqual([

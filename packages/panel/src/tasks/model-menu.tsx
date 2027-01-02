@@ -124,6 +124,7 @@ function unlistedRow(
       label,
       icon: provider === undefined ? undefined : <HarnessMark provider={provider} />,
       section: grouped && provider !== undefined ? harnessNameOf(provider) : undefined,
+      terms: provider === undefined ? [] : [provider],
       detail: <FallbackNote words={note} />,
       detailUnder: true,
       end: choiceWords(saved, models).detail || undefined,
