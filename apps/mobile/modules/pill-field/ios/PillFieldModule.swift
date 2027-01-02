@@ -178,6 +178,7 @@ private enum PillSpace {
   static let trailing: CGFloat = 6
   static let radius: CGFloat = 6
   static let rise: CGFloat = 1
+  static let tapRoom: CGFloat = 44
 }
 
 struct PillRecord: Record {
@@ -261,6 +262,8 @@ struct Pill: Equatable {
   let dot: UIColor?
   let emoji: String?
   let face: LetterFace?
+
+  var opens: Bool { thumbnail != nil || video != nil }
 
   struct LetterFace: Equatable {
     let letter: String
@@ -473,7 +476,10 @@ final class PillViewProvider: NSTextAttachmentViewProvider {
   ) -> CGRect {
     guard let attachment = textAttachment as? PillAttachment else { return .zero }
     let font = attributes[.font] as? UIFont ?? bodyFont()
-    let size = PillView.size(of: attachment.pill, within: proposedLineFragment.width)
+    let line = proposedLineFragment.width
+    let takesTaps = attachment.onPress != nil && attachment.pill.opens
+    let widest = takesTaps && line > PillSpace.tapRoom ? line - PillSpace.tapRoom : line
+    let size = PillView.size(of: attachment.pill, within: widest)
 
     return CGRect(x: 0, y: (font.capHeight - size.height) / 2, width: size.width, height: size.height)
   }
