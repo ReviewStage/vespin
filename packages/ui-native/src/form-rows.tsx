@@ -21,9 +21,9 @@ import {
   datePickerStyle,
   disabled,
   frame,
+  id,
   keyboardType,
   lineLimit,
-  listRowBackground,
   menuIndicator,
   pickerStyle,
   textInputAutocapitalization,
@@ -62,6 +62,7 @@ type WordsFieldProps = {
   readonly initialWords?: string | undefined;
   readonly words?: string | undefined;
   readonly autoFocus?: boolean | undefined;
+  readonly rowId?: string | undefined;
   readonly testId?: string | undefined;
   readonly label?: string | undefined;
   readonly disabled?: boolean | undefined;
@@ -92,6 +93,7 @@ export function WordsField({
   initialWords = "",
   words,
   autoFocus = false,
+  rowId,
   testId,
   label,
   disabled = false,
@@ -101,7 +103,6 @@ export function WordsField({
   look = WORDS_LOOK.ROW,
   maxLength,
 }: WordsFieldProps) {
-  const colors = useColors();
   const text = useNativeState(words ?? initialWords);
   const shown = useRef(words ?? initialWords);
   const field = useTrackedField();
@@ -125,6 +126,7 @@ export function WordsField({
     SwiftModifiers.disabled(disabled),
     ...(testId === undefined ? [] : [accessibilityIdentifier(testId)]),
     ...(label === undefined ? [] : [accessibilityLabel(label)]),
+    ...(rowId === undefined ? [] : [id(rowId)]),
   ];
 
   if (look === WORDS_LOOK.SECRET) {
@@ -134,15 +136,10 @@ export function WordsField({
         placeholder={placeholder}
         autoFocus={autoFocus}
         onTextChange={type}
-        modifiers={[replayPrivate(), ...marks, listRowBackground(colors.RAISED)]}
+        modifiers={[replayPrivate(), ...marks]}
       />
     );
   }
-
-  const bounds = {
-    [WORDS_LOOK.ROW]: [lineLimit(WORDS_LINES), listRowBackground(colors.RAISED)],
-    [WORDS_LOOK.LINE]: [listRowBackground(colors.RAISED)],
-  }[look];
 
   return (
     <TextField
@@ -158,7 +155,7 @@ export function WordsField({
       modifiers={[
         replayPrivate(),
         ...marks,
-        ...bounds,
+        ...(look === WORDS_LOOK.ROW ? [lineLimit(WORDS_LINES)] : []),
         ...(verbatim ? [autocorrectionDisabled(), textInputAutocapitalization("never")] : []),
         ...(email ? [keyboardType("email-address")] : []),
         ...(url ? [keyboardType("url")] : []),
@@ -181,10 +178,7 @@ export function AttachRow({ pictures, onAdd, onDetach, testId, onDropPictures }:
   return (
     <HStack
       spacing={SPACE.S2}
-      modifiers={[
-        listRowBackground(colors.RAISED),
-        ...(onDropPictures === undefined ? [] : [dropPictures(onDropPictures)]),
-      ]}
+      modifiers={onDropPictures === undefined ? [] : [dropPictures(onDropPictures)]}
     >
       <Button
         onPress={onAdd}
@@ -268,7 +262,7 @@ export function MenuPickRow({
   const chosen = options.find((option) => option.id === picker.selection);
 
   return (
-    <LabeledContent label={label} modifiers={[listRowBackground(colors.RAISED)]}>
+    <LabeledContent label={label}>
       <Menu
         label={
           <HStack spacing={GLYPH_GAP.COMPACT}>
@@ -347,11 +341,7 @@ export function DatePickRow({ label, value, part, earliest, onPick }: DatePickRo
       displayedComponents={[DATE_PICK_COMPONENT[part]]}
       {...(earliest === undefined ? {} : { range: { start: earliest } })}
       onDateChange={onPick}
-      modifiers={[
-        datePickerStyle("compact"),
-        tint(colors.ACCENT),
-        listRowBackground(colors.RAISED),
-      ]}
+      modifiers={[datePickerStyle("compact"), tint(colors.ACCENT)]}
     />
   );
 }

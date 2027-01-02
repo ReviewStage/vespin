@@ -116,6 +116,7 @@ function launched({
   const asked: Asked[] = [];
   const failures: WorkerFailure[] = [];
   const reloads: string[] = [];
+  const measured: string[] = [];
   const storage = memoryStorage();
   const renames: PromiseWithResolvers<Response>[] = [];
 
@@ -154,7 +155,7 @@ function launched({
 
   const line = channel();
   const acts = channel();
-  let uncaught: ((cause: unknown) => void) | undefined;
+  let uncaught: Parameters<Parameters<typeof runWebHostWorker>[0]["onUncaught"]>[0] | undefined;
 
   runWebHostWorker({
     end: line.port2,
@@ -191,6 +192,7 @@ function launched({
       putItem(storage, item);
     },
     failed: (failure) => void failures.push(failure),
+    measured: (_send, name) => void measured.push(name),
   };
 
   expose(page, line.port1);
@@ -263,6 +265,7 @@ function launched({
     followed,
     asked,
     failures,
+    measured,
     reloads,
     storage,
     renames,
@@ -282,6 +285,7 @@ describe("a tab's host in its worker", () => {
     assert.deepEqual(state().account, accountOf("ada"));
     assert.equal(state().run.appVersion, "1.2.3");
     await vi.waitFor(() => assert.deepEqual(tasks(), ["ada's task"]));
+    await vi.waitFor(() => assert.ok(tab.measured.includes("sync.read.catch_ups")));
     assert.equal(tab.asks(SESSION), 0);
     assert.ok(tab.asked.every(({ headers }) => !headers.has("authorization")));
   });
@@ -404,10 +408,10 @@ describe("a tab's host in its worker", () => {
     assert.ok(!stored().includes("ada@example.com") && !stored().includes("ada's task"));
   });
 
-  it("hands the page what nothing in the worker caught", async () => {
+  it("hands the page what nothing in the worker caught, as its only report once the host stands", async () => {
     const tab = launched({ session: undefined, early: true });
     await tab.started;
-    tab.throwUncaught(new TypeError("lost"));
+    assert.deepEqual(tab.throwUncaught(new TypeError("lost")), { pageAwaitsStart: false });
 
     await vi.waitFor(() =>
       assert.deepEqual(

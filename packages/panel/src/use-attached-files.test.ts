@@ -6,6 +6,7 @@ import {
   type AgentAttachment,
   type UploadedAttachment,
 } from "@repo/features/agent-wire";
+import { ATTACHMENT_REFUSAL } from "@repo/features/attachment-bounds";
 import { type ShownFailureSentry, sendShownFailure } from "@repo/features/shown-failure";
 import { mp4Bytes, pngBytes } from "@repo/wire/testing";
 import { act, createElement, useState } from "react";
@@ -337,4 +338,51 @@ it("fittedAttachments overflows inline images past 3 MB to presigned uploads wit
   expect(attachmentChips(fitted.attachments)[2]?.url.startsWith("data:image/png;base64,")).toBe(
     true,
   );
+});
+
+it("fittedAttachments uploads at once, keeps the files' order, and answers the first refusal in it", async () => {
+  const image = new Uint8Array(1_300_000);
+  image.set(pngBytes(2, 2));
+  const data = Buffer.from(image).toString("base64");
+
+  const files: readonly AgentAttachment[] = [1, 2, 3, 4, 5].map((index) => ({
+    name: `edit-${index}.png`,
+    mediaType: AGENT_ATTACHMENT_TYPE.PNG,
+    data,
+  }));
+
+  const fittedRefusing = async (refused: readonly string[]) => {
+    const landed: string[] = [];
+    const lastStarted = Promise.withResolvers<void>();
+
+    const fitted = await fittedAttachments(files, async (file, name, mediaType) => {
+      if (name === "edit-5.png") lastStarted.resolve();
+      else await lastStarted.promise;
+      landed.push(name);
+
+      return refused.includes(name)
+        ? undefined
+        : { name, mediaType, upload: `fitted-${name}`, byteCount: file.size };
+    });
+
+    return { landed, fitted };
+  };
+
+  const all = await fittedRefusing([]);
+
+  expect(all.landed[0]).toBe("edit-5.png");
+  expect(all.fitted.refusal).toBeUndefined();
+  expect(all.fitted.attachments.map((file) => file.name)).toStrictEqual(
+    files.map((file) => file.name),
+  );
+
+  const some = await fittedRefusing(["edit-5.png", "edit-4.png"]);
+
+  expect(some.landed[0]).toBe("edit-5.png");
+  expect(some.fitted.refusal).toBe(ATTACHMENT_REFUSAL.NOT_UPLOADED("edit-4.png"));
+  expect(some.fitted.attachments.map((file) => file.name)).toStrictEqual([
+    "edit-1.png",
+    "edit-2.png",
+    "edit-3.png",
+  ]);
 });

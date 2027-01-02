@@ -2,14 +2,12 @@ import {
   PRODUCT_BUILD_LAUNCH,
   PRODUCT_FIRST_ROWS,
   PRODUCT_LANDING,
-  PRODUCT_READ_STATE,
   PRODUCT_READY_AFTER,
   PRODUCT_SURFACE_EVENT,
   type ProductBuildLaunch,
   type ProductFirstRows,
   type ProductLanding,
   type ProductLaunchSeconds,
-  type ProductReadState,
   type ProductReadyAfter,
   productLaunchSeconds,
   productLoadCount,
@@ -18,8 +16,8 @@ import {
   productThreadCount,
 } from "@repo/features/analytics";
 import { LIVE_READ } from "@repo/features/live-wire";
-import { TASKS_READ } from "@repo/features/tasks-view";
 import type { AppStateSnapshot } from "@repo/host/app-state";
+import { launchReadStates } from "@repo/host/app-state-reads";
 import { atForeground } from "@repo/runtime/effect";
 import { useQueryClient } from "@tanstack/react-query";
 import { useIsFocused } from "expo-router";
@@ -42,7 +40,9 @@ import {
   launchPhaseMs,
   launchPhaseNoted,
   launchPhasesReached,
+  launchStages,
   launchStood,
+  nativeLaunchMs,
   noteLaunchPhase,
   sinceLaunch,
 } from "./launch-phases.js";
@@ -53,6 +53,7 @@ import {
   launchFrontAt,
   launchLeftFront,
 } from "./launch-state.js";
+import { LAUNCH_TRACE_END } from "./launch-trace.js";
 import { RIG_FILE, writeRigFile } from "./rig-files.js";
 
 const NOT_READY_MS = 10_000;
@@ -162,45 +163,16 @@ function heldMs(tasks: readonly LaunchLongTask[]): number {
   return tasks.reduce((sum, task) => sum + task.to - task.from, 0);
 }
 
-function inboxReadOf(state: AppStateSnapshot): ProductReadState {
-  const read = state[LIVE_READ.INBOX_ITEMS];
-
-  if (read.failed === true) return PRODUCT_READ_STATE.FAILED;
-
-  if (read.rows === undefined) return PRODUCT_READ_STATE.OUT;
-
-  return read.kept === true ? PRODUCT_READ_STATE.KEPT : PRODUCT_READ_STATE.ANSWERED;
-}
-
-function tasksReadOf(state: AppStateSnapshot): ProductReadState {
-  const { listStatus, listed } = state.tasks;
-
-  if (listStatus === TASKS_READ.FAILED) return PRODUCT_READ_STATE.FAILED;
-
-  if (listStatus === TASKS_READ.READY) return PRODUCT_READ_STATE.ANSWERED;
-
-  return listed === true ? PRODUCT_READ_STATE.KEPT : PRODUCT_READ_STATE.OUT;
-}
-
-function workspacesReadOf(state: AppStateSnapshot): ProductReadState {
-  const { workspacesStatus, workspaces } = state.tasks;
-
-  if (workspacesStatus === TASKS_READ.FAILED) return PRODUCT_READ_STATE.FAILED;
-
-  if (workspacesStatus === TASKS_READ.READY) return PRODUCT_READ_STATE.ANSWERED;
-
-  return workspaces.length > 0 ? PRODUCT_READ_STATE.KEPT : PRODUCT_READ_STATE.OUT;
-}
-
 function sinceProcessStart(ms: number): number | undefined {
   const startedAt = LAUNCH_STARTED_AT;
 
   try {
     const processAt = crashReportsModule.processStartedAt();
 
-    return startedAt === undefined || processAt === null
-      ? undefined
-      : ms + Math.max(0, startedAt - processAt);
+    if (startedAt === undefined || processAt === null) return undefined;
+    const native = nativeLaunchMs(processAt, startedAt);
+
+    return native === undefined ? undefined : ms + native;
   } catch {
     return undefined;
   }
@@ -264,7 +236,10 @@ function countReady(count: HostCount, ready: ReadyAt): void {
 
   const native = after === PRODUCT_READY_AFTER.LAUNCH ? sinceProcessStart(0) : undefined;
 
-  if (after === PRODUCT_READY_AFTER.LAUNCH) finishLaunchTrace(elapsed, activeAt, held ?? []);
+  if (after === PRODUCT_READY_AFTER.LAUNCH) {
+    finishLaunchTrace(after, { endMs: elapsed, activeMs: activeAt }, held);
+  } else finishLaunchTrace(after);
+
   rememberLaunchedBuild();
   const marks = launchMarks(landing);
 
@@ -284,6 +259,7 @@ function countReady(count: HostCount, ready: ReadyAt): void {
         inbox_ms: inbox,
         kept_rows_ms: phase(LAUNCH_PHASE.KEPT_ROWS),
         active_ms: activeAt,
+        stages: launchStages(crashReportsModule),
         first_rows: firstRows,
         landing: marks.landing,
       }),
@@ -460,6 +436,7 @@ function useReadyCount(
     if (after === PRODUCT_READY_AFTER.SIGN_IN && run.leftSinceSignIn) {
       run.counted = true;
       stopWatching();
+      finishLaunchTrace(after);
 
       return;
     }
@@ -562,6 +539,13 @@ export function useAppNotReadyCount(signedIn: boolean): void {
 
       if (run.counted || notReadyCounted || state === undefined) return;
       notReadyCounted = true;
+      const endMs = launchLeftFront() ? undefined : sinceLaunch();
+
+      finishLaunchTrace(
+        LAUNCH_TRACE_END.NOT_READY,
+        endMs === undefined ? undefined : { endMs, activeMs: launchActiveAt() },
+        heldOnTheWayToScreens(),
+      );
 
       const rung = (ms: number | undefined) =>
         ms === undefined ? undefined : productLaunchSeconds(ms);
@@ -594,9 +578,7 @@ export function useAppNotReadyCount(signedIn: boolean): void {
         deliveries: productSessionCountBucket(launchDelivered()),
         ...APP_BUILD,
         ready_after: launchLeftFront() ? PRODUCT_READY_AFTER.FRONT : PRODUCT_READY_AFTER.LAUNCH,
-        inbox_read: inboxReadOf(state),
-        tasks_read: tasksReadOf(state),
-        workspaces_read: workspacesReadOf(state),
+        ...launchReadStates(state),
         ...launchMarks(undefined),
       });
     });

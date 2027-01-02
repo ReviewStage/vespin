@@ -3,6 +3,7 @@ import type { MediaSize } from "./media-frame.js";
 import { tileHeard } from "./media-run-model.js";
 import { Picture } from "./picture.js";
 import type { PictureRef } from "./picture-source.js";
+import { ScrolledPress } from "./press.js";
 import { useRecycledRow } from "./recycled-row.js";
 import { LAYOUT_MARGIN, LAYOUT_SIZE, SPACE } from "./tokens/space.js";
 import { Video } from "./video.js";
@@ -11,7 +12,8 @@ const UNNAMED = "Picture";
 
 const styles = StyleSheet.create({
   strip: { alignSelf: "stretch", flexGrow: 0 },
-  tiles: { flexGrow: 1, gap: SPACE.S2 },
+  content: { flexGrow: 1 },
+  tiles: { flexGrow: 1, flexDirection: "row", gap: SPACE.S2 },
   atEnd: { justifyContent: "flex-end" },
   tile: { width: LAYOUT_SIZE.MEDIA_TILE },
 });
@@ -103,18 +105,22 @@ export function PictureSet({
       alwaysBounceHorizontal={false}
       showsHorizontalScrollIndicator={false}
       style={[styles.strip, { marginStart: -bleed.start, marginEnd: -bleed.end }]}
-      contentContainerStyle={[
-        styles.tiles,
-        { paddingStart: bleed.start, paddingEnd: bleed.end },
-        atEnd ? styles.atEnd : null,
-      ]}
+      contentContainerStyle={styles.content}
       testID="media-strip"
     >
-      {pictures.map((picture) => (
-        <View key={picture.key} style={styles.tile}>
-          <SetMedia picture={picture} heardAs={tileHeard(nameOf(picture), captionOf(picture))} />
-        </View>
-      ))}
+      <ScrolledPress
+        style={[
+          styles.tiles,
+          { paddingStart: bleed.start, paddingEnd: bleed.end },
+          atEnd ? styles.atEnd : null,
+        ]}
+      >
+        {pictures.map((picture) => (
+          <View key={picture.key} style={styles.tile}>
+            <SetMedia picture={picture} heardAs={tileHeard(nameOf(picture), captionOf(picture))} />
+          </View>
+        ))}
+      </ScrolledPress>
     </ScrollView>
   );
 }

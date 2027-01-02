@@ -1,9 +1,7 @@
-import { AGENT_KIND, type ListedAgent } from "@repo/features/agent-wire";
+import { AGENT_KIND } from "@repo/features/agent-wire";
 import { catchUpAsks, managerInboxLine } from "@repo/features/catch-up-model";
-import type { InboxRow } from "@repo/features/inbox-digest";
 import {
   FEED_NOTHING_LAID,
-  type FeedEntry,
   type FeedLaid,
   type FeedLaidOut,
   type FeedOrdered,
@@ -13,11 +11,7 @@ import {
   feedOrder,
   inboxFeedEntries,
 } from "@repo/features/inbox-feed-model";
-import {
-  type AgentThreadsLine,
-  agentInboxGroups,
-  type InboxAnyHolder,
-} from "@repo/features/inbox-list-model";
+import { type AgentThreadsLine, agentInboxGroups } from "@repo/features/inbox-list-model";
 import { selectAccountId } from "@repo/host/app-state-reads";
 import {
   HELD_STANDING,
@@ -30,16 +24,22 @@ import { useInboxItemsRetry as useHostInboxItemsRetry } from "@repo/host/react";
 import { AGENT_WINDOW } from "@repo/host/task-list-windows";
 import { useMinute } from "@repo/ui-native";
 
-import { createContext, type ReactNode, useCallback, useContext, useMemo, useState } from "react";
+import { type ReactNode, useCallback, useMemo, useState } from "react";
 import { useWorkspaceManagers } from "../agents/use-managers.js";
 import { useAwayFromFront } from "../away-from-front.js";
 import { useAppState } from "../host/use-app-state.js";
 import { useAgentRow, useAgentWindow } from "../tasks/task-windows.js";
 import { useChosenInbox } from "./inbox-groups.js";
 import { useInboxStanding } from "./inbox-standing.js";
+import {
+  type FeedEntriesRead,
+  SharedFeedProvider,
+  useSharedFeedAnswer,
+  useSharedFeedOf,
+} from "./shared-feed.js";
 import { useManagerThreads, useManagerThreadsPaged } from "./use-manager-threads.js";
 
-export type PhoneFeedEntry = FeedEntry<InboxAnyHolder, InboxRow, ListedAgent>;
+export type PhoneFeedEntry = FeedEntriesRead["entries"][number];
 
 const NO_THREADS: readonly never[] = [];
 
@@ -69,17 +69,6 @@ interface FeedScope {
 }
 
 const TAB_BADGE_SCOPE: FeedScope = { failures: false, agent: undefined };
-
-interface FeedEntriesRead {
-  readonly entries: readonly PhoneFeedEntry[];
-  readonly groupsRead: boolean;
-  readonly threads: HeldStanding;
-  readonly retryThreads: () => void;
-  readonly readerId: string | undefined;
-  readonly workspaceId: string | undefined;
-  readonly onAtEnd: ((atEnd: boolean) => void) | undefined;
-  readonly retryOlder: (() => void) | undefined;
-}
 
 function useFeedEntries(scope: FeedScope): FeedEntriesRead {
   const { agent } = scope;
@@ -166,18 +155,12 @@ export function useEntriesKept(entries: readonly PhoneFeedEntry[]): readonly Pho
   return kept;
 }
 
-const SharedFeed = createContext<FeedEntriesRead | undefined>(undefined);
-
-export function InboxFeedProvider({ children }: { readonly children: ReactNode }) {
-  return <SharedFeed value={useFeedEntries(TAB_BADGE_SCOPE)}>{children}</SharedFeed>;
+function useTabBadgeFeed(): FeedEntriesRead {
+  return useFeedEntries(TAB_BADGE_SCOPE);
 }
 
-function useSharedFeed(): FeedEntriesRead {
-  const shared = useContext(SharedFeed);
-
-  if (shared === undefined) throw new Error("The Inbox feed is read outside InboxFeedProvider.");
-
-  return shared;
+export function InboxFeedProvider({ children }: { readonly children: ReactNode }) {
+  return <SharedFeedProvider useFeed={useTabBadgeFeed}>{children}</SharedFeedProvider>;
 }
 
 interface InboxNeedsYouRead {
@@ -227,10 +210,12 @@ function useInboxFeedRead({
 }
 
 export function useInboxNeedsYou(): InboxNeedsYouRead {
-  const feed = useSharedFeed();
-  const { entries } = feed;
-  const { inbox, read } = useInboxFeedRead(feed);
-  const landed = standingHolds(inbox) && feed.threads !== HELD_STANDING.NEVER;
+  const entries = useSharedFeedOf((feed) => feed.entries);
+  const groupsRead = useSharedFeedOf((feed) => feed.groupsRead);
+  const threads = useSharedFeedOf((feed) => feed.threads);
+  const retryThreads = useSharedFeedOf((feed) => feed.retryThreads);
+  const { inbox, read } = useInboxFeedRead({ groupsRead, threads, retryThreads });
+  const landed = standingHolds(inbox) && threads !== HELD_STANDING.NEVER;
 
   return useMemo(() => ({ entries, landed, read }), [entries, landed, read]);
 }
@@ -246,24 +231,28 @@ export function useAgentInboxStanding(agent: string): {
 }
 
 export function useCatchUpCount(): number | undefined {
-  const { entries, groupsRead, threads, readerId } = useSharedFeed();
+  const groupsRead = useSharedFeedOf((feed) => feed.groupsRead);
+  const threads = useSharedFeedOf((feed) => feed.threads);
   const inbox = useInboxStanding(groupsRead);
   const landed = groupsRead && standingHolds(inbox) && standingHolds(threads);
   const now = useMinute();
 
-  return useMemo(
-    () => (landed ? catchUpAsks(entries, readerId, now).length : undefined),
-    [landed, entries, readerId, now],
+  return useSharedFeedAnswer(
+    useCallback(
+      (entries, readerId) => (landed ? catchUpAsks(entries, readerId, now).length : undefined),
+      [landed, now],
+    ),
   );
 }
 
 export function useManagerInboxLine(managerId: string): AgentThreadsLine | undefined {
-  const { entries, readerId } = useSharedFeed();
   const now = useMinute();
 
-  return useMemo(
-    () => managerInboxLine(entries, managerId, readerId, now),
-    [entries, managerId, readerId, now],
+  return useSharedFeedAnswer(
+    useCallback(
+      (entries, readerId) => managerInboxLine(entries, managerId, readerId, now),
+      [managerId, now],
+    ),
   );
 }
 

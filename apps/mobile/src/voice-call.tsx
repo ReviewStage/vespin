@@ -35,7 +35,7 @@ import { randomUUID } from "expo-crypto";
 import { usePathname, useRouter } from "expo-router";
 import { createContext, type ReactNode, useContext, useEffect, useRef, useState } from "react";
 import type { MediaStream } from "react-native-webrtc";
-import { reportShownFailure } from "./crash-reports.js";
+import { reportShownFailure } from "./failure-reports.js";
 import { fixtureCall } from "./host/fixture-call.js";
 import { useHostActs } from "./host/host-provider.js";
 import { appState, useAppState } from "./host/use-app-state.js";

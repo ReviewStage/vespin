@@ -105,6 +105,16 @@ tags: [agents, managers, account]
 - assertVisible: "Weekly"
 - waitForAnimationToEnd
 - takeScreenshot: model-picker-usage-codex
+- scrollUntilVisible:
+    element:
+      id: "add-credential-openai"
+    direction: DOWN
+- tapOn:
+    id: "add-credential-openai"
+- assertVisible: "Add API key"
+- waitForAnimationToEnd
+- takeScreenshot: model-picker-usage-add
+- runFlow: subflows/dismiss.yaml
 - tapOn:
     id: "BackButton"
 - tapOn: "GPT"

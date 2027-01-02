@@ -45,6 +45,11 @@ it.layer(Layer.mergeAll(getTestDB(), fakePortProxyKey))("an agent's browser", (i
       reason: BROWSER_UNREACHABLE.SANDBOX_REFUSED,
     },
     {
+      said: "its provider locked is unreachable as refused",
+      failure: new SandboxUnavailable({ retryable: false, locked: true }),
+      reason: BROWSER_UNREACHABLE.SANDBOX_REFUSED,
+    },
+    {
       said: "a reopen says is never worth taking again is unreachable as unavailable",
       failure: new SandboxUnavailable({ retryable: false, detail: "no base image" }),
       reason: BROWSER_UNREACHABLE.SANDBOX_UNAVAILABLE,

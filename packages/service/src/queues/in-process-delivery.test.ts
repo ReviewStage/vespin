@@ -5,6 +5,7 @@ import { Duration, Effect, Option, Queue } from "effect";
 import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
 import { expect } from "vitest";
+import { sentTelemetry } from "../testing/sent-telemetry.js";
 import { deliveredInProcess } from "./in-process-delivery.js";
 
 it.layer(getTestDB())("a message delivered in process", (it) => {
@@ -15,7 +16,7 @@ it.layer(getTestDB())("a message delivered in process", (it) => {
 
       yield* client.withTransaction(
         deliveredInProcess({
-          job: "test-job",
+          queue: "due-checks",
           consume: () =>
             Effect.flatMap(Effect.serviceOption(client.transactionService), (transaction) =>
               Queue.offer(joined, Option.isSome(transaction)),
@@ -41,7 +42,7 @@ it.layer(getTestDB())("a message delivered in process", (it) => {
         const now = yield* Effect.clockWith((clock) => clock.currentTimeMillis);
 
         yield* deliveredInProcess({
-          job: "test-job",
+          queue: "due-checks",
           consume: (count) =>
             Effect.flatMap(Database, (db) => {
               counts.push(count);
@@ -64,8 +65,37 @@ it.layer(getTestDB())("a message delivered in process", (it) => {
         yield* TestClock.adjust(Duration.minutes(1));
         expect(counts).toEqual([1, 2]);
 
-        const system = expect.objectContaining({ job: "test-job" });
+        const system = expect.objectContaining({ job: "due-checks" });
         expect(handles).toEqual([system, system]);
       }),
+  );
+
+  it.effect("tells how long each delivery took, its retry, and its drop once no longer kept", () =>
+    Effect.gen(function* () {
+      const context = yield* Effect.context<Database | SqlClient.SqlClient>();
+      const now = yield* Effect.clockWith((clock) => clock.currentTimeMillis);
+
+      const told = yield* sentTelemetry(
+        Effect.gen(function* () {
+          yield* deliveredInProcess({
+            queue: "due-checks",
+            consume: () => Effect.andThen(Effect.sleep("25 millis"), Effect.fail("not yet")),
+            delay: Duration.zero,
+            until: now + Duration.toMillis(Duration.seconds(15)),
+            again: Duration.seconds(10),
+            label: "a test message",
+          });
+          yield* TestClock.adjust(Duration.minutes(1));
+        }).pipe(Effect.provideContext(context)),
+      );
+
+      const attributes = { queue: "due-checks" };
+      const took = { value: 25, unit: "millisecond", attributes };
+      expect(told.metrics("app.queue.delivery_ms")).toEqual([took, took]);
+      expect(told.metrics("app.queue.retries")).toEqual([{ value: 1, attributes }]);
+      expect(told.metrics("app.queue.dropped")).toEqual([
+        { value: 1, attributes: { ...attributes, reason: "expired" } },
+      ]);
+    }),
   );
 });

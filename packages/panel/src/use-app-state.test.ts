@@ -3,9 +3,11 @@
 import assert from "node:assert/strict";
 import type { AppStateDelivery, AppStateSnapshot } from "@repo/host/app-state";
 import { QueryClient, useQuery } from "@tanstack/react-query";
+import { Predicate } from "effect";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, test, vi } from "vitest";
+import { installSyncTelemetry } from "./sync-telemetry.js";
 import { fakeAppBridge } from "./testing/app-bridge.js";
 import { deliveryOf, signedInAs, stateWith } from "./testing/app-state.js";
 import {
@@ -195,4 +197,38 @@ test("a window following the host reads the whole document once, so no second re
   following.stop();
 
   assert.equal(reads, 1);
+});
+
+test("sharing a document over 50ms is reported, and a quicker one is not", () => {
+  let now = 0;
+  vi.spyOn(performance, "now").mockImplementation(() => now);
+  const distribution = vi.fn();
+  const ignored = () => undefined;
+  const uninstall = installSyncTelemetry({ count: ignored, gauge: ignored, distribution });
+  const { structuralSharing } = appStateQuery;
+  assert.ok(Predicate.isFunction(structuralSharing));
+
+  const sharedIn = (milliseconds: number) =>
+    structuralSharing(
+      { version: 1 },
+      {
+        get version() {
+          now += milliseconds;
+
+          return 2;
+        },
+      },
+    );
+
+  sharedIn(20);
+  expect(distribution).not.toHaveBeenCalled();
+  sharedIn(60);
+  expect(distribution.mock.calls).toEqual([
+    [
+      "host.delivery.slow",
+      expect.any(Number),
+      { unit: "millisecond", attributes: { phase: "share_app_state" } },
+    ],
+  ]);
+  uninstall();
 });

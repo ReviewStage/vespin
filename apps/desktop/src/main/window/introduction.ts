@@ -7,6 +7,7 @@ import { BrowserWindow, nativeTheme, screen } from "electron";
 import { INTRODUCTION } from "../../introduction";
 import type { DesktopConfig } from "../services/desktop-config";
 import { refuseForeignNavigation, sidePanelOptions } from "./hardened-window";
+import { type ReportRendererGone, rendererGone, WINDOW_KIND } from "./renderer-gone";
 
 export const MAIN_WINDOW_FILE = "main-window.json";
 
@@ -33,7 +34,11 @@ export function takeFirstLaunch(
   return !quiet && status === ACCOUNT_STATUS.SIGNED_OUT;
 }
 
-export function introduce(panel: BrowserWindow, config: DesktopConfig): BrowserWindow {
+export function introduce(
+  panel: BrowserWindow,
+  config: DesktopConfig,
+  reportRendererGone: ReportRendererGone,
+): BrowserWindow {
   const bounds = panel.getContentBounds();
   const display = screen.getDisplayMatching(bounds).bounds;
   const solid = nativeTheme.prefersReducedTransparency;
@@ -100,7 +105,10 @@ export function introduce(panel: BrowserWindow, config: DesktopConfig): BrowserW
     page.ipc.off(INTRODUCTION.TARGET, ready);
     page.send(INTRODUCTION.PREPARE, false);
   });
-  overlay.webContents.once("render-process-gone", close);
+  overlay.webContents.once("render-process-gone", (_event, details) => {
+    reportRendererGone(rendererGone(WINDOW_KIND.INTRODUCTION, overlay.webContents, details));
+    close();
+  });
   overlay.webContents.once("preload-error", close);
   void overlay
     .loadFile(file)

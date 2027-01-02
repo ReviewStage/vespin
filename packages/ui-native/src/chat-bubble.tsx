@@ -14,7 +14,7 @@ export const BUBBLE_SHARE = 0.85;
 
 export const BUBBLE_PADDING = { HORIZONTAL: SPACE.S3, VERTICAL: SPACE.S2 } as const;
 
-export const BUBBLE_CORNER = RADIUS.L;
+const BUBBLE_CORNER = RADIUS.L;
 
 const JOINED_CORNER = RADIUS.S;
 

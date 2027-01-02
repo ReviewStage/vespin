@@ -1,13 +1,14 @@
 import { failureKind, reportUnexpected } from "@repo/runtime/effect";
 import { Context, Effect, Path, RcMap, type Scope } from "effect";
 import * as FileSystem from "effect/FileSystem";
-import { accountCollections } from "./account-database.js";
+import { accountCollections, chatTablesOpened } from "./account-database.js";
 import { openAccountFile } from "./account-files.js";
 import { localHeldKept } from "./held-kept.js";
 import { keepsInboxOf, type LocalStoreBackendSeam, type LocalStoreOpened } from "./local-copy.js";
 import {
   followedAway,
   forgetLocalDatabase,
+  keptBesideTables,
   LocalDatabaseDriver,
   type LocalDatabaseFailed,
   openKeptCollections,
@@ -15,6 +16,7 @@ import {
 } from "./local-database.js";
 import { localDrafts, localOutbox, localRefused } from "./local-queues.js";
 import { localRows } from "./local-rows.js";
+import { storageTelemetry } from "./storage-telemetry.js";
 
 type BackendNeeds = LocalDatabaseDriver | FileSystem.FileSystem | Path.Path | Scope.Scope;
 
@@ -28,6 +30,8 @@ export const sqliteBackend = Effect.fn("host/sqliteBackend")(function* (stateRoo
   )(yield* Effect.context<LocalDatabaseDriver | FileSystem.FileSystem | Path.Path>());
 
   const { collections, account, away } = yield* LocalDatabaseDriver;
+
+  const telemetry = yield* storageTelemetry;
 
   const keepsInbox = keepsInboxOf(collections?.kept);
 
@@ -55,14 +59,21 @@ export const sqliteBackend = Effect.fn("host/sqliteBackend")(function* (stateRoo
     }));
 
   const localReplacedOpened = (files: NonNullable<typeof accountFiles>, accountId: string) =>
-    Effect.map(RcMap.get(files, accountId), ({ rows, queues, held, parking }) => ({
-      rows,
-      queues,
-      held,
-      collections: openKeptCollections(stateRoot, accountId, parking).pipe(
-        Effect.provideContext(context),
-      ),
-    }));
+    Effect.map(
+      RcMap.get(files, accountId),
+      ({ rows, queues, held, chat, collectionsLeft, parking }) => ({
+        rows,
+        queues,
+        held,
+        collections: Effect.gen(function* () {
+          const left = yield* Effect.promise(collectionsLeft);
+          const tables = yield* chatTablesOpened(chat, accountId, left);
+          const kept = yield* openKeptCollections(stateRoot, accountId, parking);
+
+          return kept === undefined || tables === undefined ? kept : keptBesideTables(kept, tables);
+        }).pipe(Effect.provideContext(context)),
+      }),
+    );
 
   const separateFilesOpened = (accountId: string) =>
     Effect.map(openLocalDatabase(stateRoot, accountId), (connection) => ({
@@ -72,7 +83,7 @@ export const sqliteBackend = Effect.fn("host/sqliteBackend")(function* (stateRoo
         refused: localRefused(connection),
         drafts: localDrafts(connection),
       },
-      held: localHeldKept(connection),
+      held: localHeldKept(connection, telemetry),
       collections: openKeptCollections(stateRoot, accountId).pipe(Effect.provideContext(context)),
     }));
 

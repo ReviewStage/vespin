@@ -1,12 +1,17 @@
 import { type EarlyReports, reportsOnceStarted } from "@repo/features/sentry-early-reports";
 import { type SentryCapture, sentryReporterLayer } from "@repo/features/sentry-reporting";
 import type { ShownFailureSent } from "@repo/features/shown-failure";
+import {
+  type SentryMetrics,
+  sentryMetricsOnceStarted,
+  sentryTelemetryLayer,
+} from "@repo/host/sentry-telemetry";
 import type { ShownFailureReporter } from "@repo/panel/failure-report";
 import type { PanelSpanRecorder } from "@repo/panel/panel-spans";
 import { queryClient } from "@repo/panel/query-client";
-import type { SendTracer } from "@repo/panel/send-traces";
+import { earlySendTracer, type SendTracer } from "@repo/panel/send-traces";
 import { IDLE_TIMEOUT_MS, whenIdle } from "@repo/panel/use-when-idle";
-import type { Layer } from "effect";
+import { Layer } from "effect";
 import { webDeployment } from "../web-deployment";
 import { DEPLOYMENT_META } from "./deployment-meta";
 
@@ -23,6 +28,7 @@ export interface WebSentry {
   readonly reportShownFailure: ShownFailureReporter;
   readonly traceSend: SendTracer;
   readonly recordSpan: PanelSpanRecorder;
+  readonly metrics: SentryMetrics;
 }
 
 export interface WebSentryReports extends Omit<WebSentry, "reportRefusal"> {
@@ -158,6 +164,8 @@ export function startWebSentry(build: WebSentryBuild): WebSentryReports {
     EARLY_REPORTS_KEPT,
   );
 
+  const metrics = sentryMetricsOnceStarted(started.then((sentry) => sentry?.metrics));
+
   if (build.dsn) listenForRefusals(say);
   const pageGone = watchPageGone();
 
@@ -171,8 +179,11 @@ export function startWebSentry(build: WebSentryBuild): WebSentryReports {
 
   return {
     reportBlankTab: (error) => sayFailure((sentry) => sentry.reportBlankTab(error)),
-    traceSend: (name, send) =>
-      standing === undefined ? send(undefined) : standing.traceSend(name, send),
+    traceSend: (name, send) => {
+      if (!build.dsn) return send(undefined);
+
+      return (standing?.traceSend ?? earlySendTracer)(name, send);
+    },
     recordSpan: (span) => {
       say((sentry) => sentry.recordSpan(span));
     },
@@ -185,6 +196,10 @@ export function startWebSentry(build: WebSentryBuild): WebSentryReports {
       return sent;
     },
     captureException,
-    errorReporting: sentryReporterLayer({ captureException }),
+    metrics,
+    errorReporting: Layer.merge(
+      sentryReporterLayer({ captureException }),
+      sentryTelemetryLayer(metrics),
+    ),
   };
 }

@@ -1,5 +1,4 @@
-import type { SealedLiveQueryWire } from "@repo/features/live-wire";
-import { Clock, Effect, Metric } from "effect";
+import { Clock, Duration, Effect, Metric } from "effect";
 
 const BYTE_BOUNDARIES = Metric.exponentialBoundaries({ start: 1024, factor: 2, count: 12 });
 
@@ -17,21 +16,13 @@ const TRANSCRIPT_METRIC = {
   }),
 } as const;
 
-function rowBytes(queries: Readonly<Record<string, SealedLiveQueryWire>>): number | undefined {
-  const carried = Object.values(queries).filter(({ rows }) => rows !== undefined);
+export const countAnswerBytes = (bytes: number | undefined) =>
+  bytes === undefined ? Effect.void : Metric.update(TRANSCRIPT_METRIC.ANSWER_BYTES, bytes);
 
-  if (carried.length === 0) return undefined;
-
-  return carried.reduce((total, { rows }) => total + Buffer.byteLength(JSON.stringify(rows)), 0);
-}
-
-export const countAnswerBytes = (queries: Readonly<Record<string, SealedLiveQueryWire>>) => {
-  const bytes = rowBytes(queries);
-
-  return bytes === undefined ? Effect.void : Metric.update(TRANSCRIPT_METRIC.ANSWER_BYTES, bytes);
-};
-
-export const countAnswerWait = (heardAt: number) =>
-  Effect.flatMap(Clock.currentTimeMillis, (now) =>
-    Metric.update(TRANSCRIPT_METRIC.ANSWER_MILLIS, now - heardAt),
+export const countAnswerWait = (heardAt: bigint) =>
+  Effect.flatMap(Clock.monotonicTimeNanos, (now) =>
+    Metric.update(
+      TRANSCRIPT_METRIC.ANSWER_MILLIS,
+      Duration.toMillis(Duration.nanos(now - heardAt)),
+    ),
   );

@@ -5,6 +5,7 @@ import { Clock, Duration, Effect } from "effect";
 import { workspaceSandboxProvider } from "../agents/sandbox-placement.js";
 import { WorkspaceDriveBuilds } from "../agents/workspace-drive.js";
 import type { HostedEnvironment } from "../environment.js";
+import { type CronMonitor, sentryCronCheckIns } from "../observability/sentry.js";
 import type { WebRoutes } from "../route.js";
 import {
   CRON_JOB,
@@ -12,6 +13,14 @@ import {
   WORKSPACE_DRIVE_RECONCILE_PATH,
 } from "./maintenance-bounds.js";
 import { scheduledCallApp } from "./scheduled-call-app.js";
+
+const WORKSPACE_DRIVES_MONITOR: CronMonitor = {
+  slug: CRON_JOB.WORKSPACE_DRIVES,
+  crontab: WORKSPACE_DRIVE_RECONCILE.CRONTAB,
+  maxRuntimeMinutes: 5,
+  checkInMarginMinutes: 5,
+  failuresBeforeIssue: 1,
+};
 
 const reconciledWorkspaceDrives = Effect.fn("web/reconciledWorkspaceDrives")(function* () {
   const since = new Date(
@@ -44,7 +53,9 @@ const reconciledWorkspaceDrives = Effect.fn("web/reconciledWorkspaceDrives")(fun
 export function workspaceDriveReconcileApp(): WebRoutes<
   DatabaseServices | HostedEnvironment | SandboxRegistry
 > {
+  const monitor = sentryCronCheckIns(WORKSPACE_DRIVES_MONITOR);
+
   return scheduledCallApp(WORKSPACE_DRIVE_RECONCILE_PATH, CRON_JOB.WORKSPACE_DRIVES, () =>
-    reconciledWorkspaceDrives(),
+    monitor.run(reconciledWorkspaceDrives()),
   );
 }

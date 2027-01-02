@@ -11,6 +11,7 @@ import {
   type PushEnvironment,
 } from "@repo/features/push-device-wire";
 import { isRecord, text, unparsedWire, type WireRecord, type WireValue } from "@repo/wire";
+import * as Sentry from "@sentry/effect";
 import {
   Clock,
   Config,
@@ -87,6 +88,12 @@ export const APNS_DELIVERY = {
 } as const;
 
 export type ApnsDelivery = (typeof APNS_DELIVERY)[keyof typeof APNS_DELIVERY];
+
+const PUSH_METRIC = {
+  SENT: "app.push.sent",
+  LATENCY_MILLIS: "app.push.latency_ms",
+  TOKEN_GONE: "app.push.token_gone",
+} as const;
 
 interface PushDeviceAddress {
   readonly token: string;
@@ -264,9 +271,41 @@ function failed(
   return recorded(recordPushFailed(device, reason), delivery);
 }
 
-const unavailableSender: ApnsSenderValues = {
-  send: ({ device }) => failed(device, APNS_DELIVERY.UNAVAILABLE, PUSH_FAILURE_REASON.UNCONFIGURED),
-};
+function counted(send: ApnsSenderValues["send"]): ApnsSenderValues {
+  return {
+    send: (notification) =>
+      Effect.tap(send(notification), (outcome) =>
+        Effect.sync(() => {
+          const kind = notification.pushType;
+          Sentry.metrics.count(PUSH_METRIC.SENT, 1, { attributes: { kind, outcome } });
+
+          if (outcome === APNS_DELIVERY.TOKEN_GONE) {
+            Sentry.metrics.count(PUSH_METRIC.TOKEN_GONE, 1, { attributes: { kind } });
+          }
+        }),
+      ),
+  };
+}
+
+const answerTimed = <A, E, R>(
+  kind: ApnsPushType,
+  request: Effect.Effect<A, E, R>,
+): Effect.Effect<A, E, R> =>
+  Effect.flatMap(Clock.monotonicTimeNanos, (began) =>
+    Effect.onExit(request, () =>
+      Effect.map(Clock.monotonicTimeNanos, (ended) => {
+        Sentry.metrics.distribution(
+          PUSH_METRIC.LATENCY_MILLIS,
+          Duration.toMillis(Duration.nanos(ended - began)),
+          { unit: "millisecond", attributes: { kind } },
+        );
+      }),
+    ),
+  ).pipe(Effect.withSpan("web/apnsRequest", { kind: "client", attributes: { kind } }));
+
+const unavailableSender = counted(({ device }) =>
+  failed(device, APNS_DELIVERY.UNAVAILABLE, PUSH_FAILURE_REASON.UNCONFIGURED),
+);
 
 const apnsSender = Effect.fnUntraced(function* (
   credentials: ApnsCredentials,
@@ -310,14 +349,15 @@ const apnsSender = Effect.fnUntraced(function* (
 
     const token = yield* providerToken;
 
-    const answered = yield* transport
-      .send({
+    const answered = yield* answerTimed(
+      notification.pushType,
+      transport.send({
         host: APNS_HOST[device.environment],
         path: `/3/device/${device.token}`,
         headers: headersOf(notification, credentials.bundleId, token),
         body: JSON.stringify(notification.payload),
-      })
-      .pipe(Effect.result);
+      }),
+    ).pipe(Effect.result);
 
     if (Result.isFailure(answered)) {
       yield* Effect.logWarning(
@@ -350,7 +390,7 @@ const apnsSender = Effect.fnUntraced(function* (
     );
   });
 
-  return { send };
+  return counted(send);
 });
 
 export const apnsSenderFromEnvironment: Layer.Layer<ApnsSender, never, ApnsTransport> =

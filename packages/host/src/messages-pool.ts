@@ -253,6 +253,7 @@ interface LaidWindow {
   readonly pending: Pending;
   readonly above: number;
   readonly landed: ReadonlyMap<string, MessageRow>;
+  readonly startsAt: number | undefined;
   readonly lowest: number | undefined;
   readonly shown: readonly PooledMessage[];
   readonly shownLowest: number | undefined;
@@ -260,7 +261,8 @@ interface LaidWindow {
 
 interface DrawnWindow {
   readonly key: ThreadKey;
-  readonly paged: (rows: readonly PooledMessage[]) => void;
+  readonly reaches: (rows: readonly PooledMessage[]) => boolean;
+  readonly grow: () => void;
   readonly revealed: Effect.Effect<boolean>;
 }
 
@@ -883,7 +885,7 @@ function pageLanding(
 
       return {
         rows: answered,
-        gone: gone.map((message) => message.id),
+        gone: [...gone.map((message) => message.id), ...landedLocals([...answered, ...held])],
         read: {
           gaps: gapsCovered(gapsOf(stood.marks, key), floor, before - 1),
           floor: was === undefined ? undefined : Math.min(was, floor),
@@ -1238,6 +1240,27 @@ function unreplaced(rows: readonly PooledMessage[]): readonly PooledMessage[] {
   return replaced.size === 0 ? rows : rows.filter((row) => !replaced.has(row.id));
 }
 
+function startOf(rows: readonly PooledMessage[], above: number): number | undefined {
+  if (above <= FROM_FIRST) return undefined;
+  const lowest = lowestSeq(rows.filter((row) => row.seq >= above && !local(row)));
+
+  return rows.find((row) => row.seq === lowest)?.createdAt;
+}
+
+function takenBefore(startsAt: number | undefined, row: PooledMessage): boolean {
+  return startsAt !== undefined && local(row) && row.delivered === true && row.createdAt < startsAt;
+}
+
+function shownAbove(
+  key: ThreadKey,
+  rows: readonly PooledMessage[],
+  above: number,
+): readonly PooledMessage[] {
+  const startsAt = startOf(rows, above);
+
+  return aboveGap(key, rows, above).filter((row) => !takenBefore(startsAt, row));
+}
+
 function queriedRows(queries: readonly { readonly toArray: readonly object[] }[]) {
   return new Map(
     queries
@@ -1269,13 +1292,14 @@ function windowLaid(
   above: number,
 ): LaidWindow {
   const rows = unreplaced(pendingLaid(key, [...byId.values()], pending).toSorted(newestFirst));
-  const shown = above === Number.NEGATIVE_INFINITY ? rows : aboveGap(key, rows, above);
+  const shown = above === Number.NEGATIVE_INFINITY ? rows : shownAbove(key, rows, above);
 
   return {
     byId,
     pending,
     above,
     landed: landedOf(rows),
+    startsAt: startOf(rows, above),
     lowest: lowestSeq(rows),
     shown,
     shownLowest: lowestSeq(shown),
@@ -1300,7 +1324,7 @@ function repliedThreads(
       const key: ThreadKey = { kind: THREAD_KEY.CHAT, agentId, root };
       const from = readDownTo(marks, key);
 
-      return [root, from === undefined ? thread : aboveGap(key, thread, from)];
+      return [root, from === undefined ? thread : shownAbove(key, thread, from)];
     }),
   );
 }
@@ -1343,7 +1367,9 @@ function aboveLowest(laid: LaidWindow, row: MessageRow | undefined): boolean {
 }
 
 function shownIn(key: ThreadKey, laid: LaidWindow, row: PooledMessage | undefined): boolean {
-  if (row === undefined || replacedIn(laid.landed, row)) return false;
+  if (row === undefined || replacedIn(laid.landed, row) || takenBefore(laid.startsAt, row)) {
+    return false;
+  }
 
   return (
     row.seq >= laid.above ||
@@ -1543,11 +1569,11 @@ function drawnAhead(
   key: WindowKey,
   byId: ReadonlyMap<string, PooledMessage>,
   pending: Pending,
-  answered: AnsweredRows,
+  ahead: readonly AnsweredRows[],
   floor: number | undefined,
 ): readonly PooledMessage[] {
-  const landing = landingOver(stood.marks, key, [...byId.values()], answered);
   const over = new Map(byId);
+  let { marks } = stood;
 
   const refused = (id: string) => {
     const held = byId.get(id);
@@ -1555,18 +1581,34 @@ function drawnAhead(
     return held !== undefined && keepsRefused(stood, held);
   };
 
-  for (const id of landing.gone) if (!refused(id)) over.delete(id);
+  for (const answered of ahead) {
+    const landing = landingOver(marks, key, [...over.values()], answered);
 
-  for (const row of landing.rows) {
-    if (inThread(key, row) && !refused(row.id)) over.set(row.id, itemKept(row, byId.get(row.id)));
+    for (const id of landing.gone) if (!refused(id)) over.delete(id);
+
+    for (const row of landing.rows) {
+      if (inThread(key, row) && !refused(row.id)) over.set(row.id, itemKept(row, over.get(row.id)));
+    }
+
+    marks = marksRead(marks, key, landing.read);
   }
 
   const above = Math.max(
-    readDownTo(marksRead(stood.marks, key, landing.read), key) ?? Number.NEGATIVE_INFINITY,
+    readDownTo(marks, key) ?? Number.NEGATIVE_INFINITY,
     floor ?? Number.NEGATIVE_INFINITY,
   );
 
   return windowLaid(key, over, pending, above).shown;
+}
+
+function landedAfter(earlier: Landing | undefined, later: Landing): Landing {
+  if (earlier === undefined) return later;
+  const moved = new Set([...later.gone, ...later.rows.map((row) => row.id)]);
+
+  return {
+    rows: [...earlier.rows.filter((row) => !moved.has(row.id)), ...later.rows],
+    gone: [...earlier.gone.filter((id) => !moved.has(id)), ...later.gone],
+  };
 }
 
 function askedShown(
@@ -1782,6 +1824,7 @@ function pageLanded(
     Effect.suspend((): Effect.Effect<Page> => {
       if (countOf(stood.generations, key) !== generation) return Effect.succeed(PAGE.STALE);
       owe(stood, key);
+      const reached = [...stood.drawns].filter((drawn) => drawn.reaches(answered));
 
       return Effect.map(
         Effect.flatMap(pageLanding(stood, key, answered, before), (landing) =>
@@ -1792,7 +1835,7 @@ function pageLanded(
           }),
         ),
         () => {
-          for (const drawn of stood.drawns) drawn.paged(answered);
+          for (const drawn of reached) drawn.grow();
 
           return answered.length >= WHOLE_WINDOW || gapsOf(stood.marks, key).length > 0
             ? PAGE.MORE
@@ -1877,11 +1920,12 @@ function drawnWidening(
 
     const drawn: DrawnWindow = {
       key,
-      paged: (rows) => {
+      reaches: (rows) => {
         const lowest = lowestSeq(rows.filter((row) => inThread(key, row)));
 
-        if (lowest !== undefined && lowered(lowest)) Queue.offerUnsafe(grows, undefined);
+        return lowest !== undefined && lowered(lowest);
       },
+      grow: () => void Queue.offerUnsafe(grows, undefined),
       revealed,
     };
 
@@ -2403,6 +2447,7 @@ export function messagesPool(
     ) =>
       Effect.gen(function* () {
         const held = yield* standing;
+        const drawing = yield* Effect.scope;
         yield* holding(key);
         const first = firstDrawn(shows);
 
@@ -2432,8 +2477,9 @@ export function messagesPool(
         let queried = true;
         let painted = key.kind === THREAD_KEY.CHAT;
         let accepted = false;
-        let ahead: AnsweredRows | undefined;
+        let ahead: readonly AnsweredRows[] = [];
         let landing: Landing | undefined;
+        let landedAhead: Landing | undefined;
         let drewPainted = painted;
 
         const draw = () => {
@@ -2479,7 +2525,7 @@ export function messagesPool(
             if (shows || (accepted && !loading)) painted = false;
           }
 
-          const over = painted ? ahead : undefined;
+          const over = painted && ahead.length > 0 ? ahead : undefined;
 
           const shown =
             over === undefined
@@ -2523,22 +2569,29 @@ export function messagesPool(
           else draw();
         };
 
-        const confirmed = (answer?: Landing) =>
+        const acceptedOnce = (waited: readonly AnsweredRows[]) =>
           Effect.gen(function* () {
-            landing = answer;
-            lay();
             yield* held.rows.accepted;
 
-            if (!painted) return;
+            if (!painted || ahead !== waited) return;
             accepted = true;
             lay();
+          });
+
+        const confirmed = (answer?: Landing) =>
+          Effect.gen(function* () {
+            if (painted && answer !== undefined) landedAhead = landedAfter(landedAhead, answer);
+            landing = answer === undefined ? undefined : landedAhead;
+            lay();
+
+            if (painted) yield* Effect.forkIn(acceptedOnce(ahead), drawing);
           });
 
         const heardAhead = (rows: MessagesRows, said: SyncStanding | undefined) => {
           if (!painted) return;
           landing = undefined;
           accepted = false;
-          ahead = answeredRows(key, rows, said);
+          ahead = [...ahead, answeredRows(key, rows, said)];
           draw();
         };
 
@@ -2587,7 +2640,7 @@ export function messagesPool(
         yield* Effect.promise(() => Promise.all(queries.map((query) => query.preload())));
         read = true;
 
-        if (ahead === undefined) lay();
+        if (ahead.length === 0) lay();
         else draw();
         yield* drawnWidening(held, key, window, first, grows, at);
         yield* Deferred.await(moved);

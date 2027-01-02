@@ -18,11 +18,10 @@ import {
   type PickOption,
   PUSH_ROW_GOES,
   PushRow,
-  ROW_GROUND,
-  type RowGround,
   STANDING_TONE,
   useMinute,
 } from "@repo/ui-native";
+
 import { type Href, useRouter } from "expo-router";
 import { useEffect, useRef } from "react";
 import {
@@ -83,21 +82,14 @@ interface ModelPlanProps {
 
 function ConnectSection({
   provider,
-  ground,
   onConnect,
 }: {
   readonly provider: ModelProvider;
-  readonly ground?: RowGround | undefined;
   readonly onConnect: () => void;
 }) {
   return (
     <ListSection>
-      <PushRow
-        ground={ground}
-        label={connectWords(provider)}
-        goes={PUSH_ROW_GOES.PAGE}
-        onPress={onConnect}
-      />
+      <PushRow label={connectWords(provider)} goes={PUSH_ROW_GOES.PAGE} onPress={onConnect} />
     </ListSection>
   );
 }
@@ -180,7 +172,7 @@ export function UsageCredentialSections({
   return (
     <KeysPlaceContext value={place}>
       {own && bare && unconnected(models, provider) ? (
-        <ConnectSection provider={provider} ground={ROW_GROUND.SYSTEM} onConnect={onConnect} />
+        <ConnectSection provider={provider} onConnect={onConnect} />
       ) : provider !== undefined && workspaceKeys.length > 0 ? (
         <WorkspaceKeyCards provider={provider} keys={workspaceKeys} />
       ) : settingsDraws && payer.mark !== PAYER_MARK.MAC ? null : (
@@ -214,7 +206,6 @@ function PayerCard({
       }
     >
       <ConnectionRow
-        ground={ROW_GROUND.SYSTEM}
         harness={mac || !payer.owned ? undefined : provider}
         symbol={mac ? GLYPH.MAC : GLYPH.KEY}
         name={workspaceKey ? WORKSPACE_KEY : payer.words}

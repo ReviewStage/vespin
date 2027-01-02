@@ -6,6 +6,7 @@ import {
 } from "@tanstack/db-sqlite-persistence-core";
 import { Array as Arr, Option, Schema } from "effect";
 import type { AccountStore } from "./account-store.js";
+import type { HeldSwept } from "./held-read-sweep.js";
 import {
   GENERATIONS_VERSION,
   type KeptSqliteStore,
@@ -47,6 +48,7 @@ export const ACCOUNT_CALL = {
   ALL: "accountAll",
   QUEUE_ROWS: "accountQueueRows",
   BATCH: "accountBatch",
+  HELD_READS_SWEPT: "accountHeldReadsSwept",
   STORE: "accountStore",
   CLOSE: "accountClose",
 } as const;
@@ -71,6 +73,7 @@ export type KeptStoreValue =
   | readonly SqliteRow[]
   | readonly (readonly SqliteRow[])[]
   | KeptStoreSize
+  | HeldSwept
   | undefined;
 
 const ADAPTER_CALLS = Object.values(KEPT_STORE_CALL).filter(
@@ -82,6 +85,12 @@ const ADAPTER_CALLS = Object.values(KEPT_STORE_CALL).filter(
     call !== KEPT_STORE_CALL.CLOSE,
 );
 
+const storedKindSchema = Schema.Struct({
+  name: Schema.String,
+  version: Schema.Number,
+  readsFrom: Schema.optionalKey(Schema.Number),
+});
+
 const sqliteParamsSchema = Schema.Array(Schema.Union([Schema.Null, Schema.Number, Schema.String]));
 
 const KEY_SET_STATUS = {
@@ -91,6 +100,12 @@ const KEY_SET_STATUS = {
 } as const;
 
 const otherSchema = Schema.UndefinedOr(Schema.String);
+
+const heldSweptSchema: Schema.Codec<HeldSwept> = Schema.Struct({
+  milliseconds: Schema.Number,
+  characters: Schema.Number,
+  evicted: Schema.Number,
+});
 
 const statementSchema = Schema.Struct({
   sql: Schema.String,
@@ -117,6 +132,11 @@ export const keptStoreRequestSchema = Schema.Union([
     id: Schema.Number,
     call: Schema.Literal(ACCOUNT_CALL.BATCH),
     args: Schema.Tuple([Schema.Array(statementSchema), otherSchema]),
+  }),
+  Schema.Struct({
+    id: Schema.Number,
+    call: Schema.Literal(ACCOUNT_CALL.HELD_READS_SWEPT),
+    args: Schema.Tuple([Schema.Number]),
   }),
   Schema.Struct({
     id: Schema.Number,
@@ -151,7 +171,7 @@ export const keptStoreRequestSchema = Schema.Union([
   Schema.Struct({
     id: Schema.Number,
     call: Schema.Literal(KEPT_STORE_CALL.OPENED),
-    args: Schema.Tuple([Schema.String]),
+    args: Schema.Tuple([storedKindSchema]),
   }),
   Schema.Struct({
     id: Schema.Number,
@@ -361,8 +381,8 @@ function storeAsked({ sent, nextId }: KeptStorePort): Omit<KeptSqliteStore, "clo
         sent({ id: nextId(), call: KEPT_STORE_CALL.SETTLE_CACHE_CLAIMS, args: [] }, Schema.Void),
     },
     sized: () => sent({ id: nextId(), call: KEPT_STORE_CALL.SIZED, args: [] }, sizeSchema),
-    opened: (name) =>
-      sent({ id: nextId(), call: KEPT_STORE_CALL.OPENED, args: [name] }, Schema.Void),
+    opened: (stored) =>
+      sent({ id: nextId(), call: KEPT_STORE_CALL.OPENED, args: [stored] }, Schema.Void),
   };
 }
 
@@ -449,6 +469,11 @@ export async function portedAccountStore(
         ),
       batch: (statements, other) =>
         sent({ id: nextId(), call: ACCOUNT_CALL.BATCH, args: [statements, other] }, Schema.Void),
+      heldReadsSwept: (within) =>
+        sent(
+          { id: nextId(), call: ACCOUNT_CALL.HELD_READS_SWEPT, args: [within] },
+          heldSweptSchema,
+        ),
     },
     store: async () => {
       await sent({ id: nextId(), call: ACCOUNT_CALL.STORE, args: [] }, Schema.Void);

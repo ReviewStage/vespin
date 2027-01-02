@@ -117,5 +117,5 @@ export function useAutomations(workspaceId: string | undefined) {
     [change],
   );
 
-  return { read, reload, create, change, toggle };
+  return { read, standing: held.standing, reload, create, change, toggle };
 }

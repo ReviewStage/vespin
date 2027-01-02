@@ -16,6 +16,7 @@ import {
 } from "./account-queues.js";
 import type { AccountSql, SqlStatement } from "./account-sql.js";
 import { accountHeldKept, type HeldKeptStore } from "./held-kept.js";
+import { keptResetCounted } from "./kept-openings.js";
 import type { Parking } from "./kept-parking.js";
 import type { SqlitePrimitives, SqliteValue } from "./kept-sqlite.js";
 import { type KeptWords, keptWordsIn, keptWordsOnceOpen } from "./kept-words.js";
@@ -23,8 +24,10 @@ import {
   type AccountDatabase,
   type KeptCollectionsDatabase,
   type KeptCollectionsDriver,
+  type KeptInTables,
   keepsInboxWords,
   keepsNoKind,
+  keptBesideTables,
   keptCollectionsAt,
   LocalDatabaseFailed,
 } from "./local-database.js";
@@ -47,11 +50,19 @@ import {
   USER_VERSION,
 } from "./local-tables.js";
 import { OTHER_DATABASE } from "./other-database.js";
+import {
+  SQLITE_MIGRATION_NAME,
+  SQLITE_STORE,
+  storageTelemetry,
+  timed,
+  timedEffect,
+} from "./storage-telemetry.js";
 
 const ACCOUNT_DATABASE_REPORT = {
   DAMAGED: "host.accountDatabase.damaged",
   QUEUES_UNREAD: "host.accountDatabase.queuesUnread",
   UNCOPIED: "host.accountDatabase.uncopied",
+  UNCARRIED: "host.accountDatabase.uncarried",
   MARK_UNCLEARED: "host.accountDatabase.markUncleared",
 } as const;
 
@@ -351,6 +362,7 @@ export interface AccountStoreOpened {
   readonly held: HeldKeptStore;
   readonly words: () => Promise<KeptWords>;
   readonly collections: () => Promise<KeptCollectionsDatabase>;
+  readonly chat: ((collectionsFile?: string) => Promise<KeptInTables>) | undefined;
   readonly parking: Parking | undefined;
 }
 
@@ -360,7 +372,12 @@ export const openAccountDatabase = Effect.fn("host/openAccountDatabase")(functio
 ): Effect.fn.Return<AccountStoreOpened, LocalDatabaseFailed, Scope.Scope> {
   const hashes = yield* keptHashes;
 
-  const opening = Effect.tryPromise({ try: open, catch: (cause) => cause });
+  const telemetry = yield* storageTelemetry;
+
+  const opening = Effect.tryPromise({
+    try: () => timed(open, (timing) => telemetry.opened(SQLITE_STORE.ACCOUNT, timing)),
+    catch: (cause) => cause,
+  });
 
   const closed = (database: AccountDatabase) =>
     Effect.promise(() => database.close().catch(() => undefined));
@@ -368,7 +385,9 @@ export const openAccountDatabase = Effect.fn("host/openAccountDatabase")(functio
   const ready = (salvaged: QueuesLeft | undefined) =>
     Effect.acquireRelease(
       Effect.flatMap(opening, (database) =>
-        tablesReady(database.sql, hashes, earlier, salvaged).pipe(
+        timedEffect(tablesReady(database.sql, hashes, earlier, salvaged), (timing) =>
+          telemetry.migrated(SQLITE_STORE.ACCOUNT, SQLITE_MIGRATION_NAME.TABLES, timing),
+        ).pipe(
           Effect.onError(() => closed(database)),
           Effect.as(database),
         ),
@@ -387,24 +406,29 @@ export const openAccountDatabase = Effect.fn("host/openAccountDatabase")(functio
       ).pipe(Effect.orElseSucceed(() => NOTHING_LEFT));
 
       yield* Effect.tryPromise(setAside);
+      yield* keptResetCounted;
 
       return yield* ready(salvaged);
     });
 
-  const { sql, collections, parking } = yield* ready(undefined).pipe(
+  const { sql, collections, chat, parking } = yield* ready(undefined).pipe(
     Effect.catch((cause) => (isDamage(cause) ? recovered(cause) : Effect.fail(cause))),
     Effect.mapError((cause) => new LocalDatabaseFailed({ accountId, cause })),
   );
 
   const services = yield* Effect.context<never>();
 
-  const uncopied = (cause: unknown) =>
-    Effect.runPromiseWith(services)(reportedAs(ACCOUNT_DATABASE_REPORT.UNCOPIED)(cause));
+  const reportedFor = (kind: string) => (cause: unknown) =>
+    Effect.runPromiseWith(services)(reportedAs(kind)(cause));
+
+  const uncopied = reportedFor(ACCOUNT_DATABASE_REPORT.UNCOPIED);
+  const uncarried = reportedFor(ACCOUNT_DATABASE_REPORT.UNCARRIED);
+  const collectionsCopied = () => earlier.collections(sql).catch(uncopied);
 
   return {
     rows: accountRows(sql),
     queues: accountQueues(sql),
-    held: accountHeldKept(sql),
+    held: accountHeldKept(sql, telemetry),
     words: async () => {
       try {
         await earlier.words(sql);
@@ -416,20 +440,45 @@ export const openAccountDatabase = Effect.fn("host/openAccountDatabase")(functio
       return keptWordsIn(sql);
     },
     collections: async () => {
-      await earlier.collections(sql).catch(uncopied);
+      await collectionsCopied();
 
       return collections();
     },
+    chat:
+      chat === undefined
+        ? undefined
+        : async (file) => {
+            if (file === undefined) await collectionsCopied();
+
+            return chat(file, uncarried);
+          },
     parking,
   };
 });
 
+export const chatTablesOpened = (
+  chat: AccountStoreOpened["chat"],
+  accountId: string,
+  collectionsFile?: string,
+): Effect.Effect<KeptInTables | undefined, LocalDatabaseFailed> =>
+  chat === undefined
+    ? Effect.undefined
+    : Effect.tryPromise({
+        try: () => chat(collectionsFile),
+        catch: (cause) => new LocalDatabaseFailed({ accountId, cause }),
+      });
+
 export const accountCollections = Effect.fnUntraced(function* (
-  { words, collections }: Pick<AccountStoreOpened, "words" | "collections">,
+  {
+    words,
+    collections,
+    chat,
+  }: Pick<AccountStoreOpened, "words" | "collections"> & Partial<Pick<AccountStoreOpened, "chat">>,
   driver: Pick<KeptCollectionsDriver, "kept" | "heldRows"> | undefined,
   accountId: string,
 ) {
   if (driver === undefined || keepsNoKind(driver.kept)) return undefined;
+  const tables = yield* chatTablesOpened(chat, accountId);
 
   const kept = yield* keptCollectionsAt(
     { open: collections, kept: driver.kept, heldRows: driver.heldRows },
@@ -437,5 +486,7 @@ export const accountCollections = Effect.fnUntraced(function* (
     accountId,
   );
 
-  return keepsInboxWords(driver.kept) ? { ...kept, words: keptWordsOnceOpen(words) } : kept;
+  const keptHere = tables === undefined ? kept : keptBesideTables(kept, tables);
+
+  return keepsInboxWords(driver.kept) ? { ...keptHere, words: keptWordsOnceOpen(words) } : keptHere;
 });

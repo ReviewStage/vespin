@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
+import { it } from "@effect/vitest";
 import { HOSTED_SERVICE_PATH } from "@repo/features";
-import { afterEach, beforeEach, test, vi } from "vitest";
+import { Effect } from "effect";
+import { test } from "vitest";
+import { sentTelemetry } from "../testing/sent-telemetry.js";
 import { HOSTED_API_ERROR, HOSTED_HTTP_STATUS } from "./http.js";
 import { type CookieOriginGuard, cookieOriginGuard } from "./origin-guard.js";
 
@@ -28,16 +31,6 @@ const REFUSED = {
   body: { error: HOSTED_API_ERROR.NOT_PERMITTED },
 } as const;
 
-const QUOTED_VALUE = /"(?:[^"\\]|\\.)*"/g;
-
-beforeEach(() => {
-  vi.spyOn(console, "warn").mockImplementation(() => undefined);
-});
-
-afterEach(() => {
-  vi.restoreAllMocks();
-});
-
 function request(
   path: string,
   init: { method?: string; headers?: Record<string, string> } = {},
@@ -61,7 +54,7 @@ async function verdict(guard: CookieOriginGuard, sent: Request) {
 }
 
 test("a cookie POST that names no origin is refused with the hosted vocabulary's not-permitted", async () => {
-  const guard = cookieOriginGuard(PRODUCTION);
+  const guard = cookieOriginGuard(PRODUCTION, () => undefined);
 
   assert.deepEqual(await verdict(guard, cookiePost(COOKIE_ROUTE)), REFUSED);
   assert.deepEqual(
@@ -75,7 +68,7 @@ test("a cookie POST that names no origin is refused with the hosted vocabulary's
 });
 
 test("a cookie POST from a foreign origin, or one spelled other than a browser spells the deployment's own, is refused, whatever else it says", async () => {
-  const guard = cookieOriginGuard(PRODUCTION);
+  const guard = cookieOriginGuard(PRODUCTION, () => undefined);
 
   for (const origin of [
     FOREIGN_ORIGIN,
@@ -99,7 +92,7 @@ test("a cookie POST from a foreign origin, or one spelled other than a browser s
 });
 
 test("a cookie POST is held to its origin whatever Authorization rides beside it", async () => {
-  const guard = cookieOriginGuard(PRODUCTION);
+  const guard = cookieOriginGuard(PRODUCTION, () => undefined);
   const authorization = "Bearer not-a-signed-session";
 
   assert.deepEqual(
@@ -114,7 +107,7 @@ test("a cookie POST is held to its origin whatever Authorization rides beside it
 });
 
 test("a lowercase or unknown method is guarded as a state-changing one", async () => {
-  const guard = cookieOriginGuard(PRODUCTION);
+  const guard = cookieOriginGuard(PRODUCTION, () => undefined);
 
   for (const method of ["patch", "PROPFIND"]) {
     const sent = request(COOKIE_ROUTE, {
@@ -127,7 +120,7 @@ test("a lowercase or unknown method is guarded as a state-changing one", async (
 });
 
 test("every other path is guarded, a provider's return and another spelling of Better Auth's among them", async () => {
-  const guard = cookieOriginGuard(PRODUCTION);
+  const guard = cookieOriginGuard(PRODUCTION, () => undefined);
 
   for (const path of [
     HOSTED_SERVICE_PATH.GITHUB_INSTALLED,
@@ -146,7 +139,7 @@ test("every other path is guarded, a provider's return and another spelling of B
 });
 
 test("production holds foreign every origin Better Auth trusts beyond its own", async () => {
-  const guard = cookieOriginGuard(PRODUCTION);
+  const guard = cookieOriginGuard(PRODUCTION, () => undefined);
 
   for (const origin of [PREVIEW_ORIGIN, PREVIEW_BRANCH_ORIGIN, DEV_SERVER_ORIGIN]) {
     assert.deepEqual(await verdict(guard, cookiePost(COOKIE_ROUTE, { origin })), REFUSED, origin);
@@ -154,7 +147,7 @@ test("production holds foreign every origin Better Auth trusts beyond its own", 
 });
 
 test("a cookie POST from an agent's preview page is let through to that same preview host alone", async () => {
-  const guard = cookieOriginGuard(PRODUCTION);
+  const guard = cookieOriginGuard(PRODUCTION, () => undefined);
   const preview = "https://acme-42-abcdef.vespin.page";
   const other = "https://acme-43-abcdef.vespin.page";
 
@@ -180,17 +173,33 @@ test("a cookie POST from an agent's preview page is let through to that same pre
   );
 });
 
-test("a refusal is logged with its path and origin alone, and nothing of its query or cookie", () => {
-  const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
-  const guard = cookieOriginGuard(PRODUCTION);
+it.effect(
+  "a refusal is counted and logged by its status, reason, and declared path, and nothing of its address, origin, or cookie",
+  () =>
+    Effect.gen(function* () {
+      const reports: Effect.Effect<void>[] = [];
+      const guard = cookieOriginGuard(PRODUCTION, (refused) => reports.push(refused));
 
-  guard(cookiePost(`${COOKIE_ROUTE}?token=query-secret`, { origin: FOREIGN_ORIGIN }));
+      const sent = yield* sentTelemetry(
+        Effect.suspend(() => {
+          guard(cookiePost(`${COOKIE_ROUTE}?token=query-secret`, { origin: FOREIGN_ORIGIN }));
+          guard(cookiePost("/api/path-secret", { origin: FOREIGN_ORIGIN }));
+          guard(cookiePost(COOKIE_ROUTE, { origin: PRODUCTION_ORIGIN }));
 
-  const logged = warn.mock.calls.flat().join("\n");
-  assert.deepEqual(logged.match(QUOTED_VALUE), [
-    JSON.stringify(COOKIE_ROUTE),
-    JSON.stringify(FOREIGN_ORIGIN),
-  ]);
-  assert.equal(logged.includes("query-secret"), false, logged);
-  assert.equal(logged.includes("session-cookie-value"), false, logged);
-});
+          return Effect.all(reports, { discard: true });
+        }),
+      );
+
+      const refused = { status: HOSTED_HTTP_STATUS.FORBIDDEN, reason: "cross_site_cookie" };
+      const message = "a request was refused early";
+
+      assert.deepEqual(sent.warnings, [
+        { message, ...refused, path: COOKIE_ROUTE },
+        { message, ...refused, path: "other" },
+      ]);
+      assert.deepEqual(
+        sent.metrics("app.http.early_refusals").map(({ attributes }) => attributes),
+        [refused, refused],
+      );
+    }),
+);
