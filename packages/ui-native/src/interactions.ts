@@ -29,6 +29,7 @@ const MODIFIER = {
   ROW_HEARD: "vespinRowHeard",
   HEADER_MENU: "vespinHeaderMenu",
   ROW_TIME: "vespinRowTime",
+  CODE_WORDS: "vespinCodeWords",
   WORKING_BREATH: "vespinWorkingBreath",
   DICTATION_WAVE: "vespinDictationWave",
   SPARED_MARKS: "vespinSparedMarks",
@@ -43,6 +44,12 @@ export type BarKind = (typeof BAR_KIND)[keyof typeof BAR_KIND];
 
 export function rowTime(at: number): ModifierConfig {
   return createModifier(MODIFIER.ROW_TIME, { at });
+}
+
+export function codeWords(
+  pieces: readonly { readonly text: string; readonly ink?: string | undefined }[],
+): ModifierConfig {
+  return createModifier(MODIFIER.CODE_WORDS, { pieces });
 }
 
 export function workingBreath(): ModifierConfig {

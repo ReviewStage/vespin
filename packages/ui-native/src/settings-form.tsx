@@ -72,7 +72,7 @@ import { GLYPH, type Glyph, glyphImage } from "./glyph.js";
 import { actContent, GlyphImage, LookIcon, menuActContent } from "./glyph-label.js";
 import { BUZZ, buzz } from "./haptics.js";
 import type { IntegrationMarkAsset } from "./integration-marks.js";
-import { keepsPlace, type OpensOn, opensOnRow, softTopEdge } from "./interactions.js";
+import { codeWords, keepsPlace, type OpensOn, opensOnRow, softTopEdge } from "./interactions.js";
 import { useRowInset } from "./layout-margin.js";
 import {
   actionButton,
@@ -917,21 +917,21 @@ function SwiftScriptRow({ name, script, language }: ScriptRowProps) {
       {name === undefined ? null : <Text modifiers={[foregroundStyle(colors.TEXT)]}>{name}</Text>}
       <Text
         modifiers={[
+          ...(runs.length === 0
+            ? []
+            : [
+                codeWords(
+                  codePieces(script, runs).map(({ text, style }) => ({
+                    text,
+                    ink: style === undefined ? undefined : syntax[style],
+                  })),
+                ),
+              ]),
           font({ textStyle: TYPE_ROLE.ROW_LINE, design: "monospaced" }),
           foregroundStyle(colors.TEXT_BODY),
         ]}
       >
-        {runs.length === 0
-          ? script
-          : codePieces(script, runs).map(({ start, text, style }) => {
-              const ink = style === undefined ? undefined : syntax[style];
-
-              return (
-                <Text key={start} modifiers={ink === undefined ? [] : [foregroundStyle(ink)]}>
-                  {text}
-                </Text>
-              );
-            })}
+        {script}
       </Text>
     </VStack>
   );
