@@ -451,9 +451,20 @@ it.effect("a read closed in the window opens on its last rows, kept until its st
     const again = open();
     expect(again.snapshot()).toEqual({ rows: SUGGESTED, kept: true });
 
-    const stopAgain = again.subscribe(() => undefined);
-    yield* settled;
-    expect(again.snapshot()).toEqual({ rows: SUGGESTED, kept: true });
+    const openOnNothing = Effect.gen(function* () {
+      const stopOpened = again.subscribe(() => undefined);
+      yield* settled;
+      tells.get("a")?.(suggestedEvent(undefined));
+      yield* settled;
+      expect(again.snapshot()).toEqual({ rows: SUGGESTED, kept: true });
+
+      return stopOpened;
+    });
+
+    (yield* openOnNothing)();
+    expect(open().snapshot()).toEqual({ rows: SUGGESTED, kept: true });
+
+    const stopAgain = yield* openOnNothing;
     tells.get("a")?.(suggestedEvent(RESUGGESTED));
     yield* settled;
     expect(again.snapshot()).toEqual({ rows: RESUGGESTED });
@@ -463,6 +474,24 @@ it.effect("a read closed in the window opens on its last rows, kept until its st
     expect(again.snapshot()).toBeUndefined();
     stopAgain();
     expect(open().snapshot()).toBeUndefined();
+  }).pipe(Effect.scoped),
+);
+
+it.effect("a reopened read the host refuses shows the refusal in place of its last rows", () =>
+  Effect.gen(function* () {
+    const { tells, transport } = yield* standing;
+    const read = transport.liveRead(LIVE_READ.AGENT_SUGGESTION, suggestionOf("a"));
+    const stop = read.subscribe(() => undefined);
+    yield* settled;
+    tells.get("a")?.(suggestedEvent(SUGGESTED));
+    yield* settled;
+    stop();
+
+    read.subscribe(() => undefined);
+    yield* settled;
+    tells.get("a")?.({ slice: LIVE_READ.AGENT_SUGGESTION, read: { failed: true } });
+    yield* settled;
+    expect(read.snapshot()).toEqual({ failed: true });
   }).pipe(Effect.scoped),
 );
 

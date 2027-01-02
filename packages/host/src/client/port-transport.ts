@@ -72,9 +72,21 @@ export function portTransport({
       (unhear) => Effect.sync(unhear),
     );
 
-    const keepRecent = (key: string) => {
+    const answerOf = (key: string): LiveReadEvent | undefined => {
       // SAFETY: a follow's stream yields its own events, by `followProcedureOf`.
-      const event = (streamed.get(key) as LiveReadEvent | undefined) ?? reopened.get(key);
+      const event = streamed.get(key) as LiveReadEvent | undefined;
+
+      if (!reopened.has(key)) return event;
+      const hostAnswered = event?.read?.rows !== undefined || event?.read?.failed === true;
+
+      if (!hostAnswered) return undefined;
+      reopened.delete(key);
+
+      return event;
+    };
+
+    const keepRecent = (key: string) => {
+      const event = answerOf(key) ?? reopened.get(key);
       reopened.delete(key);
 
       if (event === undefined) return;
@@ -122,8 +134,7 @@ export function portTransport({
           return stored.snapshot();
         }
 
-        // SAFETY: a follow's stream yields its own events, by `followProcedureOf`.
-        const live = streamed.get(key) as LiveReadEvent | undefined;
+        const live = answerOf(key);
 
         if (live?.slice === read) {
           // SAFETY: an event names its slice, and carries that slice's read at the follow's own key.
