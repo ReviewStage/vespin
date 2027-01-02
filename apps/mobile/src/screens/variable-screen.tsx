@@ -10,7 +10,6 @@ import {
   variableSealTitle,
 } from "@repo/features/cloud-environment-words";
 import { loadingWords } from "@repo/features/words";
-import { WORKSPACE_ENVIRONMENT_BOUNDS } from "@repo/features/workspace-environment-wire";
 import type { AppWorkspaceVariable } from "@repo/host/app-state";
 import {
   ActionRow,
@@ -29,6 +28,7 @@ import {
   WORDS_LOOK,
   WordsField,
 } from "@repo/ui-native";
+import { WORKSPACE_ENVIRONMENT_BOUNDS } from "@repo/wire/workspace-environment";
 import { type ReactNode, useState } from "react";
 import { useCloseSheet } from "../close-sheet.js";
 import { copyWords } from "../copy-words.js";

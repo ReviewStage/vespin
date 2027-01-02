@@ -1,7 +1,7 @@
+import { laterChangeRequestSchema, laterPutRequestSchema } from "@repo/wire/later";
 import { Schema as EffectSchema } from "effect";
 import { operationsContract } from "./contract/operations.js";
 import { answerView } from "./hosted-failure.js";
-import { laterChangeRequestSchema, laterPutRequestSchema } from "./later-wire.js";
 
 const laterContract = operationsContract.later;
 

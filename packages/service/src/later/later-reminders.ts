@@ -55,11 +55,9 @@ function isOpenAsk(messageId: AnyPgColumn): SQL {
   );
 }
 
-const SET_ASIDE = and(
-  isNull(REMINDED.remindAt),
-  isNull(REMINDED.completedAt),
-  isOpenAsk(REMINDED.messageId),
-);
+const UNTIMED = and(isNull(REMINDED.remindAt), isNull(REMINDED.completedAt));
+
+const SET_ASIDE = and(UNTIMED, isOpenAsk(REMINDED.messageId));
 
 function setAsideOf(readerId: string, thread: ThreadMessages): SQL<boolean> {
   return sql<boolean>`exists (${queryBuilder
@@ -91,6 +89,31 @@ export function laterReminderOf(readerId: string, thread: ThreadMessages): Remin
     chatId: sql<string | null>`${earliestOf(readerId, thread, sql`${REMINDED_MESSAGE.chatId}`)}`,
     setAside: setAsideOf(readerId, thread),
   };
+}
+
+function earliestIn(column: SQL): SQL {
+  return sql`(array_agg(${column} order by ${REMINDED.remindAt}, ${REMINDED_MESSAGE.seq}) filter (where ${OPEN}))[1]`;
+}
+
+export function laterReminderRow(readerId: string, thread: ThreadMessages): SQL {
+  return sql`${queryBuilder
+    .select({
+      remindAt: earliestIn(sql`${REMINDED.remindAt}`).as("remind_at"),
+      messageId: earliestIn(sql`${REMINDED_MESSAGE.id}::text`).as("message_id"),
+      setAside: sql`coalesce(bool_or(${and(UNTIMED, isNotNull(OPEN_ASKED.id))}), false)`.as(
+        "set_aside",
+      ),
+    })
+    .from(REMINDED)
+    .innerJoin(REMINDED_MESSAGE, eq(REMINDED_MESSAGE.id, REMINDED.messageId))
+    .leftJoin(
+      OPEN_ASKED,
+      and(
+        eq(OPEN_ASKED.id, REMINDED_MESSAGE.itemId),
+        eq(OPEN_ASKED.openAskMessageId, REMINDED_MESSAGE.id),
+      ),
+    )
+    .where(and(eq(REMINDED.userId, readerId), thread(REMINDED_MESSAGE)))}`;
 }
 
 function threadMessageIds(thread: ThreadMessages) {

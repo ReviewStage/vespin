@@ -200,10 +200,6 @@ export function replyFromWords(agent: string, lead?: string): string {
 
 export const REFRESH_FAILED_WORDS = "Could not refresh";
 
-export function offlineRefusedWords(count: number): string {
-  return `Could not save ${countWords(count, { one: "change", many: "changes" })} you made offline.`;
-}
-
 export const ACT_UNREACHED_WORDS =
   "Could not connect. Check your internet connection and try again.";
 

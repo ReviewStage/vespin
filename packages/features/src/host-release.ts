@@ -30,7 +30,7 @@ export interface HostRelease {
   };
 }
 
-export const HOST_RELEASE: HostRelease | undefined = {
+export const HOST_RELEASE: HostRelease = {
   VERSION: "0.38.0",
   SHA256: {
     [HOST_TARGET.LINUX_X64]: "8cc89f74da1d000dcc8a5c5ed9a4e5d56c857d56541e28cd1ef62f9efe36f6e5",

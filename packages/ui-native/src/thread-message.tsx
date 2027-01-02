@@ -453,7 +453,7 @@ export function HeldAsk({ card, waiting }: { readonly card: ReactNode; readonly 
   );
 }
 
-export function WriterFace({ writer }: { readonly writer: ThreadWriter }) {
+function WriterFace({ writer }: { readonly writer: ThreadWriter }) {
   const size = MARK_SIZE.CHAT_FACE;
 
   if (writer.manager !== undefined)

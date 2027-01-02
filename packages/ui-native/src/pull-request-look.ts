@@ -1,3 +1,4 @@
+import { STATUS_TONE } from "@repo/brand/status-tone";
 import {
   CHECK_STATE,
   CHECK_SUMMARY,
@@ -10,7 +11,6 @@ import {
 import { GITHUB_LINE_MARK, type GitHubLineMark } from "@repo/features/transcript-lines";
 import { GLYPH, type MarkLook } from "./glyph.js";
 import { PULL_REQUEST_LOOK } from "./inbox-line-model.js";
-import { STATUS_TONE } from "./tokens/status-tone.js";
 
 export const CHECK_LOOK = {
   [CHECK_STATE.FAILED]: { symbol: GLYPH.REMOVE, tone: STATUS_TONE.DANGER },

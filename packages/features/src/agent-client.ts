@@ -4,15 +4,26 @@ import {
   type UnparsedWireValue,
   unparsedWire,
 } from "@repo/wire";
+import type { AccountPreferencesAnswerWire } from "@repo/wire/account";
+import type { AgentVariablesSaveRequest } from "@repo/wire/agent-environment";
+import type { BillingRefusal } from "@repo/wire/agents";
 import {
   MANAGER_PHOTO_REFUSAL,
+  type ManagerCreateRequest,
   type ManagerPhotoAnswer,
   type ManagerPhotoRefusal,
   type ManagerPhotoRequest,
+  managerCreateRequestSchema,
   managerPhotoAnswerSchema,
 } from "@repo/wire/agents";
+import { dictationRequestSchema } from "@repo/wire/dictation";
 import { readEither } from "@repo/wire/effect";
 import { type AttachmentUploadAnswer, attachmentUploadAnswerSchema } from "@repo/wire/messages";
+import { SENT_QUERY, sentRequestSchema } from "@repo/wire/sent";
+import {
+  SLACK_MEMBER_TOKEN_QUERY,
+  slackMemberTokenRequestSchema,
+} from "@repo/wire/slack-member-token";
 import { Effect, Option, Result, Schema } from "effect";
 import type * as HttpClient from "effect/http/HttpClient";
 import {
@@ -22,7 +33,6 @@ import {
   type HostedServiceOptions,
   jsonOf,
 } from "./account-call.js";
-import type { AccountPreferencesAnswerWire } from "./account-wire.js";
 import {
   type AgentPermissionModeRequest,
   type ApprovalAnswerRequest,
@@ -30,7 +40,6 @@ import {
   approvalAnswerRequestSchema,
 } from "./agent-approval-wire.js";
 import type { AgentEnvironmentAnswerView } from "./agent-environment-view.js";
-import type { AgentVariablesSaveRequest } from "./agent-environment-wire.js";
 import type { AgentFollowersAnswerView } from "./agent-followers-view.js";
 import {
   AGENT_ARCHIVE_RENAMES,
@@ -186,10 +195,8 @@ import {
   type RefusedDevice,
   TRANSCRIPT_PARTS_QUERY,
 } from "./agent-wire.js";
-import type { BillingRefusal } from "./billing-refusal-wire.js";
 import { HOSTED_REFUSAL_DATA, refusalCarriesData } from "./contract/errors.js";
 import { operationsContract } from "./contract/operations.js";
-import { dictationRequestSchema } from "./dictation-wire.js";
 import { FAILURE_FACT, type FailureFacts } from "./failure-facts.js";
 import { githubTokenSaveRequestSchema } from "./github-token-wire.js";
 import {
@@ -260,7 +267,6 @@ import {
   managerChatThreadDeleteRequestSchema,
 } from "./manager-chat-live.js";
 import type { ManagerMembersAnswerView, ManagerServersAnswerView } from "./manager-members-view.js";
-import { type ManagerCreateRequest, managerCreateRequestSchema } from "./manager-wire.js";
 import { MEMORY_QUERY } from "./memory-wire.js";
 import type { LinkedMessageKey } from "./message-preview-wire.js";
 import {
@@ -291,7 +297,6 @@ import {
 } from "./push-device-wire.js";
 import type { ReadMark } from "./read-mark.js";
 import type { RepositoryUnreached } from "./repository-reach-wire.js";
-import { SENT_QUERY, sentRequestSchema } from "./sent-wire.js";
 import { imageAnswerOf, servedGitHubImage, servedRefusal, unansweredCall } from "./served-bytes.js";
 import {
   agentBackgroundPath,
@@ -318,10 +323,6 @@ import {
   slackManagerAppListRequestSchema,
   slackManagerAppRenameRequestSchema,
 } from "./slack-manager-app-wire.js";
-import {
-  SLACK_MEMBER_TOKEN_QUERY,
-  slackMemberTokenRequestSchema,
-} from "./slack-member-token-wire.js";
 import {
   SOUND_CLIP_QUERY,
   soundAddRequestSchema,

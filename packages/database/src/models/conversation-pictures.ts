@@ -4,7 +4,6 @@ import {
   conversationMediaTypeSchema,
   type KeptPicture,
 } from "@repo/features/conversation-picture-wire";
-import { PICTURE_TYPE, type PictureType, pictureTypeSchema } from "@repo/features/picture-wire";
 import {
   type RecordingComparisonWire,
   type RecordingMark,
@@ -19,6 +18,7 @@ import {
   playableVideoTypeSchema,
 } from "@repo/features/video-signature";
 import { MESSAGE_ROLE, readingUnknownAs } from "@repo/wire";
+import { PICTURE_TYPE, type PictureType, pictureTypeSchema } from "@repo/wire/task-files";
 import {
   and,
   desc,
@@ -35,7 +35,7 @@ import type { AnyPgColumn, SelectedFields } from "drizzle-orm/pg-core";
 import { DateTime, Effect, Option, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
 import { Database, queryBuilder } from "../core/query.js";
-import { findRowOption, findRows, type RowOf } from "../core/rows.js";
+import { findRows, type RowOf } from "../core/rows.js";
 import { agentTable } from "../schemas/agent.js";
 import { attachment, servedColumns } from "../schemas/attachment.js";
 import { messagePart } from "../schemas/message-part.js";
@@ -377,23 +377,35 @@ const STORED_FILE_ROW_DECODERS = {
   blobKey: Schema.String,
 };
 
-const findStoredFile = findRowOption({
-  Request: Schema.Struct({ conversationId: Schema.String, id: Schema.String }),
+const findStoredFiles = findRows({
+  Request: Schema.Struct({ conversationId: Schema.String, ids: Schema.Array(Schema.String) }),
   decode: STORED_FILE_ROW_DECODERS,
-  execute: ({ conversationId, id }) =>
+  execute: ({ conversationId, ids }) =>
     Database.use((db) =>
       db
         .select({ id: attachment.id, blobKey: attachment.blobKey, byteCount: attachment.byteCount })
         .from(attachment)
-        .where(and(eq(attachment.conversationId, conversationId), eq(attachment.id, id))),
+        .where(and(eq(attachment.conversationId, conversationId), inArray(attachment.id, ids))),
     ),
 });
+
+export function readConversationStoredFiles(
+  conversationId: string,
+  ids: readonly string[],
+): TaskStoreEffect<ReadonlyMap<string, StoredAttachment>> {
+  return Effect.map(
+    findStoredFiles({ conversationId, ids }),
+    (rows) => new Map(rows.map((row) => [row.id, row])),
+  );
+}
 
 export function readConversationStoredFile(
   conversationId: string,
   id: string,
 ): TaskStoreEffect<Option.Option<StoredAttachment>> {
-  return findStoredFile({ conversationId, id });
+  return Effect.map(readConversationStoredFiles(conversationId, [id]), (stored) =>
+    Option.fromNullishOr(stored.get(id)),
+  );
 }
 
 export function readServedConversationPicture(

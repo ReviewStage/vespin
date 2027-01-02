@@ -106,29 +106,26 @@ function ChatPhoto({
 }): React.JSX.Element {
   const id = useId();
   const tone = useDrawnDark() ? PHOTO_TONES.DARK : PHOTO_TONES.LIGHT;
-  const asUploaded = background.dark === background.light;
 
   return (
     <>
-      {asUploaded ? (
-        <svg className="absolute size-0" aria-hidden="true" focusable="false">
-          <filter id={id} x="0" y="0" width="1" height="1" colorInterpolationFilters="sRGB">
-            <feGaussianBlur stdDeviation={PHOTO_BLUR} />
-            <feColorMatrix type="saturate" values={String(PHOTO_SATURATION)} />
-            <feComponentTransfer>
-              <feFuncR type="gamma" {...tone} />
-              <feFuncG type="gamma" {...tone} />
-              <feFuncB type="gamma" {...tone} />
-              <feFuncA type="linear" slope="0" intercept="1" />
-            </feComponentTransfer>
-          </filter>
-        </svg>
-      ) : null}
+      <svg className="absolute size-0" aria-hidden="true" focusable="false">
+        <filter id={id} x="0" y="0" width="1" height="1" colorInterpolationFilters="sRGB">
+          <feGaussianBlur stdDeviation={PHOTO_BLUR} />
+          <feColorMatrix type="saturate" values={String(PHOTO_SATURATION)} />
+          <feComponentTransfer>
+            <feFuncR type="gamma" {...tone} />
+            <feFuncG type="gamma" {...tone} />
+            <feFuncB type="gamma" {...tone} />
+            <feFuncA type="linear" slope="0" intercept="1" />
+          </feComponentTransfer>
+        </filter>
+      </svg>
       <ManagerPhoto
         agentId={agentId}
         background={background}
         className="block size-full object-cover"
-        filter={asUploaded ? `url(#${id})` : undefined}
+        filter={`url(#${id})`}
       />
     </>
   );

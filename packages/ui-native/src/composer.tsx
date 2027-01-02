@@ -47,6 +47,7 @@ import type { CaretAtWord, CaretBareContext } from "./caret-at-word.js";
 import { ComposerHoldProvider, useHeldWhile } from "./composer-hold.js";
 import { composerFieldInsets, pillStandsApart } from "./composer-model.js";
 import { type ComposerSend, type ComposerSendLater, pressSend } from "./composer-press.js";
+import { DICTATION_PHASE, type DictationPhase } from "./dictation-model.js";
 import { levelOfPower, WAVE_SAMPLE_MS } from "./dictation-wave-model.js";
 import { useDockAbove } from "./dock-chips.js";
 import { useSaySent } from "./dock-latest.js";
@@ -257,15 +258,6 @@ type ComposerProps = {
       }
     | undefined;
 };
-
-export const DICTATION_PHASE = {
-  IDLE: "idle",
-  RECORDING: "recording",
-  TRANSCRIBING: "transcribing",
-  SENDING: "sending",
-} as const;
-
-export type DictationPhase = (typeof DICTATION_PHASE)[keyof typeof DICTATION_PHASE];
 
 export interface ComposerDictation {
   readonly phase: DictationPhase;

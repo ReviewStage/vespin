@@ -5,9 +5,15 @@ import {
   settleTurnDescriptionNotes,
 } from "@repo/database/models/agent-store";
 import { INBOX_TOOL } from "@repo/features/inbox-wire";
-import { pictureTypeSchema } from "@repo/features/picture-wire";
 import type { SandboxRegistry } from "@repo/sandbox";
-import { ACTION_RESULT_STATUS, isRecord, type UnparsedWireValue, unparsedWire } from "@repo/wire";
+import {
+  ACTION_RESULT_STATUS,
+  isRecord,
+  type UnparsedWireValue,
+  unparsedWire,
+  type WireRecord,
+} from "@repo/wire";
+import { pictureTypeSchema } from "@repo/wire/task-files";
 import { Effect, Exit, Option, Result, Schema } from "effect";
 import type { HttpClient } from "effect/http";
 import { DRAFT_MCP_SERVER_TOOL, runDraftMcpServer } from "../../custom-mcp/draft-tool.js";
@@ -275,7 +281,7 @@ export interface CatalogTool<Name extends string = string> {
   readonly name: Name;
   readonly description: string;
   readonly input: Schema.Top;
-  readonly inputSchema: object;
+  readonly inputSchema: WireRecord;
   readonly gates?: readonly ToolGate[];
   readonly loadsFirstFor?: LoadsFirstFor;
   readonly closedFor?: readonly { readonly gate: ToolGate; readonly refusal: string }[];

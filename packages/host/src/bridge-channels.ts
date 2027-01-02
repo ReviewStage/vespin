@@ -3,8 +3,6 @@ export const WINDOW_LINE = "app:window-line";
 export const BRIDGE_CHANNEL = {
   requestAppState: { kind: "invoke", channel: WINDOW_LINE },
   notifyReady: { kind: "send", channel: "app:renderer-ready" },
-  pageTaskList: { kind: "send", channel: WINDOW_LINE },
-  wantTaskListRows: { kind: "send", channel: WINDOW_LINE },
   reportOnline: { kind: "send", channel: "app:network-online" },
   grantDroppedFiles: { kind: "send", channel: "app:dropped-files-grant" },
   readDroppedFile: { kind: "invoke", channel: "app:dropped-file-read" },

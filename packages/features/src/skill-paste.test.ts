@@ -1,5 +1,5 @@
+import { SKILL_PASTE_KIND } from "@repo/wire/installed-skills";
 import { describe, expect, it } from "vitest";
-import { SKILL_PASTE_KIND } from "./installed-skill-route-wire.js";
 import { parseSkillPaste } from "./skill-paste.js";
 
 describe("parseSkillPaste", () => {

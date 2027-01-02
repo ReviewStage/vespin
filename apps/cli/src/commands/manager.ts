@@ -7,9 +7,9 @@ import {
   MANAGER_TEMPLATES,
   type ManagerTemplate,
 } from "@repo/features/manager-templates";
-import { managerCreateRequestSchema } from "@repo/features/manager-wire";
 import { type ModelChoice, modelChoiceSchema } from "@repo/features/models-wire";
 import { PRODUCT_NAME } from "@repo/features/product-name";
+import { managerCreateRequestSchema } from "@repo/wire/agents";
 import { Effect, Option, Result, Schema } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
 import { memberNamed } from "../members.js";

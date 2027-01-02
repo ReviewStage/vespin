@@ -1956,6 +1956,55 @@ it.layer(getTestDB())(
           );
         }),
       );
+
+      it.effect("leave a manager made in some once its migration runs, and no coding agent", () =>
+        Effect.gen(function* () {
+          const client = yield* SqlClient.SqlClient;
+          const owner = yield* openAccount;
+          const workspace = yield* openWorkspace(owner);
+          const held = ["acme/api", "acme/web"];
+
+          const coder = yield* startedIn(owner, workspace, "acme/api", [
+            { repository: "acme/web" },
+          ]);
+
+          const manager = yield* startedIn(owner, workspace, "acme/api", [
+            { repository: "acme/web" },
+          ]);
+
+          yield* Database.use((db) =>
+            db
+              .update(agentTable)
+              .set({ kind: AGENT_KIND.MANAGER })
+              .where(eq(agentTable.id, manager)),
+          );
+
+          const named = (id: string) =>
+            Effect.map(
+              Database.use((db) =>
+                db
+                  .select({ repository: agentRepository.repository })
+                  .from(agentRepository)
+                  .where(eq(agentRepository.agentId, id))
+                  .orderBy(asc(agentRepository.position)),
+              ),
+              (rows) => rows.map((each) => each.repository),
+            );
+
+          assert.deepEqual(yield* named(manager), held);
+
+          const statements = yield* migrationStatements(
+            "20270102021244_manager_repositories_clear",
+          );
+
+          for (const _run of ["first", "second"]) {
+            yield* Effect.forEach(statements, (statement) => client.unsafe(statement));
+
+            assert.deepEqual(yield* named(manager), []);
+            assert.deepEqual(yield* named(coder), held);
+          }
+        }),
+      );
     });
 
     describe("a cloud agent's runner record", () => {

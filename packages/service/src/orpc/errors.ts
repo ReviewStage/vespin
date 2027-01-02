@@ -1,10 +1,10 @@
 import { COMMON_ERROR_STATUS_MAP } from "@orpc/openapi";
 import { type AnyProcedure, ORPCError } from "@orpc/server";
 import { localAgentRefusalSchema, refusedDeviceSchema } from "@repo/features/agent-wire";
-import { billingRequiredDataSchema } from "@repo/features/billing-refusal-wire";
-import { installedSkillRefusedDataSchema } from "@repo/features/installed-skill-route-wire";
 import { MODEL_PROVIDER } from "@repo/features/models-wire";
 import { repositoryUnreachedSchema } from "@repo/features/repository-reach-wire";
+import { billingRequiredDataSchema } from "@repo/wire/agents";
+import { installedSkillRefusedDataSchema } from "@repo/wire/installed-skills";
 import { Cause, type Context, Data, Effect, ErrorReporter, Schema } from "effect";
 import { ADMIN_REFUSAL_STATUS } from "../admin/http-effect.js";
 import { HOSTED_REFUSAL, HOSTED_REFUSAL_STATUS } from "../http/http-effect.js";

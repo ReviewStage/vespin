@@ -1,5 +1,5 @@
 import type { AgentDefaultMachineAnswerView } from "@repo/features/agent-view";
-import type { WorkspaceToolsAnswer } from "@repo/features/workspace-tools-wire";
+import type { WorkspaceToolsAnswer } from "@repo/wire/agents";
 import { Effect } from "effect";
 import { type KeyedFetchedWrite, keyedFetchedKind } from "./fetch-beside.js";
 

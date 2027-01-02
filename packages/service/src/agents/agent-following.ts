@@ -8,8 +8,8 @@ import {
   setAgentFollowerMachines,
   unfollowAgent,
 } from "@repo/database/models/agent-follower-store";
-import type { AgentFollowersAnswer, AgentFollowerWire } from "@repo/features/agent-followers-wire";
 import { Viewer } from "@repo/wire";
+import type { AgentFollowersAnswer, AgentFollowerWire } from "@repo/wire/agent-followers";
 import { Effect, Option, Result } from "effect";
 import {
   HOSTED_REFUSAL,

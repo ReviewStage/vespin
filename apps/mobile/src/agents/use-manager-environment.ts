@@ -3,10 +3,10 @@ import {
   agentVariablesRefusedWords,
   MANAGER_VARIABLES_WORDS,
 } from "@repo/features/agent-environment-view";
-import type { WorkspaceEnvironmentAnswer } from "@repo/features/workspace-environment-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import { selectAccountId } from "@repo/host/app-state-reads";
 import { BUZZ } from "@repo/ui-native";
+import type { WorkspaceEnvironmentAnswer } from "@repo/wire/workspace-environment";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useHostActs } from "../host/host-provider.js";
 import { useAppState } from "../host/use-app-state.js";

@@ -1,4 +1,3 @@
-import type { InstalledSkillSummary } from "@repo/features/installed-skill-route-wire";
 import {
   INSTALLED_SKILL_SCOPE,
   INSTALLED_SKILL_SOURCE,
@@ -8,6 +7,7 @@ import {
 import { type SkillInstall, skillInstallOf } from "@repo/features/skill-install";
 import type { SkillOption } from "@repo/features/skill-mention";
 import { TASK_SKILL_SOURCE_OF_SCOPE } from "@repo/features/task-wire";
+import type { InstalledSkillSummary } from "@repo/wire/installed-skills";
 
 const SCOPE_WORDS = {
   [INSTALLED_SKILL_SCOPE.PERSONAL]: "For you",

@@ -102,7 +102,11 @@ export {
   useShownChatBackground,
 } from "./chat-background.js";
 
-export { ChatBackgroundRow } from "./chat-background-row.js";
+export {
+  CHAT_BACKGROUND,
+  ChatBackgroundRow,
+  type ChatBackgroundShown,
+} from "./chat-background-row.js";
 
 export {
   type ChatMessageMenu,
@@ -169,8 +173,6 @@ export {
   type ComposerPills,
   type ComposerSaving,
   type ComposerSendAs,
-  DICTATION_PHASE,
-  type DictationPhase,
 } from "./composer.js";
 
 export { useComposerField } from "./composer-field.js";
@@ -201,6 +203,8 @@ export {
   type ThreadComment,
   ThreadRow,
 } from "./conversation-rows.js";
+
+export { DICTATION_PHASE, type DictationPhase } from "./dictation-model.js";
 
 export { combinedDictationWords } from "./dictation-wave-model.js";
 
@@ -246,11 +250,15 @@ export {
   type UnsentMessageRowProps,
 } from "./drafts-sent-row.js";
 
+export type { FeedCardEarlier } from "./earlier-replies-row.js";
+
 export { EditHistorySheet } from "./edit-history-sheet.js";
 
 export { EmojiTonesProvider, useEmojiTones } from "./emoji-tones.js";
 
 export { EmptyState, NoSelection, TRY_AGAIN_WORDS } from "./empty-state.js";
+
+export { fabricQuickAddRows } from "./fabric-quick-add.js";
 
 export { type FaceLost, FaceLostProvider } from "./face-lost.js";
 
@@ -259,27 +267,6 @@ export {
   failureAlertWords,
   type OfflineAlertGate,
 } from "./failure-alert-model.js";
-
-export {
-  FEED_CARD_LOOK,
-  FeedCard,
-  type FeedCardEarlier,
-  type FeedCardLook,
-  type FeedCardMessage,
-  FeedNotice,
-  type FeedPlaceMark,
-  FeedReplyPress,
-} from "./feed-card.js";
-
-export {
-  FEED_FOOT,
-  type FeedCardSlice,
-  type FeedFoot,
-  feedCardSlice,
-  feedFootOf,
-} from "./feed-card-model.js";
-
-export { FeedList, type FeedListSection, type FeedReadFailure } from "./feed-list.js";
 
 export { emptySecretsAndRelease, fieldsStand, releaseFields } from "./field-focus.js";
 
@@ -340,7 +327,7 @@ export { changeSignal, type HeldValue, heldValue, useHeldValue } from "./held-va
 
 export { type HomeTileShown, HomeTiles } from "./home-tiles.js";
 
-export { HostedCard } from "./hosted-views.js";
+export { HostedCard, HostedPage } from "./hosted-views.js";
 
 export { INBOX_LINE_LOOK, PULL_REQUEST_LOOK } from "./inbox-line-model.js";
 
@@ -349,8 +336,6 @@ export { InlineHost } from "./inline-host.js";
 export { INTEGRATION_MARK_ASSET, type IntegrationMarkAsset } from "./integration-marks.js";
 
 export type { DroppedFile, DroppedPictures, RowDrop, TakeDroppedPictures } from "./interactions.js";
-
-export { Island } from "./island.js";
 
 export {
   type HeldPicture,
@@ -499,6 +484,8 @@ export { LOADING_ROW_LOOK } from "./native-form-rows.js";
 
 export { MarksInFront } from "./native-marks.js";
 
+export { NativeProblemLine } from "./native-row-marks.js";
+
 export { NewerAskCard } from "./newer-ask-card.js";
 
 export {
@@ -523,7 +510,7 @@ export {
   type OriginMessageRead,
   OriginStripRow,
   OriginTrailStrip,
-  TaskOriginSection,
+  TaskOriginRow,
 } from "./origin-section.js";
 
 export { type PageFollowing, PageHeader, type StandingMenus } from "./page-header.js";
@@ -681,6 +668,10 @@ export { NO_GROUND, SCREEN_GROUND, Screen, type ScreenGround, Spacer } from "./s
 
 export { ScreenFailure } from "./screen-failure.js";
 
+export { hearScrolls } from "./scroll-watch.js";
+
+export type { EndedScroll } from "./scroll-watch-model.js";
+
 export { SealedPage } from "./sealed-page.js";
 
 export {
@@ -736,8 +727,6 @@ export {
   PickRows,
   PushRow,
   ReadFailedSection,
-  ROW_GROUND,
-  type RowGround,
   ScriptRow,
   SettingsForm,
   StepperRow,
@@ -833,8 +822,6 @@ export {
   swipeCardDragEnabled,
 } from "./swipe-card-model.js";
 
-export type { RowSwipes } from "./swipe-row.js";
-
 export {
   alertFailure,
   askForName,
@@ -852,6 +839,8 @@ export {
 
 export { takeDropped } from "./take-dropped.js";
 
+export { TaskHead } from "./task-head.js";
+
 export {
   AddRow,
   AgentRow,
@@ -865,7 +854,6 @@ export {
   PullRequestRow,
   RelationRow,
   SectionMoreRow,
-  TaskHead,
   ThreadLinkRow,
   VERSION_WRITER,
   VersionRow,

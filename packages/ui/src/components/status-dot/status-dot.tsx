@@ -1,5 +1,5 @@
+import { STATUS_TONE, type StatusTone } from "@repo/brand/status-tone";
 import type { ReactNode } from "react";
-import { STATUS_TONE, type StatusTone } from "../../status-tone.js";
 import { Tooltip } from "../tooltip/hint.js";
 
 export function StatusGlyph({

@@ -723,8 +723,31 @@ export const inboxMessageSync = defineSyncTable(inboxMessage, {
 
 export const readStateSync = defineSyncTable(readState, {
   topics: [
-    { kind: TOPIC.ACCOUNT, column: readState.userId },
-    { kind: TOPIC.ACCOUNT_INBOX, column: readState.userId },
+    {
+      kind: TOPIC.ACCOUNT_TASK_READ,
+      column: readState.userId,
+      when: { column: readState.targetKind, equals: READ_STATE_TARGET.TASK },
+    },
+    {
+      kind: TOPIC.ACCOUNT_TASK_READ,
+      column: readState.userId,
+      when: { column: readState.targetKind, equals: READ_STATE_TARGET.AGENT },
+    },
+    {
+      kind: TOPIC.ACCOUNT_THREAD_READ,
+      column: readState.userId,
+      when: { column: readState.targetKind, equals: READ_STATE_TARGET.MANAGER_CHAT_THREAD },
+    },
+    {
+      kind: TOPIC.ACCOUNT_COMMENT_READ,
+      column: readState.userId,
+      when: { column: readState.targetKind, equals: READ_STATE_TARGET.COMMENT_THREAD },
+    },
+    {
+      kind: TOPIC.ACCOUNT_INBOX,
+      column: readState.userId,
+      when: { column: readState.targetKind, equals: READ_STATE_TARGET.INBOX_ITEM },
+    },
     {
       through: inboxItem,
       key: inboxItem.id,

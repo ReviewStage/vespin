@@ -64,7 +64,6 @@ import {
   MANAGER_VIEW,
   MANAGER_VIEW_WORDS,
   type ManagerView,
-  managerViewOnInbox,
   shownManagerView,
 } from "@repo/features/manager-overview-model";
 import { messageReactionsOf } from "@repo/features/message-reactions";
@@ -190,10 +189,9 @@ import {
   useRef,
   useState,
 } from "react";
-import { useColorScheme } from "react-native";
 import { useAgentBox } from "../agents/agent-box.js";
 import {
-  type AgentThreadsDock,
+  type AgentAsksDock,
   type AppsDock,
   appsDockMediaIds,
   useAgentDock,
@@ -268,9 +266,8 @@ import { useFeatureFlag } from "../early-access.js";
 import { useAppState, useWorkspaces } from "../host/use-app-state.js";
 import { useTitleLinkNames } from "../inbox/preview-link-names.js";
 import { drawSetupResult } from "../inbox/setup-cards.js";
-import { useAgentThreadsLine } from "../inbox/use-agent-threads.js";
 import { useHeldRoute } from "../inbox/use-held-route.js";
-import { useAgentInboxStanding } from "../inbox/use-inbox-feed.js";
+import { useAgentAsksWaiting } from "../inbox/use-inbox-feed.js";
 import { useManagerThreads } from "../inbox/use-manager-threads.js";
 import { clientKeyOf, lineIdOf, useWaitingSend } from "../inbox/use-waiting-sends.js";
 import { useMemberFaces } from "../member-pictures.js";
@@ -310,9 +307,9 @@ import { useFieldLetGo } from "../use-field-let-go.js";
 import { PicturesProvider, useAgentPictureFiles } from "../use-pictures.js";
 import { useAgentTalk, useCallSeat } from "../voice-call.js";
 import { answerEditHead } from "./inbox-ask.js";
-import { AgentFeedBar, AgentInboxList } from "./inbox-screens.js";
 import { ManagerPinsList } from "./manager-pins-screens.js";
 import { ManagerOverviewPage } from "./manager-screens.js";
+import { ManagerViewBar } from "./manager-view-bar.js";
 import { openedVersion, PageScreen } from "./page-screens.js";
 
 const CONVERSATION_SURFACES = [SURFACE_KIND.CHAT, SURFACE_KIND.TRANSCRIPT] as const;
@@ -504,7 +501,7 @@ function AgentComposerBar({
   onTalk,
   trailing,
   dictation,
-  threads,
+  asks,
   pullRequest,
   onOpenPullRequest,
   apps,
@@ -521,7 +518,7 @@ function AgentComposerBar({
   readonly onTalk: (() => void) | undefined;
   readonly trailing: ReactNode;
   readonly dictation: ComposerDictation | undefined;
-  readonly threads: AgentThreadsDock | undefined;
+  readonly asks: AgentAsksDock | undefined;
   readonly pullRequest: AgentPullRequest | undefined;
   readonly onOpenPullRequest: (url: string) => void;
   readonly apps: AppsDock | undefined;
@@ -538,7 +535,7 @@ function AgentComposerBar({
     approvals,
     denies,
     onShowWaiting,
-    threads,
+    asks,
     pullRequest,
     onOpenPullRequest,
     apps,
@@ -621,7 +618,7 @@ function AgentComposerArea({
   trailing,
   openModels,
   modelsShown,
-  threads,
+  asks,
   pullRequest,
   onOpenPullRequest,
   apps,
@@ -643,7 +640,7 @@ function AgentComposerArea({
   readonly trailing: ReactNode;
   readonly openModels: (() => void) | undefined;
   readonly modelsShown: boolean;
-  readonly threads: AgentThreadsDock | undefined;
+  readonly asks: AgentAsksDock | undefined;
   readonly pullRequest: AgentPullRequest | undefined;
   readonly onOpenPullRequest: (url: string) => void;
   readonly apps: AppsDock | undefined;
@@ -694,7 +691,7 @@ function AgentComposerArea({
         pullRequest={pullRequest}
         onOpenPullRequest={onOpenPullRequest}
         apps={apps}
-        threads={threads}
+        asks={asks}
         archived={archived}
         onUnarchive={onUnarchive}
         firstAsk={firstAsk}
@@ -789,11 +786,9 @@ export function AgentConversationPage({
     }
   }
 
-  const waiting = useAgentThreadsLine(id, manager)?.waiting ?? 0;
-  const inbox = useAgentInboxStanding(id);
   const pinned = useManagerPins(manager ? id : undefined).threads?.length ?? 0;
   const developer = useDeveloperMode();
-  const view = managerViewOnInbox(shownManagerView(chosen, developer), inbox);
+  const view = shownManagerView(chosen, developer);
 
   if (view !== chosen) setView(view);
 
@@ -802,8 +797,6 @@ export function AgentConversationPage({
       regular && manager
         ? {
             view,
-            waiting,
-            inbox: inbox.holds,
             pinned,
             developer,
             choose: (next) => {
@@ -812,10 +805,8 @@ export function AgentConversationPage({
             },
           }
         : undefined,
-    [regular, manager, view, waiting, inbox.holds, pinned, developer],
+    [regular, manager, view, pinned, developer],
   );
-
-  if (views?.view === MANAGER_VIEW.INBOX) return <AgentInboxList id={id} views={views} />;
 
   if (views?.view === MANAGER_VIEW.CHAT_PINS) return <ManagerPinsList id={id} views={views} />;
 
@@ -874,15 +865,13 @@ function ManagerChatPhoto({
   readonly agentId: string;
   readonly photo: ManagerPhotoBackground;
 }) {
-  const pictureId = useColorScheme() === "dark" ? photo.dark : photo.light;
-
   return (
     <PicturesProvider
       owner={PICTURE_OWNER.AGENT_BACKGROUND}
       ownerId={agentId}
       kind={PRODUCT_PICTURE_KIND.AGENT}
     >
-      <ChatBackground photo={{ pictureId, peek: () => undefined }} />
+      <ChatBackground photo={photo} />
     </PicturesProvider>
   );
 }
@@ -1760,15 +1749,11 @@ const AgentConversation = memo(function AgentConversation({
     [shown?.face, agentHarness],
   );
 
-  const threadsLine = useAgentThreadsLine(id, chat);
+  const asksWaiting = useAgentAsksWaiting(id);
 
-  const openAgentInbox = () => {
+  const openAgentAsks = () => {
     notePick(PRODUCT_OPENED_FROM.DOCK_INBOX);
-    router.push(
-      chat
-        ? { pathname: onOwnTab(IOS_CATCH_UP_ROUTE), params: { agent: id } }
-        : { pathname: onOwnTab("/agents/[id]/inbox"), params: { id } },
-    );
+    router.push({ pathname: onOwnTab(IOS_CATCH_UP_ROUTE), params: { agent: id } });
   };
 
   const composerBar = !composerStands ? (
@@ -1792,10 +1777,8 @@ const AgentConversation = memo(function AgentConversation({
         undeliveredActs={undeliveredActs}
         approvals={approvals}
         onShowWaiting={showWaiting}
-        threads={
-          chat || threadsLine === undefined
-            ? undefined
-            : { line: threadsLine, onOpenInbox: openAgentInbox }
+        asks={
+          chat || asksWaiting === 0 ? undefined : { waiting: asksWaiting, onOpen: openAgentAsks }
         }
         note={note}
         onTalk={talk.onTalk}
@@ -2138,16 +2121,13 @@ const AgentConversation = memo(function AgentConversation({
         ...(openManagerOverview === undefined
           ? []
           : [{ label: MENU_WORDS.OVERVIEW, symbol: GLYPH.LIST, onPress: openManagerOverview }]),
-        ...(chat || threadsLine !== undefined
+        ...(chat || asksWaiting > 0
           ? [
               {
                 label: MENU_WORDS.INBOX,
                 symbol: GLYPH.INBOX,
-                detail:
-                  threadsLine !== undefined && threadsLine.waiting > 0
-                    ? `${threadsLine.waiting} waiting`
-                    : threadsLine?.words,
-                onPress: openAgentInbox,
+                detail: asksWaiting > 0 ? `${asksWaiting} waiting` : undefined,
+                onPress: openAgentAsks,
               },
             ]
           : []),
@@ -2247,7 +2227,7 @@ const AgentConversation = memo(function AgentConversation({
         failed={readyFailed}
       />
       {readOnly ? (
-        <AgentFeedBar
+        <ManagerViewBar
           agentId={id}
           words={MANAGER_VIEW_WORDS[MANAGER_VIEW.TRANSCRIPT]}
           views={views}

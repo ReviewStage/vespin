@@ -24,9 +24,9 @@ import {
   REACTION,
 } from "@repo/features/pull-request-write-wire";
 import { taskSummaryOf } from "@repo/features/task-list-live";
-import type { WorkspaceToolsAnswer } from "@repo/features/workspace-tools-wire";
 import { entityPool, ephemeral, NOT_KEPT } from "@repo/sync";
 import { TURN_STATUS } from "@repo/wire";
+import type { WorkspaceToolsAnswer } from "@repo/wire/agents";
 import { MANAGER_BACKGROUND_KIND } from "@repo/wire/agents";
 import { Deferred, Effect, Fiber, Queue } from "effect";
 import { vi } from "vitest";
@@ -72,7 +72,6 @@ const REFUSED = { failure: AGENT_CALL_FAILURE.NOT_PERMITTED } as const;
 const listed = Effect.gen(function* () {
   const pool = yield* entityPool({
     mintKey: () => "write-key",
-    replayRefused: Effect.void,
   });
 
   const list = yield* taskListCollections({
@@ -279,7 +278,7 @@ it.effect("a manager's photo is sent apart from its other changes and draws once
     const background = {
       kind: MANAGER_BACKGROUND_KIND.PHOTO,
       dark: "0197f3a0-0000-7000-8000-00000000000d",
-      light: "0197f3a0-0000-7000-8000-00000000000e",
+      light: "0197f3a0-0000-7000-8000-00000000000d",
     };
 
     const kept = vi.spyOn(client, "managerPhoto").mockReturnValue(Effect.succeed(REFUSED));

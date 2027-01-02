@@ -7,7 +7,6 @@ import {
   WORKSPACE_CALL_FAILURE,
   type WorkspaceCallResult,
 } from "@repo/features";
-import type { BillingDailyUsageAnswer, BillingStatusAnswer } from "@repo/features/billing-wire";
 import {
   MEDIA_COMMENTS_READ,
   PAGE_COMMENTS_READ,
@@ -62,7 +61,6 @@ import {
   type TasksCommentMarkAnswer,
 } from "@repo/features/tasks-view";
 import { WORKSPACE_ENVIRONMENT_READ } from "@repo/features/workspace-environment-live";
-import type { WorkspaceEnvironmentAnswer } from "@repo/features/workspace-environment-wire";
 import {
   type IntegrationsConfigured,
   WORKSPACE_INTEGRATIONS_READ,
@@ -80,6 +78,7 @@ import { type EntityPool, entityPool } from "@repo/sync";
 import type { WireBoundaryInput, WireRecord, WireValue } from "@repo/wire";
 import { readEither } from "@repo/wire/effect";
 import { noNetwork } from "@repo/wire/testing";
+import type { WorkspaceEnvironmentAnswer } from "@repo/wire/workspace-environment";
 import { Data, Deferred, Duration, Effect, FiberMap, Predicate, Result, type Scope } from "effect";
 import { TestClock } from "effect/testing";
 import { type AppHeldTasks, type AppHostRead, NO_KEYS_HELD } from "../app-state.js";
@@ -169,8 +168,6 @@ export interface FakeService extends TasksClient, WorkspacesClient {
   folders: Record<string, TaskTreeAnswer>;
   sandboxSetup: WorkspaceSandboxSetupAnswer | undefined;
   machines: WorkspaceMachinesAnswer | undefined;
-  billing: BillingStatusAnswer | undefined;
-  billingUsage: BillingDailyUsageAnswer | undefined;
   installScriptAnswered: Effect.Effect<void>;
   olderHistory: Record<number, DescriptionRevisionsAnswer>;
   revisions: Record<number, DescriptionRevisionAnswer["revision"]>;
@@ -179,6 +176,7 @@ export interface FakeService extends TasksClient, WorkspacesClient {
   editKeys: (string | undefined)[];
   editCause: FailureFacts;
   editAnswered: Effect.Effect<void>;
+  createAnswered: Effect.Effect<void>;
   markTxid: string | undefined;
   markUntaken: WriteUntaken | undefined;
   markKeys: (string | undefined)[];
@@ -578,8 +576,6 @@ export function fakeService(tasks: Task[]): FakeService {
     folders: {},
     sandboxSetup: undefined,
     machines: undefined,
-    billing: undefined,
-    billingUsage: undefined,
     installScriptAnswered: Effect.void,
     olderHistory: {},
     revisions: {},
@@ -639,7 +635,7 @@ export function fakeService(tasks: Task[]): FakeService {
         );
 
         return { ok: true, answer: { task: restored, txid: `txid-${seq}` } } as const;
-      }),
+      }).pipe(Effect.tap(() => service.editAnswered)),
     editAnswer: undefined,
     editUntaken: undefined,
     editKeys: [],
@@ -650,6 +646,7 @@ export function fakeService(tasks: Task[]): FakeService {
     renameUntaken: undefined,
     renameKeys: [],
     editAnswered: Effect.void,
+    createAnswered: Effect.void,
     get memberships() {
       return memberships;
     },
@@ -709,19 +706,9 @@ export function fakeService(tasks: Task[]): FakeService {
       putRunActions: unasked,
       sandboxSize: unasked,
       putSandboxSize: unasked,
-      billingStatus: () =>
-        Effect.sync(() =>
-          service.billing === undefined
-            ? UNANSWERED_WORKSPACE
-            : ({ ok: true, answer: service.billing } as const),
-        ),
+      billingStatus: unasked,
       billingMembers: unasked,
-      billingDaily: () =>
-        Effect.sync(() =>
-          service.billingUsage === undefined
-            ? UNANSWERED_WORKSPACE
-            : ({ ok: true, answer: service.billingUsage } as const),
-        ),
+      billingDaily: unasked,
       billingBreakdown: unasked,
       billingTokens: unasked,
       billingActivity: unasked,
@@ -1126,11 +1113,11 @@ export function fakeService(tasks: Task[]): FakeService {
           : { ok: true, answer: found };
       }),
     create: (request, key) =>
-      Effect.sync(() => {
+      Effect.suspend(() => {
         service.createKeys.push(key);
         service.createRequests.push(request);
 
-        return service.createAnswer;
+        return Effect.map(service.createAnswered, () => service.createAnswer);
       }),
     repositories: () =>
       Effect.succeed({ ok: false, failure: TASK_CALL_FAILURE.UNANSWERED } as const),
@@ -1267,7 +1254,6 @@ export function subject(
       kept,
       focus,
       pool,
-      offlineRefused: { clear: () => undefined },
       held: options.held,
       drafts: options.drafts,
     }).pipe(Effect.provide(noNetwork));

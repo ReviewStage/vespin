@@ -42,9 +42,7 @@ import {
   type AppInboxStarts,
   type AppManagerChat,
   type AppManagerChatThread,
-  type AppMessageSends,
   type AppPoolThreads,
-  type AppQueuedMessageSend,
   type AppRefusedMessageSend,
   type AppState,
   type AppStateDelivery,
@@ -55,7 +53,6 @@ import {
   NO_MESSAGE_SENDS,
   OWN_TRANSCRIPT,
   sharesUsageData,
-  type TaskListPagesHeard,
   withAppStateDelivery,
 } from "./app-state.js";
 import { HELD_STANDING, type HeldStanding, heldRead } from "./held-read.js";
@@ -96,11 +93,7 @@ export interface FollowedAppState {
 
 export interface AppStateBeside {
   readonly heard: (delivery: AppStateDelivery) => void;
-  readonly read: (
-    read: AppStateSnapshot,
-    taskList: TaskListParts,
-    pages: TaskListPagesHeard,
-  ) => void;
+  readonly read: (read: AppStateSnapshot, taskList: TaskListParts) => void;
 }
 
 export function followAppStateOver(
@@ -118,14 +111,12 @@ export function followAppStateOver(
     reading = true;
 
     return bridge.requestAppState().then(
-      ({ taskList, taskListMore, taskListAnswered, ...read }) => {
+      ({ taskList, ...read }) => {
         reading = false;
 
         if (!following) return undefined;
 
-        const pages = { more: taskListMore === true, answered: taskListAnswered ?? 0 };
-
-        if (taskList !== undefined) beside?.read(read, taskList, pages);
+        if (taskList !== undefined) beside?.read(read, taskList);
         held = early.reduce(adoptAppStateDelivery, read);
         early = [];
 
@@ -272,19 +263,9 @@ export const selectInboxTasks = (state: AppStateSnapshot) => state.inbox.tasks;
 export const selectInboxStarts = (state: AppStateSnapshot): AppInboxStarts =>
   state.inboxStarts ?? NO_INBOX_STARTS;
 
-const NO_REFUSED_MESSAGE_SENDS: readonly AppRefusedMessageSend[] = [];
-
-export const selectMessageSends = (state: AppStateSnapshot): AppMessageSends =>
-  state.messageSends ?? NO_MESSAGE_SENDS;
-
-export const selectQueuedMessageSends = (
-  state: AppStateSnapshot,
-): readonly AppQueuedMessageSend[] => selectMessageSends(state).queued;
-
 export const selectRefusedMessageSends = (
   state: AppStateSnapshot,
-): readonly AppRefusedMessageSend[] =>
-  selectMessageSends(state).refused ?? NO_REFUSED_MESSAGE_SENDS;
+): readonly AppRefusedMessageSend[] => (state.messageSends ?? NO_MESSAGE_SENDS).refused;
 
 export const selectMachineCommands = (state: AppStateSnapshot) => state.machineCommands;
 
@@ -292,7 +273,6 @@ export const selectMachineCommandDevice = (state: AppStateSnapshot) =>
   state.machineCommands.deviceId;
 
 export const selectNotifications = (state: AppStateSnapshot) => state.notifications;
-export const selectNetwork = (state: AppStateSnapshot) => state.network;
 export const selectSessionReplay = (state: AppStateSnapshot) => state.sessionReplay;
 export const selectPortForwarding = (state: AppStateSnapshot) => state.portForwarding;
 export const selectMirrors = (state: AppStateSnapshot) => state.mirrors;
@@ -642,7 +622,7 @@ const NO_AGENT_ITEMS: Readonly<Record<string, readonly InboxItem[]>> = {};
 
 const NO_KEPT_HOLDERS: readonly TaskSummary[] = [];
 
-function taskListPending(listStatus: AppStateSnapshot["tasks"]["listStatus"]): boolean {
+export function taskListPending(listStatus: AppStateSnapshot["tasks"]["listStatus"]): boolean {
   return listStatus === TASKS_READ.IDLE || listStatus === TASKS_READ.READING;
 }
 

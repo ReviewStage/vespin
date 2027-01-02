@@ -109,6 +109,7 @@ export interface TaskListCollections {
     holdOf: (taskId: string) => ColdHold,
   ) => Effect.Effect<void>;
   readonly restore: (id: string) => Effect.Effect<string | undefined>;
+  readonly restoreTasks: (taskIds: readonly string[]) => Effect.Effect<void>;
 }
 
 const taskListKeptSchema = Schema.Struct({
@@ -444,6 +445,19 @@ export function taskListCollections(
 
       return row?.taskId != null && undrawn.has(row.taskId) ? undefined : row;
     };
+
+    const keptColdDrawn = (taskIds: readonly string[]): Effect.Effect<void> =>
+      Effect.suspend(() => {
+        const tasksDrawn = new Set(taskIds);
+
+        for (const id of tasksDrawn) undrawn.delete(id);
+        plansDrawn([...tasksDrawn]);
+        agentsDrawn(
+          coldAgentKeys.filter((key) => tasksDrawn.has(coldAgents.row(key)?.taskId ?? "")),
+        );
+
+        return redraw();
+      });
 
     const verified = (ids: Iterable<string>): void => {
       for (const id of ids) {
@@ -1024,6 +1038,15 @@ export function taskListCollections(
       cold: (rows, at) => drawnCold(rows, at, 0),
       coldHold,
       coldHeldBy,
+      restoreTasks: (taskIds) =>
+        Effect.andThen(
+          Deferred.await(coldReady),
+          Effect.suspend(() => {
+            const restored = taskIds.filter((id) => undrawn.has(id) && !plans.holds(id));
+
+            return restored.length === 0 ? Effect.void : keptColdDrawn(restored);
+          }),
+        ),
       restore: (id) =>
         Effect.andThen(
           Deferred.await(coldReady),
@@ -1035,11 +1058,8 @@ export function taskListCollections(
             }
 
             if (!undrawn.has(taskId)) return Effect.succeed(taskId);
-            undrawn.delete(taskId);
-            plansDrawn([taskId]);
-            agentsDrawn(coldAgentKeys.filter((key) => coldAgents.row(key)?.taskId === taskId));
 
-            return Effect.as(redraw(), taskId);
+            return Effect.as(keptColdDrawn([taskId]), taskId);
           }),
         ),
     };

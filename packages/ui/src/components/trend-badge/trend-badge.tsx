@@ -1,3 +1,4 @@
+import { STATUS_TONE, type StatusTone } from "@repo/brand/status-tone";
 import {
   formatTrendMove,
   TREND_DIRECTION,
@@ -5,7 +6,6 @@ import {
   trendDirection,
 } from "../../admin-format.js";
 import { ArrowUpIcon } from "../../icons/lucide-glyphs.js";
-import { STATUS_TONE, type StatusTone } from "../../status-tone.js";
 import { Badge } from "../badge/badge.js";
 import { RollingNumber } from "../rolling-number/rolling-number.js";
 

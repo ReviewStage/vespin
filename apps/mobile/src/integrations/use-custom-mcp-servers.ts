@@ -20,7 +20,7 @@ import { useHostActs } from "../host/host-provider.js";
 import type { InPlace } from "../refusal-place.js";
 import { useWrite } from "../use-write.js";
 import type { SectionRead } from "../variables-section.js";
-import { useSignedInWorkspace } from "./signed-in-workspace.js";
+import { useSignedInAccountId } from "./signed-in-workspace.js";
 
 const QUERY_ROOT = "custom-mcp-servers";
 
@@ -29,18 +29,20 @@ const SAVED_NOT_OPENED =
 
 class ServersUnread extends Error {}
 
-function useServersKey() {
-  const { accountId, workspaceId } = useSignedInWorkspace();
+function useServersKey(workspaceId: string | undefined) {
+  const accountId = useSignedInAccountId();
 
   return {
-    inWorkspace: workspaceId === undefined ? undefined : { workspaceId },
+    inWorkspace: accountId === undefined || workspaceId === undefined ? undefined : { workspaceId },
     queryKey: [QUERY_ROOT, accountId, workspaceId] as const,
   };
 }
 
-export function useCustomMcpServers(): SectionRead<CustomMcpServersAnswer> {
+export function useCustomMcpServers(
+  workspaceId: string | undefined,
+): SectionRead<CustomMcpServersAnswer> {
   const acts = useHostActs();
-  const { inWorkspace, queryKey } = useServersKey();
+  const { inWorkspace, queryKey } = useServersKey(workspaceId);
 
   const read = useQuery({
     queryKey,
@@ -91,11 +93,11 @@ interface SaveSaying {
   ) => ReturnType<InPlace>;
 }
 
-export function useCustomMcpWrites() {
+export function useCustomMcpWrites(workspaceId: string | undefined) {
   const acts = useHostActs();
   const write = useWrite();
   const client = useQueryClient();
-  const { inWorkspace, queryKey } = useServersKey();
+  const { inWorkspace, queryKey } = useServersKey(workspaceId);
   const readAgain = () => client.invalidateQueries({ queryKey });
 
   const readThenLeave = async ({ release, leave }: PageExit) => {

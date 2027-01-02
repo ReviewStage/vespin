@@ -23,7 +23,7 @@ import { terminalOutputEventSchema, terminalStateEventSchema } from "@repo/featu
 import { GATEWAY_EVENT, type GatewayEventKind } from "@repo/gateway";
 import { appSettingsSchema } from "@repo/settings/wire";
 import { Predicate, Schema } from "effect";
-import { QUEUED_MESSAGE_SEND_KIND } from "./app-state.js";
+import { MESSAGE_SEND_KIND } from "./app-state.js";
 import { machineCommandAsksSchema, machineCommandDeviceSchema } from "./machine-command-ask.js";
 
 function heldRow<Row extends object>() {
@@ -66,8 +66,8 @@ const inboxStartSchema = Schema.Struct({
   at: Schema.Number,
 });
 
-const queuedInboxMessageSchema = Schema.Struct({
-  kind: Schema.Literal(QUEUED_MESSAGE_SEND_KIND.INBOX_MESSAGE),
+const inboxMessageSendSchema = Schema.Struct({
+  kind: Schema.Literal(MESSAGE_SEND_KIND.INBOX_MESSAGE),
   key: Schema.String,
   itemId: Schema.String,
   taskId: Schema.NullOr(Schema.String),
@@ -79,8 +79,8 @@ const queuedInboxMessageSchema = Schema.Struct({
   at: Schema.Number,
 });
 
-const queuedChatSendSchema = Schema.Struct({
-  kind: Schema.Literal(QUEUED_MESSAGE_SEND_KIND.CHAT_SEND),
+const chatSendSchema = Schema.Struct({
+  kind: Schema.Literal(MESSAGE_SEND_KIND.CHAT_SEND),
   key: Schema.String,
   agentId: Schema.String,
   workspaceId: Schema.optional(Schema.String),
@@ -147,19 +147,13 @@ export const GATEWAY_PAYLOAD = {
   }),
   [GATEWAY_EVENT.INBOX_STARTS_CHANGED]: Schema.Struct({
     starts: Schema.Array(inboxStartSchema),
-    refused: Schema.optionalKey(
-      Schema.Array(Schema.Struct({ ...inboxStartSchema.fields, failure: callFailureSchema })),
-    ),
   }),
   [GATEWAY_EVENT.MESSAGE_SENDS_CHANGED]: Schema.Struct({
-    queued: Schema.Array(Schema.Union([queuedInboxMessageSchema, queuedChatSendSchema])),
-    refused: Schema.optionalKey(
-      Schema.Array(
-        Schema.Union([
-          Schema.Struct({ ...queuedInboxMessageSchema.fields, ...refusedFields }),
-          Schema.Struct({ ...queuedChatSendSchema.fields, ...refusedFields }),
-        ]),
-      ),
+    refused: Schema.Array(
+      Schema.Union([
+        Schema.Struct({ ...inboxMessageSendSchema.fields, ...refusedFields }),
+        Schema.Struct({ ...chatSendSchema.fields, ...refusedFields }),
+      ]),
     ),
   }),
   [GATEWAY_EVENT.INBOX_WORDS_MOVED]: Schema.Struct({ moved: Schema.Number }),
@@ -183,7 +177,6 @@ export const GATEWAY_PAYLOAD = {
   ),
   [GATEWAY_EVENT.PORT_FORWARDS_CHANGED]: portForwardingSchema,
   [GATEWAY_EVENT.MIRRORS_CHANGED]: mirrorStandingsSchema,
-  [GATEWAY_EVENT.OFFLINE_REFUSED_CHANGED]: Schema.Struct({ count: Schema.Number }),
   [GATEWAY_EVENT.SYNC_APPLIED_CHANGED]: Schema.Struct({ families: syncFamiliesSchema }),
   [GATEWAY_EVENT.MACHINE_COMMAND_ASKS_CHANGED]: machineCommandAsksSchema,
   [GATEWAY_EVENT.MACHINE_COMMAND_DEVICE_CHANGED]: machineCommandDeviceSchema,

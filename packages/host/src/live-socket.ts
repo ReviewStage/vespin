@@ -39,7 +39,6 @@ import {
 } from "effect";
 import {
   HttpClient,
-  HttpClientError,
   type HttpClientRequest,
   HttpClientResponse,
   HttpTraceContext,
@@ -63,6 +62,7 @@ const LIVE_SOCKET_BOUNDS = {
     HELD: Duration.sum(LIVE_READ_HOLD, Duration.seconds(5)),
     USUAL: Duration.seconds(8),
   },
+  DEAD_AFTER_SILENT: LIVE_READ_HOLD,
 } as const;
 
 const UNAUTHORIZED = 401;
@@ -150,6 +150,7 @@ interface StandingSocket {
   readonly scope: Scope.Closeable;
   readonly openedAt: number;
   readonly waiting: Map<number, Deferred.Deferred<LiveSocketAnswer, SocketEnded>>;
+  heardAt: bigint;
   ended: boolean;
 }
 
@@ -298,25 +299,29 @@ export function liveSocketClient(
       });
 
     const read = (standing: StandingSocket) =>
-      Stream.runForEach(standing.socket.arrivals, (arrival) => {
-        if ("close" in arrival) {
-          telemetry.count(LIVE_SOCKET_METRIC.CLOSES, 1, {
-            code: closeCodeOf(arrival.close),
-            ended_here: standing.ended,
-          });
+      Stream.runForEach(standing.socket.arrivals, (arrival) =>
+        Effect.gen(function* () {
+          if ("close" in arrival) {
+            telemetry.count(LIVE_SOCKET_METRIC.CLOSES, 1, {
+              code: closeCodeOf(arrival.close),
+              ended_here: standing.ended,
+            });
 
-          return lost(standing);
-        }
+            return yield* lost(standing);
+          }
 
-        if (!("text" in arrival)) return Effect.void;
-        const answer = readAnswer(unparsedWire(arrival.text));
+          standing.heardAt = yield* Clock.monotonicTimeNanos;
 
-        if (Result.isFailure(answer)) return Effect.void;
-        const waiting = standing.waiting.get(answer.success.id);
-        standing.waiting.delete(answer.success.id);
+          if (!("text" in arrival)) return;
+          const answer = readAnswer(unparsedWire(arrival.text));
 
-        return waiting === undefined ? Effect.void : Deferred.succeed(waiting, answer.success);
-      }).pipe(Effect.ensuring(end(standing)));
+          if (Result.isFailure(answer)) return;
+          const waiting = standing.waiting.get(answer.success.id);
+          standing.waiting.delete(answer.success.id);
+
+          if (waiting !== undefined) yield* Deferred.succeed(waiting, answer.success);
+        }),
+      ).pipe(Effect.ensuring(end(standing)));
 
     const open = Effect.gen(function* () {
       const socketScope = yield* Scope.fork(scope);
@@ -353,6 +358,7 @@ export function liveSocketClient(
         scope: socketScope,
         openedAt: yield* Clock.currentTimeMillis,
         waiting: new Map(),
+        heardAt: yield* Clock.monotonicTimeNanos,
         ended: false,
       };
 
@@ -493,8 +499,12 @@ export function liveSocketClient(
             orElse: () =>
               Effect.gen(function* () {
                 telemetry.count(LIVE_SOCKET_METRIC.STALLS, 1, { held });
-                yield* lost(standing);
-                yield* end(standing);
+                const silentFor = yield* millisSince(standing.heardAt);
+
+                if (silentFor >= Duration.toMillis(LIVE_SOCKET_BOUNDS.DEAD_AFTER_SILENT)) {
+                  yield* lost(standing);
+                  yield* end(standing);
+                }
 
                 return yield* Effect.fail(new SocketStalled());
               }),
@@ -514,18 +524,9 @@ export function liveSocketClient(
           return responseOf(request, asked.success);
         }
 
-        if (Result.isFailure(asked) && asked.failure instanceof SocketStalled) {
-          return yield* Effect.fail(
-            new HttpClientError.HttpClientError({
-              reason: new HttpClientError.TransportError({
-                request,
-                description: "The live socket gave no answer in time",
-              }),
-            }),
-          );
-        }
+        const stalled = Result.isFailure(asked) && asked.failure instanceof SocketStalled;
 
-        yield* end(standing);
+        if (!stalled) yield* end(standing);
 
         return yield* http.execute(request);
       });

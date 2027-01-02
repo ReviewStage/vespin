@@ -23,13 +23,17 @@ import {
   type PickOption,
   PUSH_ROW_GOES,
   PushRow,
-  type RowGround,
   STANDING_TONE,
   useMinute,
 } from "@repo/ui-native";
-import { useRouter } from "expo-router";
+import { type Href, useRouter } from "expo-router";
 import { useEffect, useRef } from "react";
-import { useAgentKeys, useManageChatGptUsage } from "../agent-keys/agent-keys.js";
+import {
+  ProviderUsageSections,
+  useAgentKeys,
+  useManageChatGptUsage,
+} from "../agent-keys/agent-keys.js";
+import { KeysPlaceContext } from "../agent-keys/keys-place.js";
 import { useChosenWorkspace } from "../chosen-workspace.js";
 import { useWorkspaces } from "../host/use-app-state.js";
 import { PlanMeterRows } from "../plan-meter-rows.js";
@@ -73,37 +77,23 @@ export function useFreshKeys(shown: boolean, workspaceId?: string | undefined): 
 interface ModelPlanProps {
   readonly paying: ModelPaying;
   readonly models: readonly ModelOption[];
-  readonly ground?: RowGround | undefined;
   readonly onConnect: () => void;
 }
 
-export function ModelPlanSection({ paying, models, ground, onConnect }: ModelPlanProps) {
+export function ModelPlanSection({ paying, models, onConnect }: ModelPlanProps) {
   const { own, payer, provider, plan, managesUsage } = paying;
 
   if (own && provider !== undefined && unconnected(models, provider)) {
     return (
       <ListSection>
-        <PushRow
-          ground={ground}
-          label={connectWords(provider)}
-          goes={PUSH_ROW_GOES.PAGE}
-          onPress={onConnect}
-        />
+        <PushRow label={connectWords(provider)} goes={PUSH_ROW_GOES.PAGE} onPress={onConnect} />
       </ListSection>
     );
   }
 
   if (payer === undefined) return null;
 
-  return (
-    <PayerSection
-      payer={payer}
-      provider={provider}
-      plan={plan}
-      managesUsage={managesUsage}
-      ground={ground}
-    />
-  );
+  return <PayerSection payer={payer} provider={provider} plan={plan} managesUsage={managesUsage} />;
 }
 
 export function AllPlanSections({
@@ -136,7 +126,6 @@ export function AllPlanSections({
           provider={plan.provider}
           plan={plan}
           managesUsage={plan.kind === PROVIDER_KEY_KIND.CHATGPT_OAUTH}
-          ground={section.ground}
         />
       ))}
     </>
@@ -148,13 +137,11 @@ function PayerSection({
   provider,
   plan,
   managesUsage,
-  ground,
 }: {
   readonly payer: { readonly mark: PayerMark; readonly whose: string };
   readonly provider: ModelProvider | undefined;
   readonly plan: SubscriptionKeySummary | undefined;
   readonly managesUsage: boolean;
-  readonly ground: RowGround | undefined;
 }) {
   const now = useMinute();
   const manageUsage = useManageChatGptUsage();
@@ -167,15 +154,13 @@ function PayerSection({
   return (
     <ListSection footer={footer === "" ? undefined : footer} footerComesAndGoes>
       <NoteRow
-        ground={ground}
         harness={payer.mark === PAYER_MARK.PLAN ? provider : undefined}
         symbol={payer.mark === PAYER_MARK.MAC ? GLYPH.MAC : GLYPH.KEY}
         words={payer.whose}
       />
-      {meters === undefined ? null : <PlanMeterRows rows={meters.rows} now={now} ground={ground} />}
+      {meters === undefined ? null : <PlanMeterRows rows={meters.rows} now={now} />}
       {managesUsage ? (
         <PushRow
-          ground={ground}
           label={CREDENTIAL_WORDS.MANAGE_USAGE}
           goes={PUSH_ROW_GOES.OUT}
           onPress={manageUsage}
@@ -189,29 +174,42 @@ function PayerSection({
 type SheetPlan = Pick<ModelChoices, "standingOf"> & { readonly onDismissed: () => void };
 
 export function useSheetPlan({
+  workspaceId,
   paying,
   models,
   shown,
   pops,
   dismiss,
 }: {
+  readonly workspaceId: string | undefined;
   readonly paying: ModelPaying;
   readonly models: readonly ModelOption[];
   readonly shown: boolean;
   readonly pops: boolean;
   readonly dismiss: () => void;
 }): SheetPlan {
-  const openKeys = useOpenPlansAndKeys();
-  const opening = useRef(false);
+  const router = useRouter();
+  const openKeys = useOpenPlansAndKeys(workspaceId);
+  const { chosen: chosenWorkspace, choose } = useChosenWorkspace(useWorkspaces());
+  const opening = useRef<(() => void) | undefined>(undefined);
   const { keys, paidBy, payer, provider: chosen } = paying;
   const now = useMinute();
-  useFreshKeys(shown && paying.own);
+  useFreshKeys(shown && paying.own, workspaceId);
 
-  const onPress = () => {
+  const leaveFor = (open: () => void) => {
     dismiss();
 
-    if (pops) openKeys();
-    else opening.current = true;
+    if (pops) open();
+    else opening.current = open;
+  };
+
+  const place = {
+    workspaceId: workspaceId ?? chosenWorkspace?.id,
+    open: (route: Href) =>
+      leaveFor(() => {
+        if (workspaceId !== undefined) choose(workspaceId);
+        router.push(route);
+      }),
   };
 
   return {
@@ -221,19 +219,28 @@ export function useSheetPlan({
       }
 
       if (unconnected(models, provider)) {
-        return { words: CONNECT, tone: STANDING_TONE.LINK, onPress };
+        return { words: CONNECT, tone: STANDING_TONE.LINK, onPress: () => leaveFor(openKeys) };
       }
 
       const usage = keys === undefined ? undefined : providerUsage(keys, provider, now);
 
-      if (usage !== undefined) {
+      if (keys !== undefined && usage !== undefined) {
         const { words, usedPercent, attention } = usage;
 
         return {
           words,
           usedPercent,
           tone: attention ? STANDING_TONE.ATTENTION : STANDING_TONE.NOTE,
-          onPress,
+          page: (
+            <KeysPlaceContext value={place}>
+              <ProviderUsageSections
+                provider={provider}
+                workspaceKeys={(keys.workspaceKeys ?? []).filter(
+                  (key) => key.provider === provider,
+                )}
+              />
+            </KeysPlaceContext>
+          ),
         };
       }
 
@@ -242,10 +249,9 @@ export function useSheetPlan({
         : undefined;
     },
     onDismissed: () => {
-      const opens = opening.current;
-      opening.current = false;
-
-      if (opens) openKeys();
+      const open = opening.current;
+      opening.current = undefined;
+      open?.();
     },
   };
 }

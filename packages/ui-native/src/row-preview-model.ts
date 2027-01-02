@@ -1,4 +1,5 @@
 import { identityLetter } from "@repo/brand/identity";
+import { STATUS_TONE, type StatusTone } from "@repo/brand/status-tone";
 import { accountPictureAt, pinnedPictureUrl, slackAvatarUrl } from "@repo/features/account-picture";
 import {
   AGENT_STATUS,
@@ -78,7 +79,6 @@ import {
   SPACE,
   SPACE_OFF_GRID,
 } from "./tokens/space.js";
-import { STATUS_TONE, type StatusTone } from "./tokens/status-tone.js";
 import { TYPE_ROLE } from "./tokens/type.js";
 import { TRANSCRIPT_ITEM, type TranscriptItem } from "./transcript-model.js";
 import { tileHue } from "./workspace-tile-model.js";
@@ -93,6 +93,7 @@ export interface PreviewMessage {
   readonly agent: boolean;
   readonly picture?: string | undefined;
   readonly harness?: ModelProvider | undefined;
+  readonly face?: ManagerFace | undefined;
   readonly at: number;
   readonly words: string;
 }
@@ -952,7 +953,7 @@ function messageNode(message: PreviewMessage, look: PreviewLook): PreviewNode {
   return column(SPACE.S1, [
     row(GLYPH_GAP.REGULAR, [
       message.agent
-        ? agentTile(message.harness, MARK_SIZE.WRITER, look)
+        ? agentTile(message.harness, MARK_SIZE.WRITER, look, message.face)
         : face(message.writer, message.picture, MARK_SIZE.WRITER, look),
       {
         kind: PREVIEW_NODE.TEXT,

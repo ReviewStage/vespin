@@ -1,4 +1,4 @@
-import { AGENT_VIEWING } from "@repo/features/agent-viewers-wire";
+import { AGENT_VIEWING } from "@repo/wire/agent-viewers";
 import { and, eq } from "drizzle-orm";
 import { Array as Arr, Clock, Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";

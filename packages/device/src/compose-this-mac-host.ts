@@ -302,7 +302,7 @@ export function composeThisMacHost(
                 uninstallBundledHost({
                   stateRoot: host.stateRoot,
                   home: host.home,
-                  version: HOST_RELEASE?.VERSION ?? "0.0.0",
+                  version: HOST_RELEASE.VERSION,
                   removeAgentFolders,
                   vmsGone,
                   leaves: removesDevice,
@@ -329,7 +329,7 @@ export function composeThisMacHost(
       Effect.gen(function* () {
         const standing = yield* hostServiceStanding({
           serviceOrigin: record.serviceOrigin,
-          version: HOST_RELEASE?.VERSION ?? "0.0.0",
+          version: HOST_RELEASE.VERSION,
           report: () => undefined,
         });
 
@@ -381,7 +381,7 @@ export function composeThisMacHost(
       Effect.gen(function* () {
         MutableRef.set(starting, false);
 
-        if (HOST_RELEASE === undefined || !host.runsHost) return;
+        if (!host.runsHost) return;
 
         if (Option.isNone(yield* standing)) return;
         MutableRef.set(starting, true);
@@ -411,7 +411,7 @@ export function composeThisMacHost(
 
     const turnedOn = oneAtATime(
       Effect.gen(function* () {
-        if (HOST_RELEASE === undefined || !host.runsHost) return UNDONE;
+        if (!host.runsHost) return UNDONE;
 
         if (host.registers && !(yield* host.inApplications)) {
           return { ...UNDONE, outsideApplications: { appName: host.appName } };

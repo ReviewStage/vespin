@@ -1,5 +1,5 @@
+import { STATUS_TONE } from "@repo/brand/status-tone";
 import type { ReactNode } from "react";
-import { STATUS_TONE } from "../../status-tone.js";
 import { APP_ICON_SIZE, AppIcon } from "../app-icon/app-icon.js";
 import {
   HOVER_CARD_ROW_LOOK,

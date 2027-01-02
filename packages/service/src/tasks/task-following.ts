@@ -9,8 +9,8 @@ import {
   unfollowTask,
 } from "@repo/database/models/task-follower-store";
 import type { TaskFollowersAnswer } from "@repo/features/task-wire";
-import type { TaskMachinesAnswer } from "@repo/features/workspace-tools-wire";
 import type { TaskFollowerWire } from "@repo/wire";
+import type { TaskMachinesAnswer } from "@repo/wire/task-followers";
 import { Effect, Option, Result } from "effect";
 import { followAgentAsMessaged } from "../agents/agent-following.js";
 import { followerMachinesOf } from "../agents/machine-routing.js";

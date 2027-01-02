@@ -220,3 +220,28 @@ it.effect("a wake checks for an update unless one was checked in the last half h
     expect(asked).toEqual(["check", "check"]);
   }).pipe(Effect.scoped),
 );
+
+it.effect("a listener that throws on a change throws to the event that made it", () =>
+  Effect.gen(function* () {
+    const broken = new Error("the menu could not be drawn");
+    let heard: UpdaterEngineEvents | undefined;
+
+    yield* UpdateService.make({
+      currentVersion: "1.0.0",
+      onChange: () => {
+        throw broken;
+      },
+      engine: {
+        wire: (events) => {
+          heard = events;
+        },
+        checkForUpdates: () => new Promise<void>(() => undefined),
+        quitAndInstall: () => undefined,
+        clearCachedUpdate: async () => undefined,
+      },
+      report: () => undefined,
+    });
+
+    expect(() => heard?.onDownloaded("2.0.0")).toThrow(broken);
+  }).pipe(Effect.scoped),
+);

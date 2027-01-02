@@ -3,9 +3,7 @@ export {
   accountBearer,
   accountCall,
   CALL_FAULT,
-  type CallAnswer,
   type CallCredential,
-  type CallRequest,
   callAnswered,
   fixedBearer,
   lateCredential,
@@ -14,7 +12,6 @@ export {
   ServiceReach,
   type ServiceReachState,
   type StandingAuthorization,
-  sendInSession,
   sessionBearer,
 } from "./account-call.js";
 
@@ -64,10 +61,7 @@ export {
   type GitHubIssueSummary,
   type GitHubPullRequestSummary,
   type GitHubRepository,
-  githubIssueSummarySchema,
-  githubPullRequestSummarySchema,
   githubRepositoriesAnswerSchema,
-  githubRepositorySchema,
 } from "./github-repositories-wire.js";
 
 export { HostedIntegrationsClient } from "./integration-client.js";
@@ -76,7 +70,6 @@ export {
   HostedMachineCommandClient,
   MACHINE_COMMAND_CALL_FAILURE,
   MACHINE_COMMAND_NOT_CLAIMED,
-  type MachineCommandCallFailure,
 } from "./machine-command-client.js";
 
 export { HostedMcpClientsClient } from "./mcp-clients-client.js";
@@ -96,12 +89,9 @@ export {
 export {
   HOSTED_API_ERROR,
   type HostedApiError,
-  type HostedQuota,
-  hostedQuotaSchema,
   IDEMPOTENCY_KEY,
   isWireUuid,
   readServiceAnswer,
-  WIRE_UUID_LENGTH,
   wireUuidSchema,
 } from "./service-wire.js";
 

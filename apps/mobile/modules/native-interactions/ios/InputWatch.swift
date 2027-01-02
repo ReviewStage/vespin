@@ -39,7 +39,7 @@ private final class TouchWatchRecognizer: UIGestureRecognizer, UIGestureRecogniz
   override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) {
     guard let touch = watched, touches.contains(touch) else { return }
     if let landing, !strayed, !movedPastSlop(touch), touch.timestamp - landing.at <= tapHold {
-      InputWatch.tapped(at: touch.timestamp)
+      InputWatch.tapped(at: touch.timestamp, point: landing.point)
     }
     state = .failed
   }
@@ -104,8 +104,8 @@ enum InputWatch {
     lastLanding = at
   }
 
-  fileprivate static func tapped(at: TimeInterval) {
-    module?.sendEvent(tappedEvent, ["at": at * 1000])
+  fileprivate static func tapped(at: TimeInterval, point: CGPoint) {
+    module?.sendEvent(tappedEvent, ["at": at * 1000, "x": point.x, "y": point.y])
   }
 
   static func menuBuilt() {

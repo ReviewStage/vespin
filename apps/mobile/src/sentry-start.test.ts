@@ -1,4 +1,5 @@
 import { expect, it } from "vitest";
+import appConfig from "../app.config.js";
 import { sentryStart } from "./sentry-start.js";
 
 type Sentry = Parameters<typeof sentryStart>[0];
@@ -92,4 +93,35 @@ it("tags the network again once Sentry is ready after a runtime opt-in, and clea
     internet_reachable: "true",
     connection_expensive: "false",
   });
+});
+
+it("records no native breadcrumbs, which carry screen and button titles, from any of Sentry's starts", () => {
+  const native = nativeSentry();
+  const start = sentryStart(native.sentry, { buildNumber: "412", otaUpdateId: undefined });
+  const withoutNativeBreadcrumbs = { enableAutoBreadcrumbTracking: false };
+
+  start.atLaunch({ enabled: true });
+  start.onOptIn({ enabled: true }, () => "dana");
+  expect(native.starts).toMatchObject([withoutNativeBreadcrumbs, withoutNativeBreadcrumbs]);
+
+  expect(appConfig().plugins).toContainEqual([
+    "@sentry/react-native/expo",
+    expect.objectContaining({ options: expect.objectContaining(withoutNativeBreadcrumbs) }),
+  ]);
+});
+
+it("tags the power state again once Sentry is ready after a runtime opt-in, then follows it", () => {
+  const native = nativeSentry();
+  const start = sentryStart(native.sentry, { buildNumber: undefined, otaUpdateId: undefined });
+
+  start.atLaunch({ enabled: false });
+  start.tagPower({ thermal_state: "serious", low_power_mode: true });
+  start.onOptIn({ enabled: true }, () => "dana");
+  expect(native.tags).toEqual({});
+
+  native.finishInit();
+  expect(native.tags).toEqual({ thermal_state: "serious", low_power_mode: "true" });
+
+  start.tagPower({ thermal_state: null, low_power_mode: false });
+  expect(native.tags).toEqual({ thermal_state: null, low_power_mode: "false" });
 });

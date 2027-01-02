@@ -2,7 +2,8 @@ import {
   CREDENTIAL_WORDS,
   type CredentialProvider,
   HARNESS_INFO,
-  keyRejectionWords,
+  type HarnessInfo,
+  iosKeyRejectionWords,
   keysOf,
   pastedKeyRejectionWords,
   planPlacement,
@@ -51,8 +52,12 @@ const WORDS = {
   KEY_TITLE: (provider: CredentialProvider) => `${HARNESS_INFO[provider].keyName} API key`,
   TOKEN_FOOTER:
     "Run it on any computer with Claude Code installed. It signs in with your Claude plan and prints a token.",
-  KEY_FOOTER: (provider: CredentialProvider) =>
-    `Make one on ${HARNESS_INFO[provider].keySite}, then copy it.`,
+  KEY_FOOTER: (provider: CredentialProvider) => {
+    const { keySite, keyRule }: HarnessInfo = HARNESS_INFO[provider];
+    const made = `Make one on ${keySite}, then copy it.`;
+
+    return keyRule === undefined ? made : `${made} ${keyRule}`;
+  },
   REQUIRED: "Required",
   SAVE: "Save",
 } as const;
@@ -108,7 +113,7 @@ export function AgentKeyPaste({
   const refused = token
     ? tokenRejectionWords
     : (rejection: Parameters<typeof tokenRejectionWords>[0]) =>
-        keyRejectionWords(provider, rejection);
+        iosKeyRejectionWords(provider, rejection);
 
   const send = () => {
     const trimmed = pasted.trim();

@@ -27,15 +27,17 @@ import { agentFeedEntries, earlierMessagesWords } from "@repo/features/inbox-fee
 import {
   holderRepository,
   INBOX_EARLIER_WORDS,
+  INBOX_NOT_READ,
   isUnread,
   knownAsk,
 } from "@repo/features/inbox-list-model";
 import { type InboxItem, openAskOf } from "@repo/features/inbox-wire";
 import { IOS_CATCH_UP_ROUTE, iosAppRouteOf } from "@repo/features/ios-app-links";
 import { type ChatAskPlace, inboxThreadHref } from "@repo/features/ios-chat-ask-route";
-import type { LaterSubject } from "@repo/features/later-wire";
 import { LINK_DESTINATION, linkOf } from "@repo/features/link-grammar";
+import { readFailedWords } from "@repo/features/words";
 import { selectAccountId } from "@repo/host/app-state-reads";
+import { HELD_STANDING } from "@repo/host/held-read";
 import {
   type BarMenu,
   BUTTON_LOOK,
@@ -60,6 +62,7 @@ import {
   swipeCardDragEnabled,
   useMinute,
 } from "@repo/ui-native";
+import type { LaterSubject } from "@repo/wire/later";
 
 import { Predicate } from "effect";
 import { Stack, useIsFocused, useLocalSearchParams, useRouter } from "expo-router";
@@ -67,6 +70,7 @@ import {
   type ComponentProps,
   createContext,
   memo,
+  type ReactNode,
   type RefObject,
   useCallback,
   useContext,
@@ -97,8 +101,9 @@ import { SPLIT_TAB } from "../split-route.js";
 import { stackBarMenu } from "../stack-bar-menu.js";
 import { useOnOwnTab } from "../tab-route.js";
 import { useBarRoom } from "../use-bar-room.js";
+import { FeedNotRead } from "./feed-not-read.js";
 import { type AskSeen, ThreadComposer } from "./inbox-ask.js";
-import { inboxNotRead, olderLine, useChatAskPlace, useThreadDrawn } from "./inbox-screens.js";
+import { olderLine, useChatAskPlace, useThreadDrawn } from "./inbox-screens.js";
 
 interface CardDoor {
   readonly card: RefObject<SwipeCardHandle | null>;
@@ -601,6 +606,18 @@ function useBehindReady(): boolean {
   }, [stood]);
 
   return stood || fallback;
+}
+
+const THREADS_NOT_READ = readFailedWords("your Manager threads");
+
+function inboxNotRead({ standing, retry, retryThreads }: InboxFeedRead): ReactNode {
+  if (standing === HELD_STANDING.NEVER_FAILED) {
+    return <FeedNotRead title={INBOX_NOT_READ} onRetry={retry} />;
+  }
+
+  if (retryThreads === undefined) return undefined;
+
+  return <FeedNotRead title={THREADS_NOT_READ} onRetry={retryThreads} />;
 }
 
 function CatchUpReading({ read }: { readonly read: InboxFeedRead }) {

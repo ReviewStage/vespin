@@ -38,7 +38,6 @@ import {
 } from "@repo/features/automation-words";
 import { ENTITY_KIND } from "@repo/features/entity-kind";
 import { INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
-import type { WorkspaceLinear } from "@repo/features/linear-install-wire";
 import { searchTokens } from "@repo/features/search-tokens";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { suggestedWords } from "@repo/features/suggestion-model";
@@ -92,6 +91,7 @@ import {
   HistoryIcon,
   SlidersHorizontalIcon,
 } from "@repo/ui/icons";
+import type { WorkspaceLinear } from "@repo/wire/workspace-linear";
 import { useMutation } from "@tanstack/react-query";
 import { Schema } from "effect";
 import { PlusIcon } from "lucide-react";

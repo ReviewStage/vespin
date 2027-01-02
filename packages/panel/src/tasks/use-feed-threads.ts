@@ -7,13 +7,11 @@ import { useMutation } from "@tanstack/react-query";
 import { useCallback, useMemo, useRef, useState } from "react";
 import { actMutation } from "../act-mutations.js";
 import { usePoolRows } from "../pool-rows.js";
-import { useAgentsPending, useManagerWorkspaces } from "../task-list-collections.js";
+import { useManagerWorkspaces, useTaskListLoaded } from "../task-list-collections.js";
 
 type DrawnThread = PoolKindRows[typeof POOL_KIND.MANAGER_THREAD];
 
 const NO_THREADS: readonly ManagerThreadView[] = [];
-
-const NO_AGENT_IDS: readonly string[] = [];
 
 interface ThreadsRead {
   readonly every: readonly ManagerThreadView[];
@@ -70,17 +68,12 @@ export function useFeedThreads(
   const { every, ...read } = useDeviceThreads(readerId);
   const managerWorkspaces = useManagerWorkspaces();
 
-  const unplaced = useMemo(
-    () =>
-      workspaceId === undefined
-        ? NO_AGENT_IDS
-        : every.flatMap((thread) =>
-            managerWorkspaces.has(thread.agentId) ? [] : [thread.agentId],
-          ),
-    [every, managerWorkspaces, workspaceId],
-  );
+  const loaded = useTaskListLoaded();
 
-  const placing = useAgentsPending(unplaced);
+  const placing =
+    !loaded &&
+    workspaceId !== undefined &&
+    every.some((thread) => !managerWorkspaces.has(thread.agentId));
 
   const threads = useMemo(
     () =>

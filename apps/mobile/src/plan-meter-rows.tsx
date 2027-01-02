@@ -1,24 +1,21 @@
 import { CREDENTIAL_WORDS } from "@repo/features/agent-credentials-model";
 import { type PlanUsageRow, percentWords } from "@repo/features/plan-usage-model";
 import { untilText } from "@repo/features/time-format";
-import { CardPart, MeterRow, type RowGround } from "@repo/ui-native";
+import { CardPart, MeterRow } from "@repo/ui-native";
 
 export function PlanMeterRows({
   rows,
   now,
-  ground,
   carded = false,
 }: {
   readonly rows: readonly PlanUsageRow[];
   readonly now: number;
-  readonly ground?: RowGround | undefined;
   readonly carded?: boolean | undefined;
 }) {
   return rows.map(({ label, usedPercent, resetsAt, full, stopAtPercent }, at) => {
     const row = (
       <MeterRow
         key={label}
-        ground={ground}
         label={label}
         value={percentWords(usedPercent)}
         share={usedPercent / 100}

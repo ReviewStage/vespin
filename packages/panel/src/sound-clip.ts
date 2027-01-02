@@ -1,5 +1,4 @@
 import type { AccountSounds } from "@repo/features/account-preferences-live";
-import { sniffAudioType } from "@repo/features/audio-signature";
 import {
   SOUND_CLIP_BOUNDS,
   SOUND_CLIP_SLOT,
@@ -9,6 +8,7 @@ import {
 import { ACT_KIND } from "@repo/host/acts";
 import type { AppStateSnapshot } from "@repo/host/app-state";
 import { COMPLETION_SOUND, type CustomCompletionSound } from "@repo/wire/app-settings";
+import { sniffAudioType } from "@repo/wire/media";
 import { Result } from "effect";
 import { Base64 } from "effect/encoding";
 import { useEffect } from "react";
@@ -119,14 +119,14 @@ function useClipLoaded(
     if (!read) return;
 
     if (id === undefined || sha256 === undefined) {
-      if (loaded.has(slot)) clipLetGo(slot).catch(() => undefined);
+      if (loaded.has(slot)) void clipLetGo(slot);
       else wanted.delete(slot);
 
       return;
     }
 
     if (!chosen) wanted.delete(slot);
-    else if (sha256 !== loaded.get(slot)) loadClip(slot, id, sha256).catch(() => undefined);
+    else if (sha256 !== loaded.get(slot)) void loadClip(slot, id, sha256);
   }, [slot, read, id, sha256, chosen]);
 }
 

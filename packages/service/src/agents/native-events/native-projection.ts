@@ -792,7 +792,6 @@ class Fold {
           }
         : undefined),
       responseIds: [],
-      ...(moment.files === undefined ? undefined : { files: moment.files }),
       at: this.#context.now,
       attempt: this.#context.attempt,
     });

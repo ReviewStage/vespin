@@ -1,6 +1,7 @@
 import { AGENT_MACHINE, contextWindowSchema } from "@repo/features/agent-wire";
 import { CHAPTERS_PICK_LIST } from "@repo/features/chapters-model-choice";
 import { LINK_OPEN_LIST } from "@repo/features/link-open";
+import { USAGE_DISPLAY_MODE_LIST } from "@repo/features/usage-display";
 import { LiveVoiceSchema } from "@repo/features/voices";
 import {
   AGENT_ENTER_LIST,
@@ -84,6 +85,10 @@ export const UserPreferencesSchema = Schema.Struct({
   githubWakesOff: strictOnWrite(Schema.String),
   newAgentServersOff: strictOnWrite(Schema.String),
   workspaceOrder: strictOnWrite(Schema.String),
+  usageInSidebar: strictOnWrite(Schema.Boolean),
+  usageDisplayMode: strictOnWrite(Schema.Literals(USAGE_DISPLAY_MODE_LIST)),
+  pinnedUsageWindows: strictOnWrite(Schema.String),
+  usageProviderOrder: strictOnWrite(Schema.String),
   inbox: strictOnWrite(Schema.Boolean),
   showTips: strictOnWrite(Schema.Boolean),
   developerMode: strictOnWrite(Schema.Boolean),

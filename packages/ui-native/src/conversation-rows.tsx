@@ -1,3 +1,4 @@
+import { STATUS_TONE } from "@repo/brand/status-tone";
 import { BOT_TAG_WORDS } from "@repo/features/github-login";
 import { PENDING_WORD } from "@repo/features/pending-review";
 import { agoText } from "@repo/features/time-format";
@@ -17,7 +18,6 @@ import { ReactionPillChips } from "./reaction-chips.js";
 import type { RowAction, RowSubmenu } from "./row-menu-model.js";
 import { useColors } from "./tokens/colors.js";
 import { GLYPH_GAP, MARK_SIZE, RADIUS, SPACE } from "./tokens/space.js";
-import { STATUS_TONE } from "./tokens/status-tone.js";
 import { ROLE_SIZE } from "./tokens/type.js";
 
 const PREVIEW_LINES = 3;

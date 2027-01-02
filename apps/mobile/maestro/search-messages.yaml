@@ -30,6 +30,11 @@ tags: [search]
       text: "Search messages for .merge."
     direction: UP
     timeout: 10000
+- swipe:
+    start: "50%, 40%"
+    end: "50%, 50%"
+    duration: 400
+- waitForAnimationToEnd
 - takeScreenshot: search-messages-typing
 - tapOn: "Search messages for .merge."
 - extendedWaitUntil:
@@ -82,7 +87,10 @@ tags: [search]
     visible: "(Sort, )?Best match"
     timeout: 10000
 - tapOn: "Dean Stratakos"
-- extendedWaitUntil:
-    visible: "On it\\. The invitations agent.*"
+- waitForAnimationToEnd
+- scrollUntilVisible:
+    element:
+      text: "On it\\. The invitations agent.*"
+    direction: UP
     timeout: 20000
 - takeScreenshot: search-messages-opened

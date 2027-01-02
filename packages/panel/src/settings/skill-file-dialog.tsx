@@ -1,7 +1,3 @@
-import type {
-  InstalledSkillContent,
-  InstalledSkillSummary,
-} from "@repo/features/installed-skill-route-wire";
 import type { InstalledSkillContentView } from "@repo/features/installed-skill-view";
 import { formatBytes } from "@repo/features/number-format";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
@@ -24,6 +20,7 @@ import {
   Text,
 } from "@repo/ui";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
+import type { InstalledSkillContent, InstalledSkillSummary } from "@repo/wire/installed-skills";
 import { unreadShown } from "../failure-report.js";
 import { MarkdownMessage } from "../markdown-message.js";
 

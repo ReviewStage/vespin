@@ -53,12 +53,12 @@ const IGNORE_STANDING = () => undefined;
 
 interface HeldBack<A> {
   readonly holds: (standing: A) => boolean;
-  readonly released: (ownWake: boolean) => Effect.Effect<boolean>;
+  readonly mayMove: (standing: A, ownWake: boolean) => Effect.Effect<boolean>;
 }
 
 const NEVER_HELD_BACK: HeldBack<unknown> = {
   holds: () => false,
-  released: () => Effect.succeed(true),
+  mayMove: () => Effect.succeed(true),
 };
 
 const UNGATED: Effect.Effect<Option.Option<LookGate>> = Effect.succeedNone;
@@ -137,7 +137,10 @@ const heldWhile = /* @__PURE__ */ Effect.fnUntraced(function* <A, E, R>(
           (Option.isSome(heard) &&
             Option.isSome(gate) &&
             (yield* gate.value.unmoved(heard.value))) ||
-          (holds && !(yield* heldBack.released(Option.exists(wake, ({ own }) => own))));
+          !(yield* heldBack.mayMove(
+            standing,
+            Option.exists(wake, ({ own }) => own),
+          ));
 
         if (skipped) {
           unmovedSkips += 1;
@@ -163,6 +166,53 @@ const heldWhile = /* @__PURE__ */ Effect.fnUntraced(function* <A, E, R>(
   });
 
   return answer;
+});
+
+const UNHELD_WAIT = Duration.seconds(1);
+
+export function inLookLane<A, E, R>(look: Effect.Effect<A, E, R>): Effect.Effect<A, E, R> {
+  return Effect.flatMap(LookLane, (lane) => lane.woken(look, NO_TXIDS, Option.none()));
+}
+
+export function lanedUnheld<A, E, R>(
+  unheld: boolean,
+  look: Effect.Effect<A, E, R>,
+): Effect.Effect<A, E, R> {
+  return unheld ? inLookLane(look) : look;
+}
+
+export const unheldLook = /* @__PURE__ */ Effect.fnUntraced(function* <A, E, R>(
+  look: Effect.Effect<A, E, R>,
+  topics: readonly SyncTopic[],
+  poll: Duration.Duration,
+  heldBack: HeldBack<A>,
+): Effect.fn.Return<A, E, R> {
+  const laned = inLookLane(look);
+  let standing = yield* laned;
+
+  if (!heldBack.holds(standing)) return standing;
+
+  yield* Effect.scoped(
+    Effect.gen(function* () {
+      const watch = yield* (yield* Sync).watch(topics, poll);
+      let next = yield* watch.nextOfAny;
+
+      let own = false;
+
+      while (true) {
+        if (yield* heldBack.mayMove(standing, own)) {
+          standing = yield* laned;
+
+          if (!heldBack.holds(standing)) return;
+        }
+
+        own = (yield* next).own;
+        next = yield* watch.nextOfAny;
+      }
+    }),
+  ).pipe(Effect.timeoutOption(UNHELD_WAIT));
+
+  return standing;
 });
 
 export function heldUntil<A, E, R>(

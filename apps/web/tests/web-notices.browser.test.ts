@@ -1,12 +1,12 @@
 import { it } from "@effect/vitest";
 import { ACCOUNT_PROVIDER, ACCOUNT_STATUS } from "@repo/credentials/snapshot";
 import type { LaterLiveRow } from "@repo/features/later-live";
-import { LATER_SUBJECT } from "@repo/features/later-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { runModeFor } from "@repo/host";
 import { AgentNoticeDoors } from "@repo/host/agent-notices";
 import { AppStateStore, initialAppState, linkClientNotices } from "@repo/host/client";
 import { appSettingsWire, settingsView } from "@repo/settings/testing";
+import { LATER_SUBJECT } from "@repo/wire/later";
 import { Deferred, Duration, Effect, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import { beforeAll, expect, vi } from "vitest";

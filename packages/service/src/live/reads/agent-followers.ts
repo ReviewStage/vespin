@@ -10,7 +10,7 @@ import { FOLLOWER_TARGET } from "@repo/database/storage-vocabulary";
 import { TOPIC } from "@repo/database/sync/notification";
 import { agentSync, followerSync, memberSync } from "@repo/database/sync/tables";
 import { AGENT_FOLLOWERS_READ } from "@repo/features/agent-followers-live";
-import type { AgentFollowerWire } from "@repo/features/agent-followers-wire";
+import type { AgentFollowerWire } from "@repo/wire/agent-followers";
 import { and, eq, exists, isNull, or, type SQL, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import type { SyncMoved } from "../../sync/live-query.js";

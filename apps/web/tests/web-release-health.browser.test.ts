@@ -11,6 +11,14 @@ const SLOW_RUNNER = { timeout: 10_000 };
 
 const BUILD = { dsn: "https://key@sentry.test/1", environment: "test", release: "abc123" };
 
+const idleWithoutDrawnFrames = (work: () => void) => {
+  work();
+
+  return 0;
+};
+
+vi.stubGlobal("requestIdleCallback", idleWithoutDrawnFrames);
+
 test("a tab's session reaches Sentry only while the member shares usage data", async ({
   onTestFinished,
 }) => {
@@ -23,16 +31,17 @@ test("a tab's session reaches Sentry only while the member shares usage data", a
       stateWith({}, { settings: appSettingsWire(settingsView({ usageData })) }),
     );
 
-  await cdp().send("Network.enable");
-  onTestFinished(async () => {
-    await cdp().send("Network.disable");
-  });
   cdp().on("Network.requestWillBeSent", ({ request }) => {
     const [, item, payload] = request.postData?.split("\n") ?? [];
 
     if (new URL(request.url).pathname !== "/r8v3" || item === undefined) return;
 
     if (JSON.parse(item).type === "session") sessions.push(JSON.parse(payload ?? ""));
+  });
+  const listenerAttached = cdp().send("Network.enable");
+  await listenerAttached;
+  onTestFinished(async () => {
+    await cdp().send("Network.disable");
   });
 
   shareUsageData(true);

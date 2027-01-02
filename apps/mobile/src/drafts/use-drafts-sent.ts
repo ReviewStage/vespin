@@ -24,12 +24,7 @@ import { keptFirst } from "@repo/features/kept-first";
 import { LINK_DESTINATION } from "@repo/features/link-grammar";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { agentName, providerOf } from "@repo/features/model-label";
-import { SENT_PLACE, type SentRow } from "@repo/features/sent-wire";
-import {
-  UNSENT_SEND_KIND,
-  type UnsentSend,
-  type UnsentSendsSummary,
-} from "@repo/features/unsent-sends";
+import { UNSENT_SEND_KIND, type UnsentSend } from "@repo/features/unsent-sends";
 import { isManager } from "@repo/features/workspace-managers-model";
 import { ACT_KIND } from "@repo/host/acts";
 import type { AppInboxItems, AppInboxRead, AppStateSnapshot } from "@repo/host/app-state";
@@ -42,6 +37,7 @@ import {
 } from "@repo/host/app-state-reads";
 import { INBOX_WHOLE, inboxItemsOfFeed } from "@repo/host/inbox-rows";
 import { BUZZ, buzz, type DraftsSentAgentLook } from "@repo/ui-native";
+import { SENT_PLACE, type SentRow } from "@repo/wire/sent";
 import {
   experimental_streamedQuery as streamedQuery,
   useQuery,
@@ -104,33 +100,27 @@ function inboxItemAgentId(
   return unsentAgentId(send, itemAgent);
 }
 
-export interface WorkspaceUnsentSends {
-  readonly all: readonly UnsentSend[];
-  readonly failedCount: number;
-  readonly totalCount: number;
-}
-
 export function useWorkspaceUnsentSends(
   workspaceId: string | undefined,
   inboxItems: AppInboxItems | undefined,
-  unsent: UnsentSendsSummary,
-): WorkspaceUnsentSends {
+  unsent: readonly UnsentSend[],
+): readonly UnsentSend[] {
   const candidateAgentIds = useMemo(() => {
     const ids = new Set<string>();
 
-    for (const send of unsent.all) {
+    for (const send of unsent) {
       const agentId = inboxItemAgentId(send, inboxItems);
 
       if (agentId !== undefined) ids.add(agentId);
     }
 
     return [...ids];
-  }, [unsent.all, inboxItems]);
+  }, [unsent, inboxItems]);
 
   const agents = useAgentRowsOf(candidateAgentIds);
 
   const tasks = useTaskRowsOf(
-    unsent.all.flatMap((send) =>
+    unsent.flatMap((send) =>
       send.kind === UNSENT_SEND_KIND.INBOX_MESSAGE && send.taskId !== null ? [send.taskId] : [],
     ),
   );
@@ -142,15 +132,7 @@ export function useWorkspaceUnsentSends(
       taskWorkspaces: new Map(tasks.map((task) => [task.id, task.workspaceId])),
     };
 
-    const failed = workspaceUnsentSends(unsent.failed, workspaceId, rows);
-    const queued = workspaceUnsentSends(unsent.queued, workspaceId, rows);
-    const all = [...failed, ...queued];
-
-    return {
-      all,
-      failedCount: failed.length,
-      totalCount: all.length,
-    };
+    return workspaceUnsentSends(unsent, workspaceId, rows);
   }, [unsent, agents, tasks, inboxItems, workspaceId]);
 }
 

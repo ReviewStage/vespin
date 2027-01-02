@@ -32,9 +32,10 @@ import { VIEW_CHOICE_KEY } from "@repo/features/view-choice-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import {
   type AppHostRead,
-  type AppStateSnapshot,
+  type LiveReadSlices,
   OWN_TRANSCRIPT,
   RUN_PROFILE,
+  type StagedAppState,
 } from "@repo/host/app-state";
 import type { PortActCall, PortActKind, PortActPayload, PortActResult } from "@repo/host/contract";
 import { withStagedChats, withStagedReaderThreads } from "@repo/host/fixture-chats";
@@ -147,8 +148,8 @@ function ownMachine<Machine extends { readonly name: string }>(machine: Machine)
 }
 
 function ownHosts(
-  held: AppStateSnapshot[typeof LIVE_READ.HOSTS],
-): AppStateSnapshot[typeof LIVE_READ.HOSTS] {
+  held: LiveReadSlices[typeof LIVE_READ.HOSTS],
+): LiveReadSlices[typeof LIVE_READ.HOSTS] {
   const read = held[LIVED_IN_ME.userId];
 
   if (read?.rows === undefined) return held;
@@ -163,8 +164,8 @@ function ownHosts(
 }
 
 function ownModels(
-  held: AppStateSnapshot[typeof LIVE_READ.MODELS],
-): AppStateSnapshot[typeof LIVE_READ.MODELS] {
+  held: LiveReadSlices[typeof LIVE_READ.MODELS],
+): LiveReadSlices[typeof LIVE_READ.MODELS] {
   const mine = held[LIVED_IN_ME.userId];
 
   if (mine === undefined) return held;
@@ -187,8 +188,8 @@ function ownModels(
 }
 
 function healthyIntegrations(
-  held: AppStateSnapshot[typeof LIVE_READ.INTEGRATIONS],
-): AppStateSnapshot[typeof LIVE_READ.INTEGRATIONS] {
+  held: LiveReadSlices[typeof LIVE_READ.INTEGRATIONS],
+): LiveReadSlices[typeof LIVE_READ.INTEGRATIONS] {
   const read = Object.values(held).find((each) => each?.rows !== undefined);
   const rows = read?.rows;
 
@@ -247,9 +248,9 @@ function settle(item: InboxItem): InboxItem {
 }
 
 function openedTasks(
-  tasks: AppStateSnapshot["tasks"],
+  tasks: StagedAppState["tasks"],
   opened: string | undefined,
-): AppStateSnapshot["tasks"] {
+): StagedAppState["tasks"] {
   const { activeTaskId: _open, ...rest } = tasks;
 
   return opened === undefined ? rest : { ...rest, activeTaskId: opened };
@@ -287,11 +288,11 @@ function heldItem(itemId: string): InboxItem | undefined {
 }
 
 const LAID_STATES = new WeakMap<
-  AppStateSnapshot,
-  { readonly revision: number; readonly played: number; readonly laid: AppStateSnapshot }
+  StagedAppState,
+  { readonly revision: number; readonly played: number; readonly laid: StagedAppState }
 >();
 
-export function livedInAppState(state: AppStateSnapshot): AppStateSnapshot {
+export function livedInAppState(state: StagedAppState): StagedAppState {
   if (!drawsCast(state.run.profile)) return state;
   const kept = LAID_STATES.get(state);
 

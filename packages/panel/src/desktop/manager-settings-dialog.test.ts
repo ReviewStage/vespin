@@ -399,7 +399,7 @@ test("a Manager's face in General opens the face picker, and a pick is saved and
 const PHOTO = {
   kind: MANAGER_BACKGROUND_KIND.PHOTO,
   dark: "0197f3a0-0000-7000-8000-00000000000d",
-  light: "0197f3a0-0000-7000-8000-00000000000e",
+  light: "0197f3a0-0000-7000-8000-00000000000d",
 } as const;
 
 const PRESIGNED = { upload: "signed", url: "https://storage.test/original", headers: {} };

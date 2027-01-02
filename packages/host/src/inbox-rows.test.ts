@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { it } from "@effect/vitest";
 import { INBOX_SCOPE_KIND } from "@repo/features/agent-view";
 import { INBOX_STATUS, type InboxItem } from "@repo/features/inbox-wire";
-import { ROW_GONE, type SyncedCollection, syncedCollection } from "@repo/sync";
+import { entityPool, ephemeral, NOT_KEPT, ROW_GONE, syncedCollection } from "@repo/sync";
 import { nodeKeptCollections } from "@repo/sync/testing";
 import { createLiveQueryCollection } from "@tanstack/db";
 import { Effect, Exit, Scope } from "effect";
@@ -15,17 +15,16 @@ import {
   INBOX_REACH,
   type InboxReach,
   inboxItemsOfFeed,
-  inboxKeptSlices,
   inboxRowsMerged,
+  inboxRowsSource,
   inboxRowsWhere,
 } from "./inbox-rows.js";
+import { heardWords, keptWordsInMemory } from "./kept-words.js";
 import { ITEM } from "./testing/agents-subject.js";
 
 const NOW = 1_800_000_000_000;
 
-const MINUTE = 60_000;
-
-const DAY = 24 * 60 * MINUTE;
+const DAY = 24 * 60 * 60_000;
 
 const folder = Effect.acquireRelease(
   Effect.sync(() => mkdtempSync(join(tmpdir(), "inbox-rows-"))),
@@ -73,91 +72,35 @@ function keptOver(file: string, rows: readonly PlacedInboxRow[]) {
 
 const ids = (rows: readonly PlacedInboxRow[]) => rows.map(({ id }) => id).sort();
 
-type KeptInbox = SyncedCollection<PlacedInboxRow, string>;
+it.effect("an Inbox kept in no table draws whole at once, and follows each thread that moves", () =>
+  Effect.gen(function* () {
+    const pool = yield* entityPool({ mintKey: () => "key" });
+    const [first, second] = [row(1, {}), row(2, {})];
+    assert.ok(first !== undefined && second !== undefined);
 
-const recent = Array.from({ length: 45 }, (_, index) =>
-  row(index, { updatedAt: NOW - (index + 1) * MINUTE }),
-);
+    const held = yield* pool.stand(INBOX_THREAD, {
+      redraw: () => Effect.void,
+      confirmation: () => undefined,
+      kept: ephemeral(NOT_KEPT.HOLDER),
+    });
 
-const onEdge = row(100, { updatedAt: NOW - DAY });
+    yield* held.answer([first]);
 
-const ahead = row(101, { updatedAt: NOW + 5_000 });
-
-const dueLong = row(102, { updatedAt: NOW - 60 * DAY, remindAt: NOW - MINUTE });
-
-const moving = row(103, { updatedAt: NOW - 400 * DAY });
-
-const older = [
-  row(104, { updatedAt: NOW - 2 * DAY }),
-  row(105, { updatedAt: NOW - 30 * DAY }),
-  row(106, { updatedAt: NOW - 5 * 365 * DAY }),
-  row(107, { updatedAt: 1 }),
-];
-
-const firstScreen = [...recent, onEdge, ahead];
-
-const everyThread = [...firstScreen, dueLong, moving, ...older];
-
-function publishedOver(file: string, moved?: (synced: KeptInbox) => void) {
-  return Effect.gen(function* () {
-    const { synced, close } = yield* keptOver(file, everyThread);
-    const slices = inboxKeptSlices(synced.collection, NOW);
-    const published: NonNullable<ReturnType<typeof slices.read>>[] = [];
-
-    yield* Effect.promise(
-      () =>
-        new Promise<void>((done) => {
-          slices.watch(() => {
-            const read = slices.read();
-
-            if (read === undefined) return;
-
-            if (published.length === 0 && moved !== undefined) queueMicrotask(() => moved(synced));
-            published.push(read);
-
-            if (read.whole) done();
-          });
-        }),
+    const source = inboxRowsSource(
+      pool,
+      heardWords(() => keptWordsInMemory()),
+      () => undefined,
     );
 
-    yield* close;
+    const whole = source.whole();
+    assert.ok(whole !== undefined);
+    whole.watch(() => undefined);
+    assert.deepEqual(whole.read(), { rows: [first], whole: true });
 
-    return published;
-  });
-}
-
-it.effect(
-  "the kept Inbox's first screen is its newest threads, and the list only grows from there",
-  () =>
-    Effect.gen(function* () {
-      const published = yield* publishedOver(join(yield* folder, "kept.sqlite"));
-
-      assert.deepEqual(ids(published[0]?.rows ?? []), ids(firstScreen));
-
-      for (const [at, { rows }] of published.entries()) {
-        assert.ok(rows.length >= (published[at - 1]?.rows.length ?? 0));
-      }
-    }),
-);
-
-it.effect(
-  "a kept thread that moves while older slices read shows at once and ends in the whole list once, beside every other kept thread",
-  () =>
-    Effect.gen(function* () {
-      const published = yield* publishedOver(join(yield* folder, "kept.sqlite"), (synced) => {
-        synced.patch(new Map([[moving.id, { ...moving, updatedAt: NOW + 10_000 }]]), []);
-      });
-
-      const shownEarly = published.find(
-        ({ rows, whole }) => !whole && rows.some(({ id }) => id === moving.id),
-      );
-
-      const last = published.at(-1)?.rows ?? [];
-
-      assert.ok(shownEarly !== undefined);
-      assert.deepEqual(ids(last), ids(everyThread));
-      assert.equal(last.find(({ id }) => id === moving.id)?.updatedAt, NOW + 10_000);
-    }),
+    yield* held.answer([second], { gone: [first.id] });
+    assert.deepEqual(whole.read(), { rows: [second], whole: true });
+    assert.equal(source.whole(), whole);
+  }),
 );
 
 it.effect(

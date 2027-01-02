@@ -1,5 +1,4 @@
 import type { CallCredential } from "@repo/features";
-import type { AccountPreferencesAnswerWire } from "@repo/features/account-wire";
 import { hostedCall } from "@repo/features/hosted-call";
 import { askHosted, type HostedClient, hostedClient } from "@repo/features/hosted-link";
 import {
@@ -11,6 +10,7 @@ import {
   NO_EXPERIMENTS,
 } from "@repo/settings";
 import { isRecord, type UnparsedWireValue, unparsedWire, type WireBoundaryInput } from "@repo/wire";
+import type { AccountPreferencesAnswerWire } from "@repo/wire/account";
 import { Effect, type Layer } from "effect";
 import type * as HttpClient from "effect/http/HttpClient";
 

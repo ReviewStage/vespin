@@ -15,8 +15,8 @@ import {
   HARNESS_INFO,
   HARNESS_PLAN,
   HARNESSES_DRAWN,
+  iosKeyLineWords,
   keepsPlan,
-  keyLineWords,
   keyRemovalWords,
   keyStanding,
   keysOf,
@@ -39,6 +39,7 @@ import { SERVER_SECTION } from "@repo/features/agent-servers-model";
 import type { ProviderKeysAnswerView } from "@repo/features/agent-view";
 import { INTEGRATION_STATUS_WORDS } from "@repo/features/integration-status-words";
 import { INTEGRATION_STATUS } from "@repo/features/integration-wire";
+import { IOS_PLACE_WORDS } from "@repo/features/ios-place-words";
 import { percentWords, planUsageMeters, usageHeardSince } from "@repo/features/plan-usage-model";
 import {
   type AvailableConnection,
@@ -82,7 +83,6 @@ import {
   NoteRow,
   PUSH_ROW_GOES,
   PushRow,
-  ROW_GROUND,
   SCREEN_GROUND,
   Screen,
   SettingsForm,
@@ -105,11 +105,13 @@ import { PlanMeterRows } from "../plan-meter-rows.js";
 import { SETUP_PROVIDER_ROUTE } from "../setup/setup-place.js";
 import { useTasksWorkspace } from "../tasks/tasks-workspace.js";
 import { refusalOf, useWrite } from "../use-write.js";
+import { useKeysPlace } from "./keys-place.js";
 
 const WORDS = {
   CONNECTED: INTEGRATION_STATUS_WORDS[INTEGRATION_STATUS.CONNECTED],
   ADD_PLAN_OR_KEY: "Add plan or key",
   READING: "Loading your keys",
+  WORKSPACE_KEYS: "Workspace API keys",
 } as const;
 
 const AGENT_KEY_ROUTE = {
@@ -227,7 +229,7 @@ function useCredentialWrites(
 ): CredentialWrites {
   const acts = useHostActs();
   const write = useWrite();
-  const workspaceId = useTasksWorkspace()?.id;
+  const { workspaceId } = useKeysPlace();
 
   return {
     rename: (credential, name) =>
@@ -266,7 +268,7 @@ interface ConnectionCopies {
 function useConnectionCopies(): ConnectionCopies {
   const acts = useHostActs();
   const write = useWrite();
-  const workspaceId = useTasksWorkspace()?.id;
+  const { workspaceId } = useKeysPlace();
   const [copyingId, setCopyingId] = useState<string | undefined>(undefined);
 
   return {
@@ -300,7 +302,6 @@ function OtherWorkspaceConnections({
       {connectable.map(({ connection, name, detail }) => (
         <ConnectionRow
           key={connection.id}
-          ground={ROW_GROUND.SYSTEM}
           harness={provider}
           name={name}
           lines={[
@@ -321,7 +322,7 @@ function OtherWorkspaceConnections({
 function usePlanUsageRead(plan: AppSending<SubscriptionKeySummary>) {
   const acts = useHostActs();
   const write = useWrite();
-  const workspaceId = useTasksWorkspace()?.id;
+  const { workspaceId } = useKeysPlace();
   const read = useAsyncAction<string>(() => CREDENTIAL_WORDS.REFRESH_USAGE_FAILED);
   const { run } = read;
   const { id, addedAt } = plan;
@@ -379,7 +380,7 @@ function PlanCard({
   readonly onAddKey: () => void;
   readonly onRemove: (removal: Removal) => void;
 }) {
-  const router = useRouter();
+  const { open } = useKeysPlace();
   const manageUsage = useManageChatGptUsage();
   const now = useMinute();
   const usage = usePlanUsageRead(plan);
@@ -395,7 +396,7 @@ function PlanCard({
 
   const [expiresAt] = plan.resetCreditExpiries ?? [];
 
-  const reconnect = () => router.push(planRoute(provider, plan.id));
+  const reconnect = () => open(planRoute(provider, plan.id));
 
   const fix = stands
     ? undefined
@@ -404,7 +405,7 @@ function PlanCard({
       : { label: planFixWords(provider, plan), onPress: reconnect };
 
   const openCap = () =>
-    router.push({ pathname: AGENT_KEY_ROUTE.USAGE_CAP, params: { subscriptionId: plan.id } });
+    open({ pathname: AGENT_KEY_ROUTE.USAGE_CAP, params: { subscriptionId: plan.id } });
 
   const menu: readonly MenuRowAct[] = [
     ...(readsPlanUsage(plan.kind) && !usage.busy
@@ -452,7 +453,6 @@ function PlanCard({
 
   return (
     <ConnectionRow
-      ground={ROW_GROUND.SYSTEM}
       swipeSymbols
       harness={provider}
       name={name}
@@ -462,20 +462,19 @@ function PlanCard({
     >
       {offersFix ? (
         <CardPart underWords>
-          <ActionRow ground={ROW_GROUND.SYSTEM} fills {...fix} />
+          <ActionRow fills {...fix} />
         </CardPart>
       ) : null}
       {meters !== undefined ? (
-        <PlanMeterRows rows={meters.rows} now={now} ground={ROW_GROUND.SYSTEM} carded />
+        <PlanMeterRows rows={meters.rows} now={now} carded />
       ) : usage.pending ? (
         <CardPart underWords>
-          <LoadingRow words={loadingWords("plan usage")} ground={ROW_GROUND.SYSTEM} />
+          <LoadingRow words={loadingWords("plan usage")} carded />
         </CardPart>
       ) : null}
       {capped ? (
         <CardPart>
           <PushRow
-            ground={ROW_GROUND.SYSTEM}
             label={CREDENTIAL_WORDS.USAGE_CAP_TITLE}
             detail={percentWords(plan.stopAtPercent)}
             goes={PUSH_ROW_GOES.PAGE}
@@ -486,7 +485,6 @@ function PlanCard({
       {reset === undefined ? null : (
         <CardPart>
           <ActionRow
-            ground={ROW_GROUND.SYSTEM}
             fills
             label={resetCreditPressWords(plan.resetCredits ?? 0)}
             detail={expiresAt === undefined ? undefined : resetCreditExpiryWords(expiresAt, now)}
@@ -527,19 +525,18 @@ function KeyRow({
   readonly moves?: readonly MenuRowAct[];
   readonly onRemove: (removal: Removal) => void;
 }) {
-  const router = useRouter();
+  const { open } = useKeysPlace();
   const now = useMinute();
   const stands = keyStanding(held.status);
   const changes = manages && held.sending !== true;
-  const replace = () => router.push(agentKeyPasteRoute(provider, PASTE_KIND.KEY, held.id, scope));
+  const replace = () => open(agentKeyPasteRoute(provider, PASTE_KIND.KEY, held.id, scope));
 
   return (
     <ConnectionRow
-      ground={ROW_GROUND.SYSTEM}
       swipeSymbols
       harness={provider}
       name={name}
-      lines={[{ text: keyLineWords(provider, held, now) ?? WORDS.CONNECTED, problem: !stands }]}
+      lines={[{ text: iosKeyLineWords(provider, held, now) ?? WORDS.CONNECTED, problem: !stands }]}
       menu={
         changes
           ? [
@@ -565,12 +562,7 @@ function KeyRow({
     >
       {stands || !changes ? null : (
         <CardPart underWords>
-          <ActionRow
-            ground={ROW_GROUND.SYSTEM}
-            fills
-            label={CREDENTIAL_WORDS.REPLACE_KEY}
-            onPress={replace}
-          />
+          <ActionRow fills label={CREDENTIAL_WORDS.REPLACE_KEY} onPress={replace} />
         </CardPart>
       )}
     </ConnectionRow>
@@ -584,13 +576,12 @@ function AddCredentialRow({
   readonly provider: CredentialProvider;
   readonly onAddKey: () => void;
 }) {
-  const router = useRouter();
+  const { open } = useKeysPlace();
   const testId = `add-credential-${provider}`;
 
   if (!keepsPlan(provider)) {
     return (
       <ActionRow
-        ground={ROW_GROUND.SYSTEM}
         label={CREDENTIAL_WORDS.ADD_API_KEY}
         symbol={GLYPH.ADD}
         onPress={onAddKey}
@@ -601,20 +592,19 @@ function AddCredentialRow({
 
   return (
     <ActionMenuRow
-      ground={ROW_GROUND.SYSTEM}
       label={WORDS.ADD_PLAN_OR_KEY}
       symbol={GLYPH.ADD}
       acts={[
         {
           label: `${CREDENTIAL_WORDS.ADD} ${HARNESS_PLAN[provider].planName}`,
-          onPress: () => router.push(planRoute(provider)),
+          onPress: () => open(planRoute(provider)),
         },
         { label: CREDENTIAL_WORDS.ADD_API_KEY, onPress: onAddKey },
         ...(takesGatewayBaseUrl(provider, PROVIDER_KEY_KIND.API_KEY)
           ? [
               {
                 label: CREDENTIAL_WORDS.ADD_CUSTOM_ENDPOINT,
-                onPress: () => router.push(agentKeyPasteRoute(provider, PASTE_KIND.ENDPOINT)),
+                onPress: () => open(agentKeyPasteRoute(provider, PASTE_KIND.ENDPOINT)),
               },
             ]
           : []),
@@ -637,14 +627,14 @@ function ProviderSections({
   readonly offerReset: (plan: SubscriptionKeySummary) => UsageLimitReset | undefined;
   readonly onRemove: (removal: Removal) => void;
 }) {
-  const router = useRouter();
+  const { open } = useKeysPlace();
   const plans = plansOf(answer, provider);
   const names = planNamesOf(provider, plans);
   const credentials = credentialsOf(plans, keysOf(answer, provider));
   const writes = useCredentialWrites(provider, credentials);
   const sending = credentials.some((one) => ("plan" in one ? one.plan : one.key).sending === true);
 
-  const addKey = () => router.push(agentKeyPasteRoute(provider, PASTE_KIND.KEY));
+  const addKey = () => open(agentKeyPasteRoute(provider, PASTE_KIND.KEY));
 
   const renameAct = (credential: HeldCredential, name: string): MenuRowAct => ({
     label: CREDENTIAL_WORDS.RENAME,
@@ -723,7 +713,7 @@ function ProviderSections({
 function useAgentKeyRemoval(): AgentKeyRemoval {
   const acts = useHostActs();
   const write = useWrite();
-  const workspaceId = useTasksWorkspace()?.id;
+  const { workspaceId } = useKeysPlace();
   const [asked, setAsked] = useState<Removal | undefined>(undefined);
 
   const ask = (
@@ -760,7 +750,8 @@ function useAgentKeyRemoval(): AgentKeyRemoval {
 }
 
 function KeysRead({ children }: { readonly children: (answer: AppProviderKeyList) => ReactNode }) {
-  const { answer, failed, retry } = useAgentKeys();
+  const { workspaceId } = useKeysPlace();
+  const { answer, failed, retry } = useAgentKeys(true, workspaceId);
 
   if (answer !== undefined) return children(answer);
 
@@ -849,13 +840,12 @@ function WorkspaceKeysSections({
       ))}
       {drawn.length === 0 && !manages ? (
         <ListSection footer={caption}>
-          <NoteRow ground={ROW_GROUND.SYSTEM} words={CREDENTIAL_WORDS.NO_WORKSPACE_KEYS} />
+          <NoteRow words={CREDENTIAL_WORDS.NO_WORKSPACE_KEYS} />
         </ListSection>
       ) : null}
       {unkeyed.length > 0 ? (
         <ListSection footer={caption}>
           <ActionMenuRow
-            ground={ROW_GROUND.SYSTEM}
             label={CREDENTIAL_WORDS.ADD_API_KEY}
             symbol={GLYPH.ADD}
             acts={unkeyed.map((provider) => ({
@@ -915,8 +905,59 @@ function CredentialsPage({
   );
 }
 
+export function ProviderUsageSections({
+  provider,
+  workspaceKeys,
+}: {
+  readonly provider: CredentialProvider;
+  readonly workspaceKeys: readonly ProviderKeySummary[];
+}) {
+  const { workspaceId } = useKeysPlace();
+  const removal = useAgentKeyRemoval();
+  const resets = useResetCreditSpend(workspaceId);
+
+  return (
+    <>
+      <KeysRead>
+        {(answer) => (
+          <ProviderSections
+            provider={provider}
+            title={undefined}
+            answer={answer}
+            offerReset={resets.offer}
+            onRemove={removal.remove}
+          />
+        )}
+      </KeysRead>
+      {workspaceKeys.map((key, at) => (
+        <ListSection key={key.id ?? key.hint} title={at === 0 ? WORDS.WORKSPACE_KEYS : undefined}>
+          <KeyRow
+            provider={provider}
+            held={key}
+            name={workspaceKeyName(provider, key)}
+            scope={PROVIDER_KEY_SCOPE.WORKSPACE}
+            manages={false}
+            onRemove={removal.remove}
+          />
+        </ListSection>
+      ))}
+      {removal.ask}
+      {resets.ask}
+    </>
+  );
+}
+
 export function PlansAndKeysScreen() {
   return <CredentialsPage providers={HARNESSES_DRAWN} titled />;
+}
+
+export function UsageScreen() {
+  return (
+    <>
+      <Stack.Screen options={{ title: IOS_PLACE_WORDS.USAGE }} />
+      <PlansAndKeysScreen />
+    </>
+  );
 }
 
 export function WorkspaceKeysScreen() {

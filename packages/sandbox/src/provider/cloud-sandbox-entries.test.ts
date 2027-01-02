@@ -195,3 +195,18 @@ it.effect("whether a pause keeps memory is what each provider declares to Comput
     });
   }),
 );
+
+it.effect("a paused Instabox box is saved and deleted after 30 minutes unused", () =>
+  Effect.gen(function* () {
+    vi.stubEnv("INSTABOX_API_KEY", "fixture-instabox-key");
+
+    const registry = yield* sandboxRegistry(yield* cloudSandboxEntries, {
+      deploymentDefault: SANDBOX_PROVIDER.VERCEL,
+      unextendedCap: Duration.hours(1),
+    });
+
+    const { pausedSavedAfter } = yield* registry.cloud(SANDBOX_PROVIDER.INSTABOX);
+
+    assert.deepStrictEqual(pausedSavedAfter, Duration.minutes(30));
+  }),
+);

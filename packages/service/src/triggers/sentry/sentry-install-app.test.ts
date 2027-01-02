@@ -11,8 +11,8 @@ import {
   type IntegrationLandingStatus,
   integrationLandingPath,
 } from "@repo/features/integration-wire";
-import { workspaceSentryAnswerSchema } from "@repo/features/sentry-install-wire";
 import { fakeHttpClientLayer } from "@repo/wire/testing";
+import { workspaceSentryAnswerSchema } from "@repo/wire/workspace-sentry";
 import { Clock, Duration, Effect, Layer, Redacted, Schema } from "effect";
 import { HttpRouter } from "effect/http";
 import { SqlClient } from "effect/sql";

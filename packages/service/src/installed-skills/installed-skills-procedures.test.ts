@@ -15,16 +15,6 @@ import {
 import { HOSTED_API_ERROR, HOSTED_SERVICE_PATH, installedSkillPath } from "@repo/features";
 import { CLIENT_HEADER, CLIENT_PLATFORM, HOSTED_API_VERSION } from "@repo/features/client-identity";
 import {
-  installedSkillContentSchema,
-  installedSkillDraftSchema,
-  installedSkillInstallAnswerSchema,
-  installedSkillListAnswerSchema,
-  installedSkillPreviewSchema,
-  installedSkillRemovedAnswerSchema,
-  SKILL_DRAFT_KIND,
-  SKILL_PASTE_KIND,
-} from "@repo/features/installed-skill-route-wire";
-import {
   INSTALLED_SKILL_BOUNDS,
   INSTALLED_SKILL_REFUSAL,
   INSTALLED_SKILL_SCOPE,
@@ -33,6 +23,16 @@ import {
 } from "@repo/features/installed-skill-wire";
 import { unparsedWire, type WireBoundaryInput } from "@repo/wire";
 import { readEither } from "@repo/wire/effect";
+import {
+  installedSkillContentSchema,
+  installedSkillDraftSchema,
+  installedSkillInstallAnswerSchema,
+  installedSkillListAnswerSchema,
+  installedSkillPreviewSchema,
+  installedSkillRemovedAnswerSchema,
+  SKILL_DRAFT_KIND,
+  SKILL_PASTE_KIND,
+} from "@repo/wire/installed-skills";
 import { Clock, type Context, Effect, Layer, Result, type Schema } from "effect";
 import type * as HttpClient from "effect/http/HttpClient";
 import { SqlClient } from "effect/sql";

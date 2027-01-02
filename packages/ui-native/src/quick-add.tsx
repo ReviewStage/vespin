@@ -129,7 +129,7 @@ function TitleField({ words, onWords, onAdd, onClose, maxLength }: TitleFieldPro
   );
 }
 
-type QuickAddRowsProps = {
+export type QuickAddRowsProps = {
   readonly drafting: boolean;
   readonly words: string;
   readonly onWords: (words: string) => void;

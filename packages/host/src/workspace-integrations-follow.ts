@@ -1,6 +1,4 @@
-import { workspaceLinearAnswerSchema } from "@repo/features/linear-install-wire";
 import { LIVE_READ, LIVE_SIGNED_OUT } from "@repo/features/live-wire";
-import { workspaceSentryAnswerSchema } from "@repo/features/sentry-install-wire";
 import type {
   TasksWorkspaceLinearAnswer,
   TasksWorkspaceLinearDisconnectParams,
@@ -30,6 +28,8 @@ import {
   ROW_GONE,
   type WriteDeclaration,
 } from "@repo/sync";
+import { workspaceLinearAnswerSchema } from "@repo/wire/workspace-linear";
+import { workspaceSentryAnswerSchema } from "@repo/wire/workspace-sentry";
 import { Effect, Schema, type Scope } from "effect";
 import { type AppHostReads, type AppWorkspaceIntegrations, NO_KEYS_HELD } from "./app-state.js";
 import { type HeldKeeping, type HeldKeptStore, keptAsIs, keptWhile } from "./held-kept.js";

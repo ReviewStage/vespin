@@ -11,7 +11,7 @@ import {
 } from "@repo/features/analytics";
 import { temporaryDirectoryScoped } from "@repo/runtime/testing";
 import { recordingHttpClient } from "@repo/wire/testing";
-import { Cause, Deferred, Effect, Layer, Stream } from "effect";
+import { Cause, Deferred, Effect, Layer } from "effect";
 import { hostAssemblyLayer } from "./compose-host.js";
 import { DEVICE_KEPT_KINDS } from "./device-stored.js";
 import { hostStandingLayer } from "./effect/host.js";
@@ -60,7 +60,7 @@ const openedOn = (root: string, driver: ReturnType<typeof keepingInbox>) =>
     const local = yield* localCopy(yield* sqliteBackend(root));
 
     yield* local
-      .open(ACCOUNT, { kept: () => [], moves: Stream.empty, restored: () => Effect.void })
+      .open(ACCOUNT)
       .pipe(Effect.provideService(KeptOpenings, (opening) => void openings.push(opening)));
     yield* local.store.settled ?? Effect.void;
 

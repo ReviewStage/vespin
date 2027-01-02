@@ -15,12 +15,6 @@ import { FORMER_PEOPLE_KEY } from "@repo/features/people-filter-model";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { TIME_LOOK } from "@repo/features/time-look";
 import { loadingWords } from "@repo/features/words";
-import {
-  WORKSPACE_ENVIRONMENT_BOUNDS,
-  type WorkspaceEnvironmentAnswer,
-  type WorkspaceVariable,
-  workspaceVariableNameSchema,
-} from "@repo/features/workspace-environment-wire";
 import { managesWorkspace } from "@repo/features/workspace-role";
 import type { Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
@@ -90,6 +84,12 @@ import {
 } from "@repo/ui/icons";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { ACTION_RESULT_STATUS, type ActionResult } from "@repo/wire";
+import {
+  WORKSPACE_ENVIRONMENT_BOUNDS,
+  type WorkspaceEnvironmentAnswer,
+  type WorkspaceVariable,
+  workspaceVariableNameSchema,
+} from "@repo/wire/workspace-environment";
 import { useMutation } from "@tanstack/react-query";
 import { Schema } from "effect";
 import { useRef, useState } from "react";

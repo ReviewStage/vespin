@@ -147,7 +147,6 @@ import type { MessageReactionShown, MessageReactions } from "@repo/features/mess
 import { effortLabel, persistentStatusWords } from "@repo/features/model-effort";
 import { modelLabel, providerOf } from "@repo/features/model-label";
 import { type ModelChoice, type ModelProvider, NO_EFFORT } from "@repo/features/models-wire";
-import { PICTURE_TYPE } from "@repo/features/picture-wire";
 import { cardTitle } from "@repo/features/plain-words";
 import { type PullRequestMarkState, pullRequestMarkState } from "@repo/features/pull-request-model";
 import type { RecordingMark } from "@repo/features/recording-wire";
@@ -254,6 +253,7 @@ import {
   UNKNOWN_ACTION_STATUS,
   type WireValue,
 } from "@repo/wire";
+import { PICTURE_TYPE } from "@repo/wire/task-files";
 import {
   GOAL_EVENT,
   TOOL_PART_STATE,

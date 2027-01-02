@@ -7,6 +7,7 @@ import { INBOX_SEARCH_QUERY_MAX_CHARS, INBOX_SEARCH_READ } from "@repo/features/
 import { Effect, Option, Schema } from "effect";
 import { HOSTED_REFUSAL, hostedStoreOrUnavailable } from "../../http/http-effect.js";
 import { findInboxSearchHits, inboxSearchStatements } from "../../inbox/inbox-store.js";
+import { inboxMarkTopics } from "../../sync/reader-topics.js";
 import { bindLiveRead } from "../live-read-binding.js";
 import { LIVE_SCOPE } from "../live-scope.js";
 import { INBOX_THREAD_TABLES } from "./scope-inbox.js";
@@ -17,7 +18,11 @@ const FoundSchema = Schema.fromJsonString(Schema.Array(Schema.String));
 export const inboxSearchRead = bindLiveRead(INBOX_SEARCH_READ, {
   scope: { of: LIVE_SCOPE.ITEMS },
   reads: [...INBOX_THREAD_TABLES, ...TASK_LIST_READS],
-  topics: ({ userId }) => [[TOPIC.ACCOUNT, userId]],
+  topics: ({ userId }) => [
+    [TOPIC.ACCOUNT, userId],
+    [TOPIC.ACCOUNT_TASK_READ, userId],
+    ...inboxMarkTopics(userId),
+  ],
   statements: ({ userId, found }, reached) => {
     const ids = Option.getOrElse(Schema.decodeUnknownOption(FoundSchema)(found), () => []);
 

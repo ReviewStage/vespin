@@ -25,3 +25,9 @@ export const RowLiftGroundContext = createContext<string | undefined>(undefined)
 export const RowWidthContext = createContext(0);
 
 export const InRowListContext = createContext(false);
+
+export interface RowListScroll {
+  readonly watch: (heard: (scrolled: number) => void) => () => void;
+}
+
+export const RowListScrollContext = createContext<RowListScroll | undefined>(undefined);

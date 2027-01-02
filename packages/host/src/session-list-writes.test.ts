@@ -26,8 +26,6 @@ it.effect(
 
       const pool = yield* entityPool({
         mintKey: () => "key",
-        replayedForMs: Number.POSITIVE_INFINITY,
-        replayRefused: Effect.void,
       });
 
       const writes = yield* tokenRepositoryWrites({

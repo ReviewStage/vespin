@@ -23,8 +23,8 @@ import {
   type PageOwner,
   taskPageOwner,
 } from "@repo/features/page-wire";
-import { PICTURE_TYPE, type Picture } from "@repo/features/picture-wire";
 import { READ_MARK } from "@repo/features/read-mark";
+import { PICTURE_TYPE, type Picture } from "@repo/wire/task-files";
 import { eq } from "drizzle-orm";
 import { Clock, Effect, Option } from "effect";
 import { TestClock } from "effect/testing";

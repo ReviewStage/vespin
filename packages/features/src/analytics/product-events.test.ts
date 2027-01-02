@@ -14,6 +14,7 @@ import {
   PRODUCT_EXPERIMENT_SCOPE,
   PRODUCT_FILE_PROTECTION,
   PRODUCT_HEADING_FROM,
+  PRODUCT_JOURNEY,
   PRODUCT_KEPT_FALLBACK,
   PRODUCT_KEPT_OPEN_FAILURE,
   PRODUCT_KEPT_OPENED,
@@ -38,6 +39,7 @@ import {
   PRODUCT_PUSH_KIND,
   PRODUCT_PUSH_LAUNCH,
   PRODUCT_REPLY_KIND,
+  PRODUCT_SCROLL_LIST,
   PRODUCT_SEND_KIND,
   PRODUCT_SEND_OUTCOME,
   PRODUCT_SETTING_VALUE,
@@ -55,6 +57,8 @@ import {
   productEventFromWire,
   productEventMachineOf,
   productFootprintMegabytes,
+  productFrameCount,
+  productHitchRate,
   productKeptMegabytes,
   productLagMilliseconds,
   productLaunchSeconds,
@@ -67,6 +71,7 @@ import {
   productScreen,
   productSessionCountBucket,
   productSidecarKilobytes,
+  productSlowFramePercent,
   productUptimeSeconds,
 } from "./product-events.js";
 
@@ -1070,6 +1075,63 @@ test("a send's result travels as its kind, outcome, and rung, never its words, i
   }
 });
 
+test("a journey's end travels as its name, outcome, rung, and build, never its words or ids", () => {
+  const ended = (changed: Readonly<Record<string, string | number>> = {}) => ({
+    name: PRODUCT_EVENT.JOURNEY_END,
+    at: AT,
+    properties: {
+      [PRODUCT_EVENT_PROPERTY.JOURNEY]: PRODUCT_JOURNEY.ITEM_READ,
+      [PRODUCT_EVENT_PROPERTY.JOURNEY_OUTCOME]: PRODUCT_SEND_OUTCOME.OK,
+      [PRODUCT_EVENT_PROPERTY.JOURNEY_MS]: productLoadMilliseconds(612),
+      [PRODUCT_EVENT_PROPERTY.APP_BUILD]: "412",
+      ...changed,
+    },
+  });
+
+  for (const journey of ["item_read", "item_resolve", "task_create"]) {
+    for (const outcome of ["ok", "network", "timeout", "refused", "offline_queued"]) {
+      const event = ended({ journey, journey_outcome: outcome });
+      assert.deepEqual(productEventFromWire(event), event);
+    }
+  }
+
+  assert.deepEqual(productEventFromWire(ended({ title: "ship it", item_id: "4b1c6f0e" })), ended());
+
+  for (const changed of [
+    { journey: "ship it" },
+    { journey_outcome: "ECONNRESET" },
+    { journey_ms: 612 },
+    { app_build: "Ada's phone" },
+  ]) {
+    assert.equal(productEventFromWire(ended(changed)), undefined);
+  }
+});
+
+test("repeated taps travel as a rung and a route template, never the point touched or an id", () => {
+  const repeated = (changed: Readonly<Record<string, string | number>> = {}) => ({
+    name: PRODUCT_EVENT.TAP_REPEAT,
+    at: AT,
+    properties: {
+      [PRODUCT_EVENT_PROPERTY.TAPS]: productLoadCount(4),
+      [PRODUCT_EVENT_PROPERTY.SCREEN]: "/inbox/[id]",
+      [PRODUCT_EVENT_PROPERTY.SURFACE]: PRODUCT_SURFACE.THREAD,
+      [PRODUCT_EVENT_PROPERTY.CONTROL]: PRODUCT_CONTROL.ROW,
+      ...changed,
+    },
+  });
+
+  assert.equal(repeated().properties.taps, 3);
+  assert.deepEqual(productEventFromWire(repeated({ x: 120, y: 340, label: "Ada" })), repeated());
+
+  for (const changed of [
+    { taps: 4 },
+    { screen: "/inbox/4b1c6f0e-2f0a-4c1e-9d1a-0c2b9e1f7a3d" },
+    { control: "ship it" },
+  ]) {
+    assert.equal(productEventFromWire(repeated(changed)), undefined);
+  }
+});
+
 test("a stretch of keys travels its lag on rungs, never the raw time or what was typed", () => {
   assert.equal(productLagMilliseconds(3), 0);
   assert.equal(productLagMilliseconds(37), 33);
@@ -1114,6 +1176,37 @@ test("a stretch of keys travels its lag on rungs, never the raw time or what was
         [PRODUCT_EVENT_PROPERTY.LONGEST_LAG_MS]: 150,
       },
     }),
+    undefined,
+  );
+});
+
+test("a scroll's hitches travel on rungs with the list's fixed name, never what it held", () => {
+  assert.equal(productHitchRate(0.4), 0);
+  assert.equal(productHitchRate(12), 10);
+  assert.equal(productSlowFramePercent(7), 5);
+  assert.equal(productFrameCount(700), 600);
+
+  const scroll = (added: Readonly<Record<string, string | number>>) => ({
+    name: PRODUCT_EVENT.SCROLL_HITCH,
+    at: AT,
+    properties: {
+      [PRODUCT_EVENT_PROPERTY.SCROLL_LIST]: PRODUCT_SCROLL_LIST.FEED,
+      [PRODUCT_EVENT_PROPERTY.HITCH_MS_PER_SECOND]: 10,
+      [PRODUCT_EVENT_PROPERTY.SLOW_FRAME_PERCENT]: 5,
+      [PRODUCT_EVENT_PROPERTY.LONGEST_HITCH_MS]: 33,
+      [PRODUCT_EVENT_PROPERTY.FRAMES]: 600,
+      [PRODUCT_EVENT_PROPERTY.SCROLL_MS]: 5000,
+      ...added,
+    },
+  });
+
+  assert.deepEqual(productEventFromWire(scroll({ title: "Secret plan" })), scroll({}));
+  assert.equal(
+    productEventFromWire(scroll({ [PRODUCT_EVENT_PROPERTY.SCROLL_LIST]: "Secret plan" })),
+    undefined,
+  );
+  assert.equal(
+    productEventFromWire(scroll({ [PRODUCT_EVENT_PROPERTY.HITCH_MS_PER_SECOND]: 12 })),
     undefined,
   );
 });
@@ -1730,6 +1823,35 @@ test("a screen's transition travels as enums, a rung, and a route template, neve
   ]) {
     assert.equal(
       productEventFromWire({ ...ended, properties: { ...ended.properties, ...refused } }),
+      undefined,
+    );
+  }
+});
+
+test("the notification service's runs travel as counts on rungs, never a raw count or what a push said", () => {
+  const ran = {
+    name: PRODUCT_EVENT.PUSH_SERVICE_RUN,
+    at: AT,
+    properties: {
+      [PRODUCT_EVENT_PROPERTY.PUSHES_RECEIVED]: 30,
+      [PRODUCT_EVENT_PROPERTY.PUSHES_EXPIRED]: 1,
+      [PRODUCT_EVENT_PROPERTY.APP_BUILD]: "412",
+    },
+  };
+
+  const leaks = { title: "Ship the payroll fix?", itemId: "4b1c6f0e-2f0a-4c1e-9d1a-0c2b9e1f7a3d" };
+
+  assert.deepEqual(
+    productEventFromWire({ ...ran, properties: { ...ran.properties, ...leaks } }),
+    ran,
+  );
+
+  for (const refused of [
+    { [PRODUCT_EVENT_PROPERTY.PUSHES_RECEIVED]: 31 },
+    { [PRODUCT_EVENT_PROPERTY.PUSHES_EXPIRED]: leaks.title },
+  ]) {
+    assert.equal(
+      productEventFromWire({ ...ran, properties: { ...ran.properties, ...refused } }),
       undefined,
     );
   }
