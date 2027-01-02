@@ -154,7 +154,6 @@ const DECLARED_TABLES = [
   "task_block",
   "task_follower",
   "task_number_forward",
-  "task_read",
   "task_section",
   "task_section_entry",
   "thread_read",
