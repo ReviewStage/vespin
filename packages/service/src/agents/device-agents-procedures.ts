@@ -239,7 +239,7 @@ const hostWrite = <A, E, R, S = never>(
 function newerReleaseFor(request: Request): DeviceAgentRelease | undefined {
   const version = presentedHostVersion(request);
 
-  if (HOST_RELEASE === undefined || version === undefined) return undefined;
+  if (version === undefined) return undefined;
 
   if (hostVersionMeets(version, HOST_RELEASE.VERSION)) return undefined;
 

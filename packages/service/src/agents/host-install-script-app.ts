@@ -20,30 +20,24 @@ const SCRIPT_HEADERS = {
   "cache-control": "no-store",
 } as const;
 
-const release = HOST_RELEASE;
-const cliRelease = CLI_RELEASE;
-
 const url = (target: HostTarget) =>
-  release?.SHA256[target] === undefined ? "" : hostTarballUrl(release.VERSION, target);
-
-const cliUrl = (target: HostTarget) =>
-  cliRelease === undefined ? "" : cliTarballUrl(cliRelease.VERSION, target);
+  HOST_RELEASE.SHA256[target] === undefined ? "" : hostTarballUrl(HOST_RELEASE.VERSION, target);
 
 const RELEASE_FILLED = {
-  "@@VERSION@@": release?.VERSION ?? "",
-  "@@SHA256_X64@@": release?.SHA256[HOST_TARGET.LINUX_X64] ?? "",
-  "@@SHA256_ARM64@@": release?.SHA256[HOST_TARGET.LINUX_ARM64] ?? "",
-  "@@SHA256_DARWIN_ARM64@@": release?.SHA256[HOST_TARGET.DARWIN_ARM64] ?? "",
+  "@@VERSION@@": HOST_RELEASE.VERSION,
+  "@@SHA256_X64@@": HOST_RELEASE.SHA256[HOST_TARGET.LINUX_X64],
+  "@@SHA256_ARM64@@": HOST_RELEASE.SHA256[HOST_TARGET.LINUX_ARM64],
+  "@@SHA256_DARWIN_ARM64@@": HOST_RELEASE.SHA256[HOST_TARGET.DARWIN_ARM64] ?? "",
   "@@URL_X64@@": url(HOST_TARGET.LINUX_X64),
   "@@URL_ARM64@@": url(HOST_TARGET.LINUX_ARM64),
   "@@URL_DARWIN_ARM64@@": url(HOST_TARGET.DARWIN_ARM64),
-  "@@CLI_VERSION@@": cliRelease?.VERSION ?? "",
-  "@@CLI_SHA256_X64@@": cliRelease?.SHA256[HOST_TARGET.LINUX_X64] ?? "",
-  "@@CLI_SHA256_ARM64@@": cliRelease?.SHA256[HOST_TARGET.LINUX_ARM64] ?? "",
-  "@@CLI_SHA256_DARWIN_ARM64@@": cliRelease?.SHA256[HOST_TARGET.DARWIN_ARM64] ?? "",
-  "@@CLI_URL_X64@@": cliUrl(HOST_TARGET.LINUX_X64),
-  "@@CLI_URL_ARM64@@": cliUrl(HOST_TARGET.LINUX_ARM64),
-  "@@CLI_URL_DARWIN_ARM64@@": cliUrl(HOST_TARGET.DARWIN_ARM64),
+  "@@CLI_VERSION@@": CLI_RELEASE.VERSION,
+  "@@CLI_SHA256_X64@@": CLI_RELEASE.SHA256[HOST_TARGET.LINUX_X64],
+  "@@CLI_SHA256_ARM64@@": CLI_RELEASE.SHA256[HOST_TARGET.LINUX_ARM64],
+  "@@CLI_SHA256_DARWIN_ARM64@@": CLI_RELEASE.SHA256[HOST_TARGET.DARWIN_ARM64],
+  "@@CLI_URL_X64@@": cliTarballUrl(CLI_RELEASE.VERSION, HOST_TARGET.LINUX_X64),
+  "@@CLI_URL_ARM64@@": cliTarballUrl(CLI_RELEASE.VERSION, HOST_TARGET.LINUX_ARM64),
+  "@@CLI_URL_DARWIN_ARM64@@": cliTarballUrl(CLI_RELEASE.VERSION, HOST_TARGET.DARWIN_ARM64),
 } satisfies Readonly<Record<string, string>>;
 
 function withRelease(template: string): string {
