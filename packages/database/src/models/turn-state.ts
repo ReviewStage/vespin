@@ -620,6 +620,8 @@ const moveRunning = SqlSchema.findAll({
     turnId: Schema.String,
     conversationId: Schema.String,
     attempt: Schema.Number,
+    model: Schema.String,
+    reasoningEffort: Schema.String,
     at: Schema.Date,
   }),
   Result: IdSchema,
@@ -629,6 +631,8 @@ const moveRunning = SqlSchema.findAll({
         .update(turns)
         .set({
           status: TURN_STATUS.RUNNING,
+          model: row.model,
+          reasoningEffort: row.reasoningEffort,
           waitsUntil: unpaused(sql`null`, turns.waitsUntil),
           capFrom: unpaused(capFromBy(row.at), turns.capFrom),
           attempt: row.attempt,
@@ -1476,9 +1480,16 @@ export function supersededTurns(
   );
 }
 
+export interface TurnCarry {
+  readonly turnId: string;
+  readonly attempt: number;
+  readonly model: string;
+  readonly reasoningEffort: string;
+}
+
 export function carryTurn(
   target: TurnTarget,
-  carry: { readonly turnId: string; readonly attempt: number; readonly at: Date },
+  carry: TurnCarry & { readonly at: Date },
 ): TurnStateEffect<boolean> {
   return Effect.map(
     moveRunning({ ...carry, conversationId: target.conversationId }),

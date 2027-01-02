@@ -4,7 +4,16 @@ import type {
   IntegrationServer,
   RunnerConfig,
 } from "@repo/agent-runner/protocol";
-import { type Agent, readAgent, readAgentOfConversation } from "@repo/database/models/agent-store";
+import { memberDb } from "@repo/database/core/scoped-db";
+import {
+  type Agent,
+  latestTurnOfReached,
+  readAgent,
+  readAgentOfConversation,
+  recordAgentFallback,
+} from "@repo/database/models/agent-store";
+import { turnStarted } from "@repo/database/models/turn-standing";
+import { AGENT_KIND } from "@repo/features/agent-wire";
 import type { SandboxRegistry } from "@repo/sandbox";
 import { Context, Effect, Option } from "effect";
 import type { HostedEnvironment } from "../../environment.js";
@@ -18,7 +27,7 @@ import {
   type RunnerCredential,
 } from "../machine/agent-machine.js";
 import type { AgentImage } from "./agent-image.js";
-import type { TurnPayer } from "./agent-runtime-choice.js";
+import { onFallbackModel, planFallbackOf, type TurnPayer } from "./agent-runtime-choice.js";
 import type { CheckoutServices } from "./checkout.js";
 import type { LaunchAdapter } from "./harness-adapter.js";
 import type { PromptHeld } from "./turn-context.js";
@@ -94,12 +103,50 @@ export const withCallerServices =
       ),
     );
 
+export const onTurnModel = /* @__PURE__ */ Effect.fnUntraced(function* (agent: Agent) {
+  if (agent.kind !== AGENT_KIND.MANAGER) return agent;
+  const turn = yield* latestTurnOfReached(agent.conversationId);
+
+  const fallbackModel =
+    turn !== undefined && turnStarted(turn)
+      ? (agent.fallbackModel ?? null)
+      : yield* planFallbackOf(agent);
+
+  return onFallbackModel({ ...agent, fallbackModel });
+});
+
+const chosenAgentOf = /* @__PURE__ */ Effect.fnUntraced(function* (
+  ctx: RunnerContext,
+  conversationId: string,
+) {
+  const agent = yield* readAgentOfConversation(ctx.userId, conversationId);
+
+  if (Option.isNone(agent)) return yield* new LaunchRefused({ reason: "no agent" });
+
+  return agent.value;
+});
+
 export const agentOf = (ctx: RunnerContext, conversationId: string) =>
-  Effect.flatMap(readAgentOfConversation(ctx.userId, conversationId), (agent) =>
-    Option.isSome(agent)
-      ? Effect.succeed(agent.value)
-      : Effect.fail(new LaunchRefused({ reason: "no agent" })),
-  );
+  Effect.flatMap(chosenAgentOf(ctx, conversationId), onTurnModel);
+
+export const agentForTurn = /* @__PURE__ */ Effect.fnUntraced(function* (
+  ctx: RunnerContext,
+  conversationId: string,
+) {
+  const chosen = yield* chosenAgentOf(ctx, conversationId);
+  const agent = yield* onTurnModel(chosen);
+
+  if (agent.kind === AGENT_KIND.MANAGER) {
+    yield* recordAgentFallback({
+      db: yield* memberDb(ctx.userId),
+      agentId: agent.id,
+      model: chosen.model,
+      fallbackModel: agent.fallbackModel ?? null,
+    });
+  }
+
+  return agent;
+});
 
 export const ownsPlace = (ctx: RunnerContext, found: FoundPlace) =>
   found.agentId === undefined

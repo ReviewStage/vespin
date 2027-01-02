@@ -136,6 +136,7 @@ export const agentTable = pgTable(
       .references(() => conversations.id, { onDelete: "cascade" }),
     model: text("model").notNull(),
     effort: text("effort").notNull(),
+    fallbackModel: text("fallback_model"),
     contextWindow: text("context_window")
       .$type<ContextWindow>()
       .notNull()

@@ -163,11 +163,26 @@ export const managerNoticeSchema = EffectSchema.Struct({
 
 export type ManagerNotice = typeof managerNoticeSchema.Type;
 
+export const MODEL_FALLBACK_REASON = {
+  MODEL_NOT_IN_PLAN: "model_not_in_plan",
+} as const;
+
+export type ModelFallbackReason =
+  (typeof MODEL_FALLBACK_REASON)[keyof typeof MODEL_FALLBACK_REASON];
+
+const modelFallbackSchema = EffectSchema.Struct({
+  activeModel: EffectSchema.String,
+  reason: itemKind(EffectSchema.Literals(Object.values(MODEL_FALLBACK_REASON))),
+});
+
+export type ModelFallback = typeof modelFallbackSchema.Type;
+
 export const agentSummarySchema = EffectSchema.Struct({
   id: wireUuidSchema,
   taskId: EffectSchema.NullOr(wireUuidSchema),
   model: EffectSchema.String,
   effort: EffectSchema.String,
+  modelFallback: optionalReadingUnknown(modelFallbackSchema),
   contextWindow: optionalReadingUnknown(contextWindowSchema),
   runtime: optionalReadingUnknown(EffectSchema.Literals(NATIVE_AGENT_RUNTIMES)),
   title: EffectSchema.NullOr(EffectSchema.String),

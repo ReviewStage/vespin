@@ -31,6 +31,7 @@ import {
 } from "@repo/database/models/provider-key-store";
 import { readAccountNames } from "@repo/database/models/workspace-store";
 import {
+  AGENT_KIND,
   AGENT_MACHINE,
   AGENT_PAYER,
   type AgentMachineKind,
@@ -48,6 +49,7 @@ import {
 } from "@repo/features/device-agent-wire";
 import { HARNESS_SPEC, harnessOfProvider, planPayerOfHarness } from "@repo/features/harness-spec";
 import { hostVersionMeets } from "@repo/features/host-wire";
+import { effortFor } from "@repo/features/model-effort";
 import {
   type MacOffer,
   MODEL_PROVIDER,
@@ -93,6 +95,7 @@ import {
   PREVIEW_API_KEY_ENVIRONMENT,
 } from "../../environment.js";
 import { type AccountFastOffer, providerModelOf } from "../../providers/model-catalog.js";
+import { SUPPORTED_MODELS } from "../../providers/supported-models.js";
 import { LaunchRefused } from "../machine/agent-machine.js";
 import { runsInSandbox, runsOnHostVm, type SandboxedAgent } from "../machine/in-sandbox.js";
 import { KEY_REFUSAL, PLAN_REFUSAL, type PlanRefusal } from "../sessions/agent-sessions.js";
@@ -193,13 +196,14 @@ const keyRowsOf = (
   );
 };
 
-function planOffers(row: ProviderKeyRow, model: string): boolean {
+function listOffers(offeredModels: readonly string[] | null, model: string): boolean {
   const named = providerModelOf(model);
 
-  return (
-    row.offeredModels === null || named === undefined || row.offeredModels.includes(named.modelId)
-  );
+  return offeredModels === null || named === undefined || offeredModels.includes(named.modelId);
 }
+
+const planOffers = (row: ProviderKeyRow, model: string): boolean =>
+  listOffers(row.offeredModels, model);
 
 function keptPlans(
   userId: string,
@@ -783,6 +787,105 @@ export const nextTurnPayerOf = /* @__PURE__ */ Effect.fnUntraced(function* (
         subscriptionId: plans[0]?.id,
       };
 });
+
+function includedModelBeside(
+  provider: ModelProvider,
+  excluded: string,
+  offers: (model: string) => boolean,
+): string | null {
+  const plan = HARNESS_SPEC[harnessOfProvider(provider)].plan;
+
+  if (plan === undefined) return null;
+  const excludedId = providerModelOf(excluded)?.modelId;
+
+  const included = SUPPORTED_MODELS.filter(
+    (each) =>
+      each.provider === provider &&
+      each.credentials.includes(plan) &&
+      providerModelOf(each.id)?.modelId !== excludedId &&
+      offers(each.id),
+  );
+
+  return (included.find((each) => each.featured === true) ?? included[0])?.id ?? null;
+}
+
+interface FallingAgent extends Pick<Agent, "userId" | "organizationId" | "model">, AgentStanding {
+  readonly kind?: Agent["kind"] | undefined;
+  readonly credentialSource?: Agent["credentialSource"] | undefined;
+}
+
+export const planFallbackOf = /* @__PURE__ */ Effect.fnUntraced(function* (
+  agent: FallingAgent,
+): Effect.fn.Return<string | null, StoreFailure, DatabaseServices> {
+  if (agent.kind !== AGENT_KIND.MANAGER || !runsInSandbox(agent)) return null;
+  const { userId, organizationId, model } = agent;
+  const provider = yield* providerOfModel(model);
+  const reach = yield* keyReachOf(userId, agent);
+  const lookup = apiKeyLookupOf(agent);
+
+  const { plans, keys, environment } = yield* payersOf(
+    userId,
+    organizationId,
+    provider,
+    reach,
+    lookup,
+    undefined,
+  );
+
+  if (plans.length === 0 || keys.length > 0 || plans.some((row) => planOffers(row, model))) {
+    return null;
+  }
+
+  const placed = environment === undefined ? undefined : keyEnvironmentOn(agent, environment);
+
+  if (yield* paysOnStandIn(userId, provider, placed)) return null;
+
+  return includedModelBeside(provider, model, (each) => plans.some((row) => planOffers(row, each)));
+});
+
+export const fallbackAfterExclusion = /* @__PURE__ */ Effect.fnUntraced(function* (
+  agent: FallingAgent,
+  listed: readonly string[] | undefined,
+): Effect.fn.Return<string | null, StoreFailure, DatabaseServices> {
+  if (agent.kind !== AGENT_KIND.MANAGER) return null;
+  const { userId, organizationId, model } = agent;
+  const provider = yield* providerOfModel(model);
+
+  if (listed !== undefined) {
+    return includedModelBeside(provider, model, (each) => listOffers(listed, each));
+  }
+
+  const reach = yield* keyReachOf(userId, agent);
+
+  const { plans } = yield* payersOf(
+    userId,
+    organizationId,
+    provider,
+    reach,
+    apiKeyLookupOf(agent),
+    undefined,
+  );
+
+  return includedModelBeside(
+    provider,
+    model,
+    (each) => plans.length === 0 || plans.some((row) => planOffers(row, each)),
+  );
+});
+
+export function onFallbackModel<
+  A extends Pick<Agent, "model" | "effort"> & Partial<Pick<Agent, "fallbackModel">>,
+>(agent: A): A {
+  const fallback = SUPPORTED_MODELS.find((each) => each.id === agent.fallbackModel);
+
+  if (fallback === undefined) return agent;
+
+  return {
+    ...agent,
+    model: fallback.id,
+    effort: effortFor(fallback.efforts, agent.effort, fallback.defaultEffort) ?? agent.effort,
+  };
+}
 
 interface MachineOrder {
   readonly loginLimitedUntil: number | undefined;

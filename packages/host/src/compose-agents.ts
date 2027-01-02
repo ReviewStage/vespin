@@ -1095,8 +1095,14 @@ function choiceShown(
     const held = shownAgents.rowsOf(agentId);
 
     if (held === undefined) return Effect.void;
-    const { contextWindow: _, ...rest } = held;
-    const chosen = { ...rest, model, effort };
+    const { contextWindow: _window, modelFallback, ...rest } = held;
+
+    const chosen = {
+      ...rest,
+      model,
+      effort,
+      ...(held.model === model && modelFallback !== undefined ? { modelFallback } : undefined),
+    };
 
     return shownAgents.answered(
       agentId,
@@ -1535,10 +1541,11 @@ function composed(
   };
 
   const chosen = agentWrite<AgentChooseParams>(
-    (choice) => () => ({
+    (choice) => (held) => ({
       model: choice.model,
       effort: choice.effort,
       contextWindow: choice.contextWindow ?? CONTEXT_WINDOW.LONG,
+      ...(held.model === choice.model ? undefined : { fallbackModel: null }),
     }),
     ({ agentId, ...choice }) =>
       Effect.tap(

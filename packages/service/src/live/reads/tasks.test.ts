@@ -14,6 +14,7 @@ import {
   listAgents,
   type NewAgent,
   pinAgentCommitted,
+  recordAgentFallback,
   renameAgentCommitted,
   updateManagerBackgroundCommitted,
   updateManagerPersonalNameCommitted,
@@ -65,6 +66,7 @@ import {
   CHECK_SUMMARY,
   FROM_MESSAGE_HOW,
   type ListedAgent,
+  MODEL_FALLBACK_REASON,
   PULL_REQUEST_STATE,
 } from "@repo/features/agent-wire";
 import {
@@ -1505,6 +1507,51 @@ it.layer(getTestDB())("the plan list's live statements", (it) => {
           .set({ background: sql`'{"kind":"later"}'::jsonb` })
           .where(eq(agentTable.id, manager.id));
         assert.deepEqual(yield* seenBy(owner), [undefined]);
+      }),
+  );
+
+  it.effect(
+    "carry the model a manager's turn fell back to, and none once it runs on its own model or for a coding agent",
+    () =>
+      Effect.gen(function* () {
+        const owner = yield* openUser;
+        const plan = yield* startTask(owner, { name: "Release notes" });
+        const manager = yield* openManagerAgent(owner, plan.workspaceId);
+        const coder = yield* openAgent(owner, { taskId: plan.id }, 30_000);
+        const db = yield* memberDb(owner);
+        const activeModel = "google/gemini-4-hydrogen";
+
+        const seenOf = (agentId: string) =>
+          Effect.map(liveRowsOf(owner), ({ agents }) =>
+            agents
+              .filter(({ id }) => id === agentId)
+              .map((row) => listedAgentOf(row, false, undefined).modelFallback),
+          );
+
+        yield* recordAgentFallback({
+          db,
+          agentId: manager.id,
+          model: manager.model,
+          fallbackModel: activeModel,
+        });
+        yield* recordAgentFallback({
+          db,
+          agentId: coder.id,
+          model: coder.model,
+          fallbackModel: activeModel,
+        });
+        assert.deepEqual(yield* seenOf(manager.id), [
+          { activeModel, reason: MODEL_FALLBACK_REASON.MODEL_NOT_IN_PLAN },
+        ]);
+        assert.deepEqual(yield* seenOf(coder.id), [undefined]);
+
+        yield* recordAgentFallback({
+          db,
+          agentId: manager.id,
+          model: manager.model,
+          fallbackModel: null,
+        });
+        assert.deepEqual(yield* seenOf(manager.id), [undefined]);
       }),
   );
 

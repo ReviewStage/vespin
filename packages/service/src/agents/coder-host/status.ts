@@ -39,6 +39,7 @@ import {
   CONTEXT_WINDOW,
   LISTED_AGENT_STATUS,
   type ListedAgentStatus,
+  modelFallbackOf,
   type NativeAgentRuntime,
 } from "@repo/features/agent-wire";
 import { AUTOMATION_FIRING } from "@repo/features/automation-wire";
@@ -474,6 +475,7 @@ function summaryFields(
   const runtime = standing.pending?.to ?? standing.runtime;
   const starter = agent.userId === null ? undefined : names.get(agent.userId);
   const mac = macOf(agent, macs);
+  const modelFallback = standing.pending === undefined ? modelFallbackOf(agent) : undefined;
 
   const owner = agentOwnerOf({
     taskId: agent.taskId,
@@ -486,6 +488,7 @@ function summaryFields(
   const summary: Omit<AgentSummary, "id" | "taskId"> = {
     model: agent.model,
     effort: agent.effort,
+    ...(modelFallback === undefined ? undefined : { modelFallback }),
     ...(agent.contextWindow === CONTEXT_WINDOW.STANDARD
       ? { contextWindow: agent.contextWindow }
       : undefined),

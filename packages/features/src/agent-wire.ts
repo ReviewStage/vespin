@@ -9,6 +9,7 @@ import {
 import {
   AGENT_BOUNDS,
   AGENT_FAILURE,
+  AGENT_KIND,
   AGENT_MACHINE,
   AGENT_OWNER,
   type AGENT_PAYER,
@@ -31,6 +32,8 @@ import {
   type ListedAgent,
   type ListedAgentStatus,
   MANAGER_ROLE,
+  MODEL_FALLBACK_REASON,
+  type ModelFallback,
 } from "@repo/wire/agents";
 import { AGENT_ATTACHMENT_TYPE, type AgentAttachmentType } from "@repo/wire/media";
 import { type AgentTranscriptMessage, turnRecordFields } from "@repo/wire/messages";
@@ -146,6 +149,9 @@ export {
   type ManagerNotice,
   type ManagerRole,
   type MessageAttachment,
+  MODEL_FALLBACK_REASON,
+  type ModelFallback,
+  type ModelFallbackReason,
   managerChangeRequestSchema,
   managerInstructionsSchema,
   managerNoticeSchema,
@@ -416,6 +422,20 @@ export function agentWorksForPerson(
   return agent.worksFor === undefined
     ? agent.startedBy?.userId === userId
     : agent.worksFor.includes(userId);
+}
+
+export function modelFallbackOf(agent: {
+  readonly kind?: string | null | undefined;
+  readonly model: string;
+  readonly fallbackModel?: string | null | undefined;
+}): ModelFallback | undefined {
+  const { kind, model, fallbackModel } = agent;
+
+  if (kind !== AGENT_KIND.MANAGER || fallbackModel == null || fallbackModel === model) {
+    return undefined;
+  }
+
+  return { activeModel: fallbackModel, reason: MODEL_FALLBACK_REASON.MODEL_NOT_IN_PLAN };
 }
 
 export function closedToSome(agent: {

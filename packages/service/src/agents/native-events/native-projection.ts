@@ -236,6 +236,7 @@ function reopened(turn: Turn): Turn {
     refusing: _refusing,
     compactionFailed: _compaction,
     limited: _limited,
+    planExcludesModel: _excluded,
     waiting: _waiting,
     ...kept
   } = turn;
@@ -289,7 +290,12 @@ export type NativeWrite =
       readonly providerAnswered?: true;
       readonly unopened?: true;
     }
-  | { readonly kind: typeof NATIVE_WRITE.RETRY; readonly turnId: string; readonly replay?: true }
+  | {
+      readonly kind: typeof NATIVE_WRITE.RETRY;
+      readonly turnId: string;
+      readonly replay?: true;
+      readonly fallbackModel?: string;
+    }
   | { readonly kind: typeof NATIVE_WRITE.WAIT; readonly turnId: string; readonly until: number }
   | {
       readonly kind: typeof NATIVE_WRITE.CARRY_ON;
@@ -337,6 +343,7 @@ export interface NativeProjectionContext {
   readonly machineLogin?: boolean | undefined;
   readonly movedAfterLimit?: UsageLimitMove | undefined;
   readonly resetsBeside?: number | undefined;
+  readonly fallbackModel?: string | undefined;
   readonly canonicalCalls: ReadonlyMap<string, CanonicalToolCall>;
   readonly registered: (name: string) => boolean;
   readonly report: (message: string) => void;
@@ -738,6 +745,8 @@ class Fold {
 
     if (this.#retried(turn, ended.openedForEnd, moment.ending, resetsAt)) return;
 
+    if (this.#fellBack(turn, moment)) return;
+
     if (turn.limited === true && moment.ending !== NATIVE_ENDING.STOPPED) {
       turn = this.#limitNotice(turn, null);
     }
@@ -854,6 +863,21 @@ class Fold {
         ? { kind: NATIVE_WRITE.RETRY, turnId: turn.id }
         : { kind: NATIVE_WRITE.WAIT, turnId: turn.id, until },
     );
+
+    return true;
+  }
+
+  #fellBack(
+    turn: Turn,
+    { ending, planExcludesModel }: Extract<NativeMoment, { kind: typeof NATIVE_MOMENT.ENDED }>,
+  ): boolean {
+    const { fallbackModel } = this.#context;
+
+    if (turn.planExcludesModel !== true && planExcludesModel !== true) return false;
+
+    if (fallbackModel === undefined || ending === NATIVE_ENDING.STOPPED) return false;
+    this.#setTurn(this.#spent(reopened(turn)));
+    this.writes.push({ kind: NATIVE_WRITE.RETRY, turnId: turn.id, fallbackModel });
 
     return true;
   }

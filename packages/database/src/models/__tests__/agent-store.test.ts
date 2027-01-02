@@ -36,6 +36,7 @@ import {
   readAgent,
   readAgentBriefSizeOfConversation,
   readAgentOfConversation,
+  recordAgentFallback,
   renameAgentCommitted,
   updateAgentBranch,
   updateAgentChoice,
@@ -248,12 +249,38 @@ it.layer(getTestDB())("the coding agents of an account's plans", (it) => {
 
         assert.equal(Option.getOrUndefined(renamed)?.agent.title, "Invite emails");
 
-        const chosen = yield* updateAgentChoice(teammate, agent.id, {
-          model: "openai/gpt-5.5",
-          effort: "low",
+        yield* recordAgentFallback({
+          db: yield* memberDb(starter),
+          agentId: agent.id,
+          model: agent.model,
+          fallbackModel: "openai/gpt-5.4",
+        });
+        yield* recordAgentFallback({
+          db: yield* memberDb(stranger),
+          agentId: agent.id,
+          model: agent.model,
+          fallbackModel: null,
         });
 
-        assert.equal(Option.getOrUndefined(chosen)?.model, "openai/gpt-5.5");
+        const fallbackOn = (model: string) =>
+          Effect.map(
+            updateAgentChoice(teammate, agent.id, { model, effort: "low" }),
+            (chosen) => Option.getOrThrow(chosen).fallbackModel,
+          );
+
+        assert.equal(yield* fallbackOn(agent.model), "openai/gpt-5.4");
+        assert.equal(yield* fallbackOn("openai/gpt-5.5"), null);
+        yield* recordAgentFallback({
+          db: yield* memberDb(starter),
+          agentId: agent.id,
+          model: agent.model,
+          fallbackModel: "openai/gpt-5.4",
+        });
+        assert.equal(yield* fallbackOn("openai/gpt-5.5"), null);
+        assert.equal(
+          Option.getOrUndefined(yield* readAgent(starter, agent.id))?.model,
+          "openai/gpt-5.5",
+        );
         assert.equal(
           Option.getOrUndefined(yield* readAgent(starter, agent.id))?.title,
           "Invite emails",

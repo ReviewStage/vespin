@@ -5,7 +5,7 @@ import {
   type RunnerEnd,
 } from "@repo/agent-runner/protocol";
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
-import type { ScopedDatabase } from "@repo/database/core/scoped-db";
+import { memberDb, type ScopedDatabase } from "@repo/database/core/scoped-db";
 import {
   RUNNER_LOST_DETAIL,
   RUNNER_REPLACED_DETAIL,
@@ -20,6 +20,7 @@ import {
   readAgentOfConversation,
   readAgentRouting,
   recordAgentCompaction,
+  recordAgentFallback,
   recordAgentLiveStep,
   recordAgentNativeSession,
   recordAgentStep,
@@ -135,8 +136,10 @@ import { turnAccountNames } from "../agent-runtime/servers.js";
 import { withPlacedRecordedSandbox } from "../agent-sandbox-open.js";
 import {
   type AfterLimit,
+  fallbackAfterExclusion,
   keyReachOf,
   machineRoomAfterLimit,
+  onFallbackModel,
   roomAfterLimit,
   soonestResetBeside,
 } from "../coder-host/agent-runtime-choice.js";
@@ -247,6 +250,7 @@ interface Posting {
   readonly agentId: string;
   readonly workspaceId: string;
   readonly model: string;
+  readonly chosenModel: string;
   readonly harness: PostingHarness;
   readonly reasoningEffort: string;
   readonly writer: StoreWriter;
@@ -624,8 +628,22 @@ function landWrite(
           )
         : Effect.void;
     case NATIVE_WRITE.CARRY_ON:
-    case NATIVE_WRITE.RETRY:
       return Effect.void;
+    case NATIVE_WRITE.RETRY: {
+      const { fallbackModel } = write;
+
+      return fallbackModel === undefined
+        ? Effect.void
+        : Effect.flatMap(memberDb(target.userId), (db) =>
+            recordAgentFallback({
+              db,
+              agentId: applying.agentId,
+              model: applying.chosenModel,
+              fallbackModel,
+            }),
+          );
+    }
+
     case NATIVE_WRITE.WAIT:
       return Effect.asVoid(
         applying.writer.holdTurn(applying.target, {
@@ -765,7 +783,12 @@ function supersededDropped(
     const retrying = state.turn?.retrying === true ? state.turn.id : undefined;
 
     if (retrying !== undefined && found.includes(retrying)) {
-      yield* applying.writer.carryTurn(applying.target, { turnId: retrying, attempt: launch });
+      yield* applying.writer.carryTurn(applying.target, {
+        turnId: retrying,
+        attempt: launch,
+        model: applying.model,
+        reasoningEffort: applying.reasoningEffort,
+      });
     }
 
     const superseded = found.filter((turnId) => turnId !== retrying);
@@ -800,6 +823,19 @@ function endsOnLimit(state: NativeProjection, moments: readonly NativeMoment[]):
     state.turn?.limited === true ||
     moments.some(
       (moment) => moment.kind === NATIVE_MOMENT.PLAN && moment.status === PLAN_STATUS.LIMIT_REACHED,
+    )
+  );
+}
+
+function endsOnExcludedModel(state: NativeProjection, moments: readonly NativeMoment[]): boolean {
+  if (!moments.some((moment) => moment.kind === NATIVE_MOMENT.ENDED)) return false;
+
+  return (
+    state.turn?.planExcludesModel === true ||
+    moments.some(
+      (moment) =>
+        (moment.kind === NATIVE_MOMENT.ENDED || moment.kind === NATIVE_MOMENT.RESULT) &&
+        moment.planExcludesModel === true,
     )
   );
 }
@@ -892,6 +928,24 @@ function roomAfterLimitOf(applying: Applying, loginResetsAt: number | undefined)
   });
 }
 
+function fallbackOf(applying: Applying, listed: readonly string[] | undefined) {
+  if (applying.model !== applying.chosenModel) return Effect.succeed(null);
+
+  return fallbackAfterExclusion(
+    {
+      userId: applying.target.userId,
+      organizationId: applying.workspaceId,
+      model: applying.model,
+      kind: applying.kind,
+      credentialSource: applying.credentialSource,
+      machine: applying.machine,
+      deviceId: applying.deviceId,
+      sandboxProvider: applying.sandboxProvider,
+    },
+    listed,
+  );
+}
+
 function applyBatch(applying: Applying, batch: RunnerEventBatch, held: NativeProjectionRow) {
   return Effect.gen(function* () {
     const now = yield* Clock.currentTimeMillis;
@@ -918,6 +972,8 @@ function applyBatch(applying: Applying, batch: RunnerEventBatch, held: NativePro
     const writes: NativeWrite[] = [];
     const reports: string[] = [];
     let afterLimit: AfterLimit | undefined;
+    let planModels: readonly string[] | undefined;
+    let fallbackModel: string | undefined;
     let opening: Readonly<Record<string, string>> | undefined;
     let heard = false;
     let worked = false;
@@ -951,6 +1007,14 @@ function applyBatch(applying: Applying, batch: RunnerEventBatch, held: NativePro
         afterLimit = yield* roomAfterLimitOf(applying, limitResetOf(state, moments, now));
       }
 
+      for (const moment of moments) {
+        if (moment.kind === NATIVE_MOMENT.PLAN_MODELS_READ) planModels = moment.models;
+      }
+
+      if (fallbackModel === undefined && endsOnExcludedModel(state, moments)) {
+        fallbackModel = (yield* fallbackOf(applying, planModels)) ?? undefined;
+      }
+
       const projected = projectMoments(state, moments, {
         conversationId,
         sequence,
@@ -964,6 +1028,7 @@ function applyBatch(applying: Applying, batch: RunnerEventBatch, held: NativePro
         machineLogin: applying.payer === AGENT_PAYER.MAC_SIGN_IN,
         movedAfterLimit: afterLimit?.moved,
         resetsBeside: afterLimit?.resetsBeside,
+        fallbackModel,
         canonicalCalls: canonicalCallsOf(message),
         registered,
         report: (said) => reports.push(said),
@@ -1402,14 +1467,17 @@ const runnerEventsEndpoint = /* @__PURE__ */ Effect.fn("web/runnerEventsEndpoint
 
   const writer = yield* storeWriter({ tools: CODER_TOOL_SET });
 
+  const running = onFallbackModel(agent.value);
+
   const posting: Posting = {
     target,
     db,
     agentId: agent.value.id,
     workspaceId: agent.value.organizationId,
-    model: agent.value.model,
+    model: running.model,
+    chosenModel: agent.value.model,
     harness,
-    reasoningEffort: agent.value.effort,
+    reasoningEffort: running.effort,
     writer,
     read: read ?? reading.reader,
     idleNotice: reading.idleNotice,
@@ -1487,8 +1555,14 @@ const runnerEventsEndpoint = /* @__PURE__ */ Effect.fn("web/runnerEventsEndpoint
     });
   }
 
-  for (const { turnId, replay } of applied.retried) {
-    const what = replay === true ? "a turn whose session was lost" : "a limited turn";
+  for (const { turnId, replay, fallbackModel } of applied.retried) {
+    const what =
+      replay === true
+        ? "a turn whose session was lost"
+        : fallbackModel === undefined
+          ? "a limited turn"
+          : "a turn whose plan excludes its model";
+
     yield* afterResponse(
       `${what}'s retry`,
       turnRetryLogged(`runner-events: ${what}`, { ...target, turnId }, replay === true).pipe(

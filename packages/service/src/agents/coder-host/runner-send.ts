@@ -27,7 +27,7 @@ import { SESSION_SEND_OUTCOME, type SessionMessage } from "../sessions/agent-ses
 import { agentLogIds, keptFailureWords } from "./agent-log.js";
 import { CODER } from "./bounds.js";
 import { type HandoffPath, handoffCounted, relaunched } from "./runner-boot.js";
-import { agentOf, type RunnerContext, withCallerServices } from "./runner-context.js";
+import { agentForTurn, agentOf, type RunnerContext, withCallerServices } from "./runner-context.js";
 import { credentialRenewed, signInRenewed } from "./runner-credentials.js";
 import {
   cloudSandboxUnavailable,
@@ -436,7 +436,7 @@ export const sentTo = (
 
 export const sendToSession = (ctx: RunnerContext, sessionId: string, message: SessionMessage) =>
   Effect.gen(function* () {
-    const agent = yield* agentOf(ctx, message.conversationId);
+    const agent = yield* agentForTurn(ctx, message.conversationId);
 
     return yield* sentTo(ctx, agent, sessionId, message).pipe(
       Effect.catch(failed(ctx, "send")),
@@ -455,7 +455,7 @@ export const retrySend = (
   replayed = false,
 ) =>
   Effect.gen(function* () {
-    const agent = yield* agentOf(ctx, message.conversationId);
+    const agent = yield* agentForTurn(ctx, message.conversationId);
     const layout = yield* ctx.machine.layout(agent);
     const first = messageLine(ctx, message, layout);
     const sent = { ...first, line: { ...first.line, resent: true } };

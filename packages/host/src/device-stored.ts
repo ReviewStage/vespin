@@ -9,7 +9,7 @@ export const DEVICE_STORED = {
   COMMENT_THREAD: { name: "commentThread", version: 2 },
   REVISION: { name: "revision", version: 1 },
   PLAN: { name: "plan", version: 2, readsFrom: 1 },
-  AGENT: { name: "agent", version: 5, readsFrom: 3 },
+  AGENT: { name: "agent", version: 6, readsFrom: 3 },
   TURN: { name: "turn", version: 1 },
   MANAGER_THREAD: { name: "managerThread", version: 5 },
   TRANSCRIPT_HEAD: { name: "transcriptHead", version: 2 },

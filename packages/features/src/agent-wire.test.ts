@@ -7,6 +7,7 @@ import {
   AGENT_BOUNDS,
   AGENT_CURSOR_START,
   AGENT_FAILURE,
+  AGENT_KIND,
   AGENT_PAYER,
   AGENT_STATUS,
   type AgentTranscriptMessage,
@@ -18,7 +19,9 @@ import {
   attachmentUploadRequestSchema,
   base64Bytes,
   listedAgentSchema,
+  MODEL_FALLBACK_REASON,
   messageAttachmentsSchema,
+  modelFallbackOf,
 } from "./agent-wire.js";
 import { TASK_LIST_READ } from "./task-list-live.js";
 import { taskSummarySchema } from "./task-wire.js";
@@ -333,6 +336,33 @@ describe("a primary repository on its way off the wire", () => {
       Schema.decodeUnknownSync<Schema.Codec<unknown, unknown>>(released)(sent),
     ).toThrow();
   });
+});
+
+test("a fallback reads for a manager alone, and one whose reason a newer service names reads as none", () => {
+  const read = Schema.decodeUnknownSync(
+    Schema.Struct({ modelFallback: listedAgentSchema.fields.modelFallback }),
+  );
+
+  const model = "google/gemini-4-neon";
+  const fallbackModel = "google/gemini-4-hydrogen";
+  const modelFallback = modelFallbackOf({ kind: AGENT_KIND.MANAGER, model, fallbackModel });
+
+  assert.deepEqual(modelFallback, {
+    activeModel: fallbackModel,
+    reason: MODEL_FALLBACK_REASON.MODEL_NOT_IN_PLAN,
+  });
+  assert.equal(modelFallbackOf({ kind: AGENT_KIND.CODER, model, fallbackModel }), undefined);
+  assert.equal(
+    modelFallbackOf({ kind: AGENT_KIND.MANAGER, model, fallbackModel: model }),
+    undefined,
+  );
+
+  assert.deepEqual(read({ modelFallback }), { modelFallback });
+  assert.deepEqual(read({}), {});
+  assert.equal(
+    read({ modelFallback: { activeModel: fallbackModel, reason: "a_newer_reason" } }).modelFallback,
+    undefined,
+  );
 });
 
 test("usage reads with the split by payer or without it, and a payer a newer service names leaves its share unnamed", () => {

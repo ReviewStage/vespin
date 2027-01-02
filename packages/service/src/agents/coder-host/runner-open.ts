@@ -20,7 +20,7 @@ import { agentFailureSaid, agentLogIds, keptFailureWords } from "./agent-log.js"
 import { CODER } from "./bounds.js";
 import { NATIVE_SESSION_PREFIX } from "./native-runtime.js";
 import { openedPlace } from "./runner-boot.js";
-import { agentOf, type RunnerContext } from "./runner-context.js";
+import { agentForTurn, agentOf, type RunnerContext } from "./runner-context.js";
 import {
   bootFailureOf,
   bootRetriedByItself,
@@ -77,7 +77,7 @@ const deferredTo = (
 
 export const openSession = (ctx: RunnerContext, message: SessionMessage) =>
   Effect.gen(function* () {
-    const agent = yield* agentOf(ctx, message.conversationId);
+    const agent = yield* agentForTurn(ctx, message.conversationId);
 
     const sessionId = sessionIdOf(
       NATIVE_SESSION_PREFIX[ctx.harness.harness],
