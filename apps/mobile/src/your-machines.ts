@@ -13,7 +13,7 @@ import {
   nextCallInLapse,
 } from "@repo/features/machines-settings-words";
 import { HELD_STANDING, type HeldStanding, heldValue } from "@repo/host/held-read";
-import { hostsQuery, machinesQuery, useHeld } from "@repo/host/react";
+import { hostsQuery, machinesQuery, useRead } from "@repo/host/react";
 import { useMinute } from "@repo/ui-native";
 import { useEffect, useState } from "react";
 
@@ -40,8 +40,8 @@ export interface YourMachines {
 const NO_MACHINES: readonly MachineLine[] = [];
 
 export function useYourMachines(accountId: string): YourMachines {
-  const hostsRead = useHeld(hostsQuery(accountId));
-  const machinesRead = useHeld(machinesQuery(accountId));
+  const hostsRead = useRead(hostsQuery(accountId));
+  const machinesRead = useRead(machinesQuery(accountId));
 
   const read = heldValue(hostsRead);
   const hosts = read?.hosts;

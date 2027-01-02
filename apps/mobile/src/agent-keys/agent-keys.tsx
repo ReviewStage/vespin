@@ -63,7 +63,7 @@ import { ACT_KIND } from "@repo/host/acts";
 import type { AppProviderKeyList, AppSending } from "@repo/host/app-state";
 import { selectAccount } from "@repo/host/app-state-reads";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
-import { providerKeysQuery, useLiveRead } from "@repo/host/react";
+import { providerKeysQuery, useTransportLiveRead } from "@repo/host/react";
 import {
   ActionMenuRow,
   ActionRow,
@@ -184,7 +184,7 @@ export function useAgentKeys(followed = true, workspace?: string | undefined): A
   const accountId = signedInAccountId(useAppState(selectAccount));
   const chosen = useTasksWorkspace()?.id;
 
-  const { held, retry } = useLiveRead(
+  const { held, retry } = useTransportLiveRead(
     providerKeysQuery(accountId, workspace ?? chosen, followed ? undefined : { rests: true }),
   );
 

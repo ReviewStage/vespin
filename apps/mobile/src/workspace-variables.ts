@@ -1,6 +1,6 @@
 import { ACT_KIND } from "@repo/host/acts";
 import { HELD_STANDING, type HeldRead, heldValue } from "@repo/host/held-read";
-import { useHostActs, useLiveRead, workspaceVariablesQuery } from "@repo/host/react";
+import { useHostActs, useTransportLiveRead, workspaceVariablesQuery } from "@repo/host/react";
 import { BUZZ } from "@repo/ui-native";
 import { useWrite } from "./use-write.js";
 import type { SectionRead, VariablesRead, VariableWrites } from "./variables-section.js";
@@ -18,7 +18,7 @@ interface WorkspaceVariables {
 }
 
 export function useWorkspaceVariables(workspaceId: string): WorkspaceVariables {
-  const { held, retry } = useLiveRead(workspaceVariablesQuery(workspaceId));
+  const { held, retry } = useTransportLiveRead(workspaceVariablesQuery(workspaceId));
   const read = heldSectionRead(held, () => void retry());
 
   return {

@@ -71,7 +71,7 @@ import {
   threadLookedFor,
   threadStanding,
 } from "@repo/host/inbox-thread-standing";
-import { holderInboxQuery, useHeld, useInboxItemsRetry, useReadAgain } from "@repo/host/react";
+import { holderInboxQuery, useInboxItemsRetry, useRead, useReadAgain } from "@repo/host/react";
 import { BUZZ, heldValue, type PictureRef, useHeldValue } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
 import { Predicate } from "effect";
@@ -500,7 +500,7 @@ function useHomeGroups(taskId: string | undefined): HomeGroups {
     taskId === undefined ? undefined : { kind: INBOX_SCOPE_KIND.TASK, id: taskId },
   );
 
-  const held = useHeld(query);
+  const held = useRead(query);
   const readAgain = useReadAgain();
   const task = useTaskRow(taskId);
   const rows = heldRows(held);

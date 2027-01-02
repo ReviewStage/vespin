@@ -40,11 +40,13 @@ import {
   AppStateStore,
   createOperatorClient,
   initialAppState,
+  inProcessTransport,
   linkClientNotices,
   linkNetworkWatch,
   type OperatorClient,
   publishAppStateChanges,
   serviceReachLayer,
+  type WindowState,
 } from "@repo/host/client";
 import type { ActPortClient } from "@repo/host/contract";
 import {
@@ -84,6 +86,7 @@ import {
 import type { InboxRowsSource } from "@repo/host/inbox-rows";
 import { type KeptNowRead, keptNowOf } from "@repo/host/kept-now";
 import { LocalDatabaseDriver, type LocalDatabaseDriverSeam } from "@repo/host/local-database";
+import type { HostReadTransport } from "@repo/host/read-transport";
 import { effectServiceLayer } from "@repo/host/service-layer";
 import { plainCodeLines } from "@repo/host/task-code-remote";
 import { ForegroundClock } from "@repo/runtime/effect";
@@ -96,6 +99,7 @@ import {
   Layer,
   Path,
   Queue,
+  Scope,
   Stream,
 } from "effect";
 import type * as FileSystem from "effect/FileSystem";
@@ -133,6 +137,7 @@ export interface MobileHost {
   readonly acts: ActPortClient;
   readonly inboxRows: InboxRowsSource;
   readonly keptNow: KeptNowRead;
+  readonly readsOver: (window: WindowState) => HostReadTransport;
 }
 
 export class MobileHostTag extends Context.Service<MobileHostTag, MobileHost>()(
@@ -463,6 +468,7 @@ const composedMobile = (options: MobileHostOptions) =>
       const { fork, appVersion, fixture, device } = options;
       const assembly = yield* HostAssemblyTag;
       const services: Context.Context<never> = yield* Effect.context();
+      const scope = yield* Effect.scope;
       const runMode = runModeFor({ capture: false, fixture: fixture !== undefined });
 
       const state = new AppStateStore(
@@ -540,6 +546,10 @@ const composedMobile = (options: MobileHostOptions) =>
         state,
         inboxRows: assembly.inboxRows,
         keptNow: keptNowOf(assembly.acts, services),
+        readsOver: (window: WindowState) =>
+          Effect.runSyncWith(services)(
+            inProcessTransport({ assembly, state: window, report }).pipe(Scope.provide(scope)),
+          ),
       };
     }),
   );
@@ -586,6 +596,7 @@ export function composeMobile(
             opened: opening.opened,
             inboxRows: mobile.inboxRows,
             keptNow: mobile.keptNow,
+            readsOver: mobile.readsOver,
             acts:
               fixture === undefined || fixtureHost === undefined
                 ? mobile.acts

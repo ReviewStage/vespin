@@ -12,7 +12,7 @@ import type { ViewChoiceKey, ViewChoiceValue } from "@repo/features/view-choice-
 import { ACT_KIND } from "@repo/host/acts";
 import { selectAccount } from "@repo/host/app-state-reads";
 import { HELD_STANDING, heldValue as heldRows, standingHolds } from "@repo/host/held-read";
-import { useHeld, viewChoicesQuery } from "@repo/host/react";
+import { useRead, viewChoicesQuery } from "@repo/host/react";
 import { heldValue, useHeldValue } from "@repo/ui-native";
 import { Option, Predicate, Schema } from "effect";
 import { randomUUID } from "expo-crypto";
@@ -64,7 +64,7 @@ export function useViewChoice<Key extends ViewChoiceKey>(
   const account = useAppState(selectAccount);
   const accountId = account === undefined ? undefined : signedInAccountId(account);
 
-  const choices = useHeld(
+  const choices = useRead(
     viewChoicesQuery(accountId, workspaceId === undefined ? { rests: true } : undefined),
   );
 

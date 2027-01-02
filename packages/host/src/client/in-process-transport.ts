@@ -13,11 +13,11 @@ import type {
   ReadSource,
 } from "../read-transport.js";
 import type { AppStateStore } from "./app-state-store.js";
-import { stateReads } from "./state-reads.js";
+import { stateReads, type WindowState } from "./state-reads.js";
 
 interface InProcessTransportDependencies {
   readonly assembly: Pick<HostAssembly, "acts" | "inboxRows" | "liveReads">;
-  readonly state: AppStateStore;
+  readonly state: AppStateStore | WindowState;
   readonly report: (message: string) => void;
 }
 
@@ -47,13 +47,13 @@ export function inProcessTransport({
     const run = yield* FiberSet.runtime(fibers)();
     const runPromise = yield* FiberSet.runtimePromise(fibers)();
     const handlers = followHandlers(assembly.acts);
-    const { guarded, rows, shell, taskList } = yield* stateReads(state, report);
+    const { guarded, rows, shell, taskList, window } = yield* stateReads(state, report);
 
     const rowsSource = <Read extends LiveReadName>(
       read: Read,
       ids: LiveReadAsked<Read>["ids"],
     ): ReadSource<AppHostRead<AppHostReads[Read]> | undefined> => {
-      const laidInDocumentAlone = state.snapshot().run.fixtureMode;
+      const laidInDocumentAlone = window.snapshot()?.run.fixtureMode === true;
 
       const handle = laidInDocumentAlone
         ? undefined

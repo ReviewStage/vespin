@@ -11,7 +11,7 @@ import { sandboxSizable } from "@repo/features/workspace-sandbox-size-wire";
 import type { Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import { selectAccount } from "@repo/host/app-state-reads";
-import { sandboxSizeQuery, useLiveRead } from "@repo/host/react";
+import { sandboxSizeQuery, useTransportLiveRead } from "@repo/host/react";
 import {
   BUZZ,
   ListSection,
@@ -74,7 +74,7 @@ function CloudEnvironmentPage({
   const [asked, setAsked] = useState<SandboxVcpus | undefined>(undefined);
   const router = useRouter();
 
-  const { held, retry } = useLiveRead(sandboxSizeQuery(workspaceId));
+  const { held, retry } = useTransportLiveRead(sandboxSizeQuery(workspaceId));
   const size = heldSectionRead(held, () => void retry());
 
   const environment = useWorkspaceVariables(workspaceId);

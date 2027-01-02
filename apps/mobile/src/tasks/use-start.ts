@@ -54,9 +54,9 @@ import {
   modelsQuery,
   repositoryListQuery,
   useAppState,
-  useHeld,
   useHostActs,
-  useLiveRead,
+  useRead,
+  useTransportLiveRead,
 } from "@repo/host/react";
 import {
   CHOICE_MARK,
@@ -160,13 +160,13 @@ export function contextRead(
 export function useDevicePlatform(deviceId: string | undefined): DevicePlatform | undefined {
   const accountId = signedInAccountId(useAppState(selectAccount));
   const workspaceId = useTasksWorkspace()?.id;
-  const held = useHeld(modelsQuery(deviceId === undefined ? undefined : accountId, workspaceId));
+  const held = useRead(modelsQuery(deviceId === undefined ? undefined : accountId, workspaceId));
 
   return heldValue(held)?.macs?.find((device) => device.deviceId === deviceId)?.platform;
 }
 
 export function useModelsRead(): HeldRead<ModelsAnswer> {
-  return useHeld(useShownModelsQuery());
+  return useRead(useShownModelsQuery());
 }
 
 export function useModelCatalog(): ModelsAnswer | undefined {
@@ -190,7 +190,7 @@ export function useModelPick(
   runsOn: string,
   seed?: ModelChoice,
 ): ModelPick {
-  const { held, retry } = useLiveRead(useShownModelsQuery());
+  const { held, retry } = useTransportLiveRead(useShownModelsQuery());
   const reached = useServiceReached();
   const read = heldValue(held);
 
@@ -306,7 +306,7 @@ export interface WorkspaceRepositories {
 const NO_REPOSITORIES: readonly string[] = [];
 
 export function useWorkspaceRepositories(workspaceId: string | undefined): WorkspaceRepositories {
-  const { held, retry } = useLiveRead(repositoryListQuery(workspaceId));
+  const { held, retry } = useTransportLiveRead(repositoryListQuery(workspaceId));
   const rows = heldValue(held);
   const failed = held.standing === HELD_STANDING.NEVER_FAILED;
   const live = held.standing === HELD_STANDING.LIVE;

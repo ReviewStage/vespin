@@ -3,7 +3,7 @@ import { TASKS_READ } from "@repo/features/tasks-view";
 import type { AppStateSnapshot } from "@repo/host/app-state";
 import { selectAccount, selectAppSettingsView } from "@repo/host/app-state-reads";
 import { HELD_STANDING } from "@repo/host/held-read";
-import { modelsQuery, useHeld } from "@repo/host/react";
+import { modelsQuery, useRead } from "@repo/host/react";
 import {
   SETUP_GATE,
   type SetupGate,
@@ -60,7 +60,7 @@ export function useSetupGate(signedIn: boolean): UseSetupGateResult {
 
   const owable = !finished && (fresh || started || invited === true);
 
-  const models = useHeld(
+  const models = useRead(
     modelsQuery(accountId, modelsWorkspace, owable ? undefined : { rests: true }),
   );
 

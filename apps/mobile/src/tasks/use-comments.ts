@@ -28,7 +28,7 @@ import { PRODUCT_NAME } from "@repo/features/product-name";
 import { ACT_KIND } from "@repo/host/acts";
 import type { ActPortClient } from "@repo/host/contract";
 import { type HeldRead, heldValue } from "@repo/host/held-read";
-import { taskCommentsQuery, useHeld, useHostActs, useLiveRead } from "@repo/host/react";
+import { taskCommentsQuery, useHostActs, useRead, useTransportLiveRead } from "@repo/host/react";
 import {
   alertFailure,
   BUZZ,
@@ -117,7 +117,7 @@ export function useTaskCommentsRead(
   taskId: string | undefined,
   pageId?: string | undefined,
 ): HeldRead<readonly DescriptionCommentThread[]> {
-  return useHeld(taskCommentsQuery(taskId, pageId));
+  return useRead(taskCommentsQuery(taskId, pageId));
 }
 
 export function useTaskComments(
@@ -128,7 +128,7 @@ export function useTaskComments(
 }
 
 export function useTaskCommentsRetry(taskId: string, pageId?: string | undefined): () => void {
-  return useLiveRead(taskCommentsQuery(taskId, pageId, { rests: true })).retry;
+  return useTransportLiveRead(taskCommentsQuery(taskId, pageId, { rests: true })).retry;
 }
 
 export function threadOpen(thread: DescriptionCommentThread): boolean {

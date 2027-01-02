@@ -2,7 +2,7 @@ import type { ManagerThreadsPageView } from "@repo/features/manager-threads-live
 import { selectAccountId } from "@repo/host/app-state-reads";
 import { type HeldStanding, heldValue } from "@repo/host/held-read";
 import type { POOL_KIND, PoolKindRows } from "@repo/host/pool-rows";
-import { readerThreadsQuery, useAppState, useLiveRead } from "@repo/host/react";
+import { readerThreadsQuery, useAppState, useTransportLiveRead } from "@repo/host/react";
 import { threadViewOf } from "@repo/host/thread-view";
 
 import { useMemo } from "react";
@@ -18,7 +18,7 @@ export interface ManagerThreadsHeld {
 export function useManagerThreads(on = true): ManagerThreadsHeld {
   const accountId = useAppState(selectAccountId);
 
-  const { held, retry } = useLiveRead(
+  const { held, retry } = useTransportLiveRead(
     readerThreadsQuery(accountId, on ? undefined : { rests: true }),
   );
 
