@@ -42,7 +42,6 @@ import {
 import { WholeFileWrites } from "./effect/whole-file-writes.js";
 import type { HostMethodTable } from "./gateway-door.js";
 import { ActReporter, type HostActTable } from "./host-acts.js";
-import { removeRetiredStore } from "./retired-store.js";
 import { SettingsStore } from "./settings-store.js";
 
 type StoredSettings = SettingsUpdateResult["settings"]["stored"];
@@ -85,7 +84,6 @@ export const composeSettings = /* @__PURE__ */ Effect.fn("host/composeSettings")
     const identity = yield* AppIdentity;
     const capture = Option.getOrUndefined(yield* Effect.serviceOption(PlatformEventCapture));
     const changedElsewhere = yield* Effect.serviceOption(SettingsChangedElsewhere);
-    const fileSystemContext = yield* Effect.context<FileSystem.FileSystem | Path.Path>();
     const fileSystem = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
     const { runMode, report } = kernel;
@@ -571,15 +569,6 @@ export const composeSettings = /* @__PURE__ */ Effect.fn("host/composeSettings")
           productEvents.drop,
         );
         yield* Effect.forkScoped(productEvents.markDayActive());
-
-        if (runMode.observesProviders) {
-          yield* Effect.forkScoped(
-            Effect.provide(
-              removeRetiredStore({ stateRoot: kernel.stateRoot, report }),
-              fileSystemContext,
-            ),
-          );
-        }
 
         yield* Effect.forkScoped(
           catchAllButInterrupt(
