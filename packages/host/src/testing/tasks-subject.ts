@@ -639,7 +639,7 @@ export function fakeService(tasks: Task[]): FakeService {
         );
 
         return { ok: true, answer: { task: restored, txid: `txid-${seq}` } } as const;
-      }),
+      }).pipe(Effect.tap(() => service.editAnswered)),
     editAnswer: undefined,
     editUntaken: undefined,
     editKeys: [],

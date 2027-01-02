@@ -35,6 +35,11 @@ export interface DescriptionDrafts {
   readonly kept: (draft: DescriptionDraft) => Effect.Effect<boolean>;
   readonly settled: (taskId: string, words: string) => Effect.Effect<void>;
   readonly waiting: (draft: WaitingDraft) => Effect.Effect<boolean>;
+  readonly whileSending: <Answer>(
+    draft: WaitingDraft,
+    send: Effect.Effect<Answer>,
+    wentAs: (answer: Answer) => DraftSent,
+  ) => Effect.Effect<Answer>;
   readonly waited: Effect.Effect<readonly DescriptionDraft[]>;
   readonly opened: Effect.Effect<void>;
   readonly forgotten: Effect.Effect<void>;
@@ -52,7 +57,15 @@ const HELD_IN_MEMORY: DraftStore = {
   restored: Effect.succeed([]),
 };
 
-type WaitingDraft = Omit<DescriptionDraft, "current" | "by">;
+export type WaitingDraft = Omit<DescriptionDraft, "current" | "by">;
+
+export const DRAFT_SENT = {
+  SAVED: "saved",
+  UNANSWERED: "unanswered",
+  REFUSED: "refused",
+} as const;
+
+type DraftSent = (typeof DRAFT_SENT)[keyof typeof DRAFT_SENT];
 
 function waitsOnSave(draft: DescriptionDraft): boolean {
   return draft.current === draft.base;
@@ -69,6 +82,18 @@ function laterOver(earlier: DescriptionDraft | undefined, later: DescriptionDraf
   return earlier.anchors === undefined ? over : { ...over, anchors: earlier.anchors };
 }
 
+function waitingOver(earlier: DescriptionDraft | undefined, draft: WaitingDraft): DescriptionDraft {
+  const later = { ...draft, current: draft.base };
+
+  if (earlier === undefined || !waitsOnSave(earlier)) return later;
+
+  if (earlier.base === later.draft) return laterOver(earlier, later);
+
+  return earlier.draft === later.base
+    ? { ...later, base: earlier.base, current: earlier.base }
+    : later;
+}
+
 export function descriptionDrafts(
   pool: EntityPool,
   store: DraftStore = HELD_IN_MEMORY,
@@ -78,6 +103,7 @@ export function descriptionDrafts(
     const turns = yield* Semaphore.make(1);
     let stood: HeldRows<DescriptionDraft, FieldChange<DescriptionDraft>> | undefined;
     let laid: readonly string[] = [];
+    let holder = {};
 
     const standing = Effect.suspend(() =>
       stood === undefined
@@ -116,35 +142,61 @@ export function descriptionDrafts(
         return true;
       });
 
-    return {
-      kept: (draft) =>
-        turns.withPermits(1)(
-          Effect.gen(function* () {
-            const earlier = pool.row(DESCRIPTION_DRAFT, draft.id);
+    const rowOf = (taskId: string) => {
+      const row = pool.row(DESCRIPTION_DRAFT, taskId);
 
-            return yield* laidOne(laterOver(isDraft(earlier) ? earlier : undefined, draft));
-          }),
-        ),
-      waiting: (draft) => turns.withPermits(1)(laidOne({ ...draft, current: draft.base })),
+      return isDraft(row) ? row : undefined;
+    };
+
+    const letGo = (taskId: string) =>
+      Effect.gen(function* () {
+        if (!(yield* store.settled(taskId))) return;
+        const rows = yield* standing;
+        yield* rows.answer([], { gone: [taskId] });
+        laid = laid.filter((id) => id !== taskId);
+      });
+
+    return {
+      waiting: (draft) =>
+        turns.withPermits(1)(Effect.suspend(() => laidOne(waitingOver(rowOf(draft.id), draft)))),
+      whileSending: (draft, send, wentAs) =>
+        Effect.gen(function* () {
+          const startedFor = holder;
+          yield* turns.withPermits(1)(
+            Effect.suspend(() => store.kept(waitingOver(rowOf(draft.id), draft))),
+          );
+          const answer = yield* send;
+
+          yield* turns.withPermits(1)(
+            Effect.suspend((): Effect.Effect<unknown> => {
+              if (holder !== startedFor) return Effect.void;
+              const row = rowOf(draft.id);
+              const went = wentAs(answer);
+
+              if (went === DRAFT_SENT.UNANSWERED) return laidOne(waitingOver(row, draft));
+
+              if (row === undefined) return store.settled(draft.id);
+
+              return went === DRAFT_SENT.SAVED && waitsOnSave(row) && row.base === draft.base
+                ? letGo(draft.id)
+                : store.kept(row);
+            }),
+          );
+
+          return answer;
+        }),
+      kept: (draft) =>
+        turns.withPermits(1)(Effect.suspend(() => laidOne(laterOver(rowOf(draft.id), draft)))),
       waited: Effect.sync(() =>
         laid.flatMap((id) => {
-          const row = pool.row(DESCRIPTION_DRAFT, id);
+          const row = rowOf(id);
 
-          return isDraft(row) && waitsOnSave(row) ? [row] : [];
+          return row !== undefined && waitsOnSave(row) ? [row] : [];
         }),
       ),
       settled: (taskId, words) =>
         turns.withPermits(1)(
-          Effect.gen(function* () {
-            const draft = pool.row(DESCRIPTION_DRAFT, taskId);
-
-            if (!isDraft(draft) || draft.draft !== words) return;
-
-            if (!(yield* store.settled(taskId))) return;
-            const rows = yield* standing;
-            yield* rows.answer([], { gone: [taskId] });
-            laid = laid.filter((id) => id !== taskId);
-          }),
+          Effect.suspend(() => (rowOf(taskId)?.draft === words ? letGo(taskId) : Effect.void)),
         ),
       opened: turns.withPermits(1)(
         Effect.flatMap(store.restored, (stored) =>
@@ -157,7 +209,13 @@ export function descriptionDrafts(
           ),
         ),
       ),
-      forgotten: turns.withPermits(1)(laidAs([])),
+      forgotten: turns.withPermits(1)(
+        Effect.suspend(() => {
+          holder = {};
+
+          return laidAs([]);
+        }),
+      ),
     };
   });
 }
