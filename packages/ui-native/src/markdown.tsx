@@ -65,7 +65,12 @@ import {
   usePicturesView,
   usePictureView,
 } from "./held-menu.js";
-import { inlineChipDrop, inlineChipMaxWidth, wordsBesideChips } from "./inline-chip-model.js";
+import {
+  inlineChipDrop,
+  inlineChipMaxWidth,
+  wordsBesideChips,
+  wordsLeadingChip,
+} from "./inline-chip-model.js";
 import {
   INLINE_CODE_PAD,
   INLINE_CODE_PAD_TRIM,
@@ -771,9 +776,19 @@ function RunView({
     }
 
     case MARKDOWN_RUN.CHIP:
-      return <MentionChip chip={run.chip} drawing={drawing} />;
+      return (
+        <>
+          {wordsLeadingChip(before)}
+          <MentionChip chip={run.chip} drawing={drawing} />
+        </>
+      );
     case MARKDOWN_RUN.PICTURE:
-      return <PictureChip name={run.name} drawing={drawing} />;
+      return (
+        <>
+          {wordsLeadingChip(before)}
+          <PictureChip name={run.name} drawing={drawing} />
+        </>
+      );
     case MARKDOWN_RUN.BREAK:
       return <Text>{"\n"}</Text>;
   }

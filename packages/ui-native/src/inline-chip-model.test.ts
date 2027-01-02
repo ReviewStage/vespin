@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { inlineChipDrop, inlineChipMaxWidth, wordsBesideChips } from "./inline-chip-model.js";
+import {
+  inlineChipDrop,
+  inlineChipMaxWidth,
+  wordsBesideChips,
+  wordsLeadingChip,
+} from "./inline-chip-model.js";
 import { heardLine, MARKDOWN_BLOCK, MARKDOWN_RUN, markdownBlocks } from "./markdown-model.js";
 
 describe("inlineChipDrop", () => {
@@ -42,7 +47,7 @@ describe("wordsBesideChips", () => {
       .map((run, at, runs) =>
         run.kind === MARKDOWN_RUN.WORDS
           ? wordsBesideChips(run.text, runs[at - 1], runs[at + 1]).replaceAll("\u2060", "~")
-          : "@",
+          : `${wordsLeadingChip(runs[at - 1]).replaceAll("\u2060", "~")}@`,
       )
       .join("");
   }
@@ -53,6 +58,14 @@ describe("wordsBesideChips", () => {
     [`See ${TASK} now, (then) rest`, "See @ now, (then) rest"],
     ["Plain (words), alone.", "Plain (words), alone."],
   ])("keeps the punctuation touching a chip on its line in %j", (markdown, words) => {
+    expect(drawn(markdown)).toBe(words);
+  });
+
+  it.each([
+    [`${TASK} is done`, "~@ is done"],
+    [`${TASK} ${TASK}`, "~@ @"],
+    [`First  \n${TASK}`, "First@~@"],
+  ])("opens a line on words where a chip leads it in %j", (markdown, words) => {
     expect(drawn(markdown)).toBe(words);
   });
 
