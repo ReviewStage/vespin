@@ -1,16 +1,20 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
+import type { LiveStatement } from "@repo/database/core/live-statement";
 import { memberDb } from "@repo/database/core/scoped-db";
 import { writeViewChoice } from "@repo/database/models/account-view-choices";
+import { inboxItem } from "@repo/database/schemas/inbox";
 import { getTestDB } from "@repo/database/testing";
 import { VIEW_CHOICE_KEY } from "@repo/features/view-choice-wire";
-import { Duration, Effect, Fiber } from "effect";
+import { sql } from "drizzle-orm";
+import { Duration, Effect, Fiber, Option } from "effect";
 import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
 import { idsOf, openUser } from "../testing/live-asks.js";
 import { liveQueryParts } from "./live-query-parts.js";
-import { NO_ROWS_DIGEST, pollSealer } from "./poll-sealer.js";
+import { NO_ROWS_DIGEST, pollSealer, rowsSql } from "./poll-sealer.js";
+import { inboxOutsideStatements } from "./reads/task-list-statements.js";
 import { viewChoicesRead } from "./reads/view-choices.js";
 
 const LOOK = Duration.seconds(3);
@@ -70,6 +74,51 @@ it.layer(getTestDB())("a sealed statement's digest", (it) => {
       }),
     );
   }
+});
+
+interface PlanNode {
+  readonly "Node Type": string;
+  readonly "Relation Name"?: string;
+  readonly Plans?: readonly PlanNode[];
+}
+
+const planOf = ({ sql, params }: LiveStatement) =>
+  Effect.gen(function* () {
+    const client = yield* SqlClient.SqlClient;
+
+    const [explained] = yield* client.unsafe<{
+      readonly "QUERY PLAN": readonly { readonly Plan: PlanNode }[];
+    }>(`explain (format json) ${sql}`, params);
+
+    return explained?.["QUERY PLAN"][0]?.Plan ?? assert.fail("the statement was not explained");
+  });
+
+const spelled = (node: PlanNode): string =>
+  `${node["Node Type"]} ${node["Relation Name"] ?? ""}(${(node.Plans ?? []).map(spelled).join()})`;
+
+const plansWithin = (node: PlanNode): readonly string[] => [
+  spelled(node),
+  ...(node.Plans ?? []).flatMap(plansWithin),
+];
+
+it.layer(getTestDB())("a statement read for its rows", (it) => {
+  it.effect("runs on the plan it has alone", () =>
+    Effect.gen(function* () {
+      const outside = inboxOutsideStatements(
+        "reader",
+        sql`select ${inboxItem.taskId} from ${inboxItem}`,
+        new Date(0),
+        true,
+      );
+
+      const outsideAgents = Option.getOrThrow(outside.outsideAgents);
+
+      const alone = yield* planOf(outsideAgents);
+      const read = yield* planOf({ ...outsideAgents, sql: rowsSql(outsideAgents) });
+
+      assert.ok(plansWithin(read).includes(spelled(alone)), spelled(read));
+    }),
+  );
 });
 
 const choosing = Effect.gen(function* () {

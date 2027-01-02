@@ -5,14 +5,13 @@ import { ACT_UNREACHED_WORDS } from "@repo/features/words";
 import { PHOTO_WORDS } from "@repo/features/workspace-settings-words";
 import { ACT_KIND } from "@repo/host/acts";
 import {
-  ActionRow,
+  CHAT_BACKGROUND,
   ChatBackgroundRow,
+  type ChatBackgroundShown,
   ConfirmAsk,
   FOOTER_TONE,
   GLYPH,
   ListSection,
-  LoadingRow,
-  MenuRow,
   useAsyncAction,
 } from "@repo/ui-native";
 import { MANAGER_BACKGROUND_KIND } from "@repo/wire/agents";
@@ -24,9 +23,7 @@ import { PICKER_FAILED } from "../use-attached-pictures.js";
 import { refusalOf, useWrite } from "../use-write.js";
 import { useManagerPhotoFile } from "./use-manager-photo-file.js";
 
-const PREVIEW = "Chat background";
-
-const UPLOADING = "Uploading photo";
+const BACKGROUND_ROW_ID = "manager-background";
 
 export function ManagerBackgroundSection({
   agent,
@@ -83,42 +80,33 @@ export function ManagerBackgroundSection({
     );
   };
 
+  const held: ChatBackgroundShown = upload.running
+    ? { kind: CHAT_BACKGROUND.UPLOADING }
+    : photo === undefined
+      ? { kind: CHAT_BACKGROUND.NONE, onPick: pick }
+      : {
+          kind: CHAT_BACKGROUND.PHOTO,
+          file,
+          acts: [
+            { label: PHOTO_WORDS.REPLACE, onPress: pick },
+            {
+              label: PHOTO_WORDS.DELETE,
+              symbol: GLYPH.DELETE,
+              destructive: true,
+              onPress: () => setRemoving(true),
+            },
+          ],
+        };
+
   return (
     <>
-      <ListSection
-        title={MANAGER_BACKGROUND_WORDS.LABEL}
-        footer={upload.refusal ?? removal.refusal}
-        footerTone={FOOTER_TONE.FAILURE}
-      >
-        {photo === undefined ? null : <ChatBackgroundRow label={PREVIEW} file={file} />}
-        {upload.running ? (
-          <LoadingRow words={UPLOADING} carded />
-        ) : photo === undefined ? (
-          <ActionRow
-            label={PHOTO_WORDS.ADD}
-            symbol={GLYPH.IMAGE}
-            disabled={disabled}
-            onPress={pick}
-          />
-        ) : (
-          <MenuRow
-            label={PHOTO_WORDS.CHANGE}
-            symbol={GLYPH.IMAGE}
-            acts={
-              disabled
-                ? []
-                : [
-                    { label: PHOTO_WORDS.REPLACE, onPress: pick },
-                    {
-                      label: PHOTO_WORDS.DELETE,
-                      symbol: GLYPH.DELETE,
-                      destructive: true,
-                      onPress: () => setRemoving(true),
-                    },
-                  ]
-            }
-          />
-        )}
+      <ListSection footer={upload.refusal ?? removal.refusal} footerTone={FOOTER_TONE.FAILURE}>
+        <ChatBackgroundRow
+          label={MANAGER_BACKGROUND_WORDS.LABEL}
+          shown={held}
+          disabled={disabled}
+          testId={BACKGROUND_ROW_ID}
+        />
       </ListSection>
       <ConfirmAsk
         title={MANAGER_BACKGROUND_WORDS.DELETE_QUESTION}
