@@ -3,6 +3,7 @@ import {
   HARNESS_INFO,
   type PlanProvider,
 } from "@repo/features/agent-credentials-model";
+import type { PlanUsageRow } from "@repo/features/plan-usage-model";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { type UsageDisplay, usageDisplay, usagePinToggled } from "@repo/features/usage-display";
 import { loadingWords } from "@repo/features/words";

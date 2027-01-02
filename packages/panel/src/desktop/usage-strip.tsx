@@ -46,10 +46,10 @@ export function UsageStrip({
   expanded,
   onClick,
 }: {
-  ref: Ref<HTMLButtonElement>;
+  ref?: Ref<HTMLButtonElement> | undefined;
   usage: UsageStripShown;
-  expanded: boolean;
-  onClick: () => void;
+  expanded?: boolean | undefined;
+  onClick?: (() => void) | undefined;
 }): React.JSX.Element {
   const ledByMark = lines.every((pins) => pins.every((pin) => pin.provider === pins[0]?.provider));
 

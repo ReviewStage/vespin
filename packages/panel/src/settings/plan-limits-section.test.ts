@@ -8,8 +8,9 @@ import {
   type ProviderKeysAnswer,
   type SubscriptionKeySummary,
 } from "@repo/features/provider-key-wire";
-import { USAGE_DISPLAY_MODE } from "@repo/features/usage-display";
+import { type StoredUsagePreferences, USAGE_DISPLAY_MODE } from "@repo/features/usage-display";
 import { ACT_KIND } from "@repo/host/acts";
+import { appSettingsWire, settingsView } from "@repo/settings/testing";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, test, vi } from "vitest";
@@ -138,9 +139,9 @@ test("Remaining turns the meter and its cap's mark over, and both choices are sa
   act(() => remaining?.click());
   await settle();
 
-  expect(container.textContent).toContain("62% left");
+  expect(container.textContent).toContain("62%");
   expect(
-    [...container.querySelectorAll("[data-slot=progress] [style]")].map((part) =>
+    [...container.querySelectorAll("ol [data-slot=progress] [style]")].map((part) =>
       part.getAttribute("style"),
     ),
   ).toEqual([expect.stringContaining("left: 20%"), expect.stringContaining("width: 62%")]);
@@ -285,6 +286,59 @@ test("a provider dragged by its grip carries all its plans and saves the order a
     },
   ]);
   expect(sent.map(({ kind }) => kind)).not.toContain(ACT_KIND.SUBSCRIPTIONS_REORDER);
+});
+
+test("the sidebar preview follows the display choices, the order, and the pins, and cannot be pressed", async () => {
+  const claude = metered("claude", { usageWindows: [{ usedPercent: 38, windowMins: 300 }] });
+
+  const codex = metered("codex", {
+    provider: PROVIDER_KEY_PROVIDER.OPENAI,
+    kind: PROVIDER_KEY_KIND.CHATGPT_OAUTH,
+    usageWindows: [
+      { usedPercent: 20, windowMins: 300 },
+      { usedPercent: 61, windowMins: 7 * 24 * 60 },
+    ],
+  });
+
+  const { container } = await drawPlans([claude, codex]);
+  const preview = () => container.querySelector<HTMLElement>("[data-sidebar-preview]");
+
+  const store = async (stored: StoredUsagePreferences) => {
+    act(() =>
+      writeExperiments(
+        {},
+        {
+          account: signedInAs(ACCOUNT).account,
+          settings: appSettingsWire(settingsView(stored)),
+          [LIVE_READ.PROVIDER_KEYS]: {
+            [ACCOUNT.id]: inShown({ rows: { keys: [], subscriptions: [claude, codex] } }),
+          },
+        },
+      ),
+    );
+    await settle();
+  };
+
+  expect(container.textContent).toContain("Billing order is set in Settings › Agents.");
+  expect(preview()?.hasAttribute("inert")).toBe(true);
+  expect(preview()?.textContent).toBe("38% 5h20% 5h");
+
+  await store({
+    usageDisplayMode: USAGE_DISPLAY_MODE.REMAINING,
+    usageProviderOrder: JSON.stringify(["openai", "anthropic"]),
+  });
+  expect(preview()?.textContent).toBe("80% 5h62% 5h");
+
+  await store({ pinnedUsageWindows: JSON.stringify(["openai:10080"]) });
+  expect(preview()?.textContent).toBe("61% wk");
+
+  await store({ pinnedUsageWindows: JSON.stringify([]) });
+  expect(preview()).toBeNull();
+  expect(container.textContent).toContain("Nothing pinned");
+
+  await store({ usageInSidebar: false });
+  expect(preview()).toBeNull();
+  expect(container.textContent).toContain("Hidden");
 });
 
 test("no connected plan says so and keeps the display choices", async () => {

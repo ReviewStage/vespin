@@ -40,6 +40,11 @@ export const USAGE_WORDS = {
   OPTIONS: "Usage options",
   SHOW_IN_SIDEBAR: "Show in sidebar",
   DISPLAY_MODE: "Plan usage",
+  SIDEBAR_PREVIEW: "Sidebar preview",
+  PREVIEW_HIDDEN: "Hidden",
+  PREVIEW_UNPINNED: "Nothing pinned",
+  ORDER_CAPTION:
+    "Drag to set the display order here and in the sidebar. Billing order is set in Settings › Agents.",
   NO_PLANS: "No plans connected",
   NO_USAGE: "No usage reported",
   PIN: "Pin to sidebar",

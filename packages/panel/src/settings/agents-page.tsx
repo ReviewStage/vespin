@@ -112,7 +112,8 @@ const DEFAULT_SKELETON: readonly SettingsRowSkeletonLayout[] = [
 
 const FAST_ACCESS_WORD = "Request access";
 
-const PROVIDERS_CAPTION = "Only your agents and managers use these, in the order listed.";
+const PROVIDERS_CAPTION =
+  "Only your agents and managers use these. They bill them in the order listed.";
 
 function choiceRefused<Answer extends object>(answer: Answer): string | undefined {
   return "failure" in answer ? PAGE_LINE.WRITE_FAILED : undefined;

@@ -11,6 +11,7 @@ import {
   type UsageDisplay,
   type UsageDisplayMode,
   usageDisplay,
+  usageSidebarLines,
 } from "@repo/features/usage-display";
 import { loadingWords } from "@repo/features/words";
 import type { AppSending } from "@repo/host/app-state";
@@ -36,6 +37,7 @@ import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { APP_SETTING_ID } from "@repo/wire/app-settings";
 import { useRef } from "react";
 import { usePreferencesWorkspace, useProviderKeys } from "../account-choices.js";
+import { UsageStrip } from "../desktop/usage-strip.js";
 import { refusalShown } from "../failure-report.js";
 import { HarnessMark } from "../harness-mark.js";
 import { usePlanUsageReread } from "../tasks/agent-payer.js";
@@ -190,6 +192,35 @@ function DisplayRows({
   );
 }
 
+function SidebarPreviewRow({ display }: { display: UsageDisplay }): React.JSX.Element {
+  const lines = usageSidebarLines(display);
+
+  return (
+    <SettingsRow
+      label={USAGE_WORDS.SIDEBAR_PREVIEW}
+      description={
+        lines.length > 0
+          ? undefined
+          : display.inSidebar
+            ? USAGE_WORDS.PREVIEW_UNPINNED
+            : USAGE_WORDS.PREVIEW_HIDDEN
+      }
+    >
+      {lines.length === 0
+        ? undefined
+        : () => (
+            <div
+              className="w-(--sidebar-width) max-w-full rounded-control bg-sidebar px-ui-12 pt-ui-4 outline -outline-offset-1 outline-border"
+              data-sidebar-preview=""
+              inert
+            >
+              <UsageStrip usage={{ mode: display.mode, lines }} />
+            </div>
+          )}
+    </SettingsRow>
+  );
+}
+
 export function PlanLimitsSection(): React.JSX.Element {
   const workspaceId = usePreferencesWorkspace();
   const { held, retry } = useProviderKeys(workspaceId);
@@ -203,6 +234,7 @@ export function PlanLimitsSection(): React.JSX.Element {
   return (
     <SettingsSection
       {...settingsSectionHead(SECTION.PLAN_LIMITS)}
+      caption={providers.length > 1 ? USAGE_WORDS.ORDER_CAPTION : undefined}
       action={<RefreshUsage plans={answer?.subscriptions ?? []} />}
     >
       {providers.length > 0 && workspaceId !== undefined ? (
@@ -222,6 +254,7 @@ export function PlanLimitsSection(): React.JSX.Element {
         <SettingsRowsSkeleton label={loadingWords("plan usage")} rows={[PLAN_ROW_SKELETON]} />
       )}
       <DisplayRows inSidebar={display.inSidebar} mode={display.mode} />
+      {answer === undefined ? null : <SidebarPreviewRow display={display} />}
     </SettingsSection>
   );
 }

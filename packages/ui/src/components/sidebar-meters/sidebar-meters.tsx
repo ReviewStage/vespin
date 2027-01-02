@@ -131,8 +131,8 @@ export function SidebarMeters({
   ref?: Ref<HTMLButtonElement> | undefined;
   label: string;
   lines: readonly SidebarMeterLine[];
-  expanded: boolean;
-  onClick: () => void;
+  expanded?: boolean | undefined;
+  onClick?: (() => void) | undefined;
 }): React.JSX.Element {
   const room = barRoom(lines);
 
