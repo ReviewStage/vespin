@@ -47,7 +47,11 @@ function DialogOverlay({ className, ...props }: DialogPrimitive.Backdrop.Props) 
   return (
     <DialogPrimitive.Backdrop
       data-slot="dialog-overlay"
-      className={cn(DIALOG_ROOM, className)}
+      className={cn(
+        DIALOG_ROOM,
+        "backdrop-blur-sm animate-dialog-scrim data-ending-style:animate-leave",
+        className,
+      )}
       {...props}
     />
   );

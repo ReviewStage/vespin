@@ -1739,6 +1739,16 @@ body,
 :where(:root):not([data-ui-room="narrow"])
   .places-shell
   > .desktop-main
+  :is(.agent-page > .ui-toolbar, .task-topbar > .ui-toolbar)
+  h1.ui-toolbar-title {
+  font-family: var(--ui-font-title);
+  font-weight: var(--ui-type-title-weight);
+  letter-spacing: var(--ui-type-title-tracking);
+}
+
+:where(:root):not([data-ui-room="narrow"])
+  .places-shell
+  > .desktop-main
   .agent-page
   > .ui-toolbar
   .ui-toolbar-lead {

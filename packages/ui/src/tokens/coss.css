@@ -1,0 +1,162 @@
+/* coss ui's visual language (https://coss.com/ui, MIT, Copyright (c) 2025
+   coss.com and Origin UI) on @repo/ui's roles: its neutral palette, 1px alpha
+   edges, shadow-xs depth with a lit edge, radii, and focus rings. Scoped to the
+   web app's own surface, so the site and the desktop client keep theirs. */
+
+[data-ui-profile="web"][data-ui-density="compact"][data-ui-theme] {
+  --coss-background: light-dark(#ffffff, #161616);
+  --coss-raised: light-dark(#ffffff, #1b1b1b);
+  --coss-border: light-dark(rgb(0 0 0 / 8%), rgb(255 255 255 / 6%));
+  --coss-input: light-dark(rgb(0 0 0 / 10%), rgb(255 255 255 / 8%));
+  --coss-field: light-dark(#ffffff, rgb(255 255 255 / 2.6%));
+  --coss-ring: #737373;
+  --coss-lit-edge:
+    0 1px 0 light-dark(rgb(0 0 0 / 3%), transparent),
+    inset 0 1px 0 light-dark(transparent, rgb(255 255 255 / 4%));
+  --coss-shadow-xs: 0 1px 2px 0 rgb(0 0 0 / 5%), var(--coss-lit-edge);
+  --coss-shadow-lg:
+    0 10px 15px -3px light-dark(rgb(0 0 0 / 7%), rgb(0 0 0 / 30%)),
+    0 4px 6px -4px light-dark(rgb(0 0 0 / 7%), rgb(0 0 0 / 30%)), var(--coss-lit-edge);
+  --coss-field-rest: 0 0 0 1px var(--coss-input), var(--coss-shadow-xs);
+  --coss-field-hover:
+    0 0 0 1px light-dark(rgb(0 0 0 / 16%), rgb(255 255 255 / 14%)), var(--coss-shadow-xs);
+  --coss-field-focus:
+    0 0 0 1px var(--coss-ring), 0 0 0 4px color-mix(in srgb, var(--coss-ring) 24%, transparent);
+  --coss-field-invalid: 0 0 0 1px color-mix(in srgb, var(--ui-color-danger) 50%, transparent);
+  --coss-field-invalid-focus:
+    0 0 0 1px color-mix(in srgb, var(--ui-color-danger) 64%, transparent),
+    0 0 0 4px color-mix(in srgb, var(--ui-color-danger) 16%, transparent);
+
+  --ui-color-ground: var(--coss-background);
+  --ui-color-surface: var(--coss-raised);
+  --ui-color-overlay: var(--coss-raised);
+  --ui-color-sidebar: light-dark(#fafafa, #111111);
+  --ui-color-sidebar-ink: light-dark(#686868, #a3a3a3);
+  --ui-color-frame: light-dark(#f5f5f5, #0d0d0d);
+  --ui-color-well: light-dark(#fafafa, #111111);
+  --ui-color-code-ground: light-dark(#fafafa, #1b1b1b);
+  --ui-color-chip: var(--coss-raised);
+  --ui-color-chip-hover: light-dark(#f5f5f5, #242424);
+  --ui-color-chip-selected: light-dark(#ededed, #2b2b2b);
+  --ui-color-chip-edge: var(--coss-input);
+  --ui-color-chip-edge-strong: light-dark(rgb(0 0 0 / 20%), rgb(255 255 255 / 18%));
+  --ui-color-input: var(--coss-field);
+  --ui-color-input-focus: var(--coss-field);
+
+  --ui-color-ink: light-dark(#171717, #fafafa);
+  --ui-color-text: light-dark(#262626, #f5f5f5);
+  --ui-color-text-body: light-dark(#262626, #f5f5f5);
+  --ui-color-text-muted: light-dark(#686868, #a1a1a1);
+  --ui-color-text-soft: light-dark(#686868, #919191);
+
+  --ui-color-fill-hover: light-dark(rgb(0 0 0 / 4%), rgb(255 255 255 / 4%));
+  --ui-color-fill-strong: light-dark(rgb(0 0 0 / 5%), rgb(255 255 255 / 6%));
+  --ui-color-fill-selected: light-dark(rgb(0 0 0 / 6%), rgb(255 255 255 / 8%));
+  --ui-color-fill-pressed: light-dark(rgb(0 0 0 / 10%), rgb(255 255 255 / 12%));
+  --ui-color-border: var(--coss-border);
+  --ui-color-border-strong: var(--coss-input);
+  --ui-color-border-menu-open: var(--coss-ring);
+
+  --ui-color-accent: light-dark(#262626, #f5f5f5);
+  --ui-color-on-accent: light-dark(#fafafa, #262626);
+  --ui-color-on-accent-muted: light-dark(#fafafa, #262626);
+  --ui-color-accent-text: light-dark(#262626, #f5f5f5);
+  --ui-color-fill-current: var(--ui-color-fill-selected);
+  --ui-color-on-attention: light-dark(#ffffff, #171717);
+  --ui-color-action-fill: light-dark(#262626, #f5f5f5);
+  --ui-color-focus-ring: var(--coss-ring);
+  --ui-color-switch-on: light-dark(#262626, #f5f5f5);
+  --ui-color-switch-track: light-dark(rgb(0 0 0 / 14%), rgb(255 255 255 / 14%));
+  --ui-color-switch-thumb: light-dark(#ffffff, #161616);
+
+  --ui-color-tooltip: var(--coss-raised);
+  --ui-color-tooltip-edge: var(--coss-border);
+  --ui-color-tooltip-text: var(--ui-color-text);
+  --ui-color-tooltip-chord: var(--ui-color-text-muted);
+  --ui-color-scrim: rgb(0 0 0 / 32%);
+
+  --ui-color-badge-neutral-bg: light-dark(rgb(0 0 0 / 4%), rgb(255 255 255 / 6%));
+  --ui-color-badge-neutral-fg: light-dark(#525252, #b5b5b5);
+  --ui-badge-sm-radius: 6px;
+  --ui-badge-md-radius: 6px;
+
+  --ui-shadow-card: var(--coss-shadow-xs);
+  --ui-menu-shadow: var(--coss-shadow-lg);
+  --ui-dialog-shadow: var(--coss-shadow-lg);
+  --ui-tooltip-shadow:
+    0 0 0 1px var(--coss-border), 0 4px 6px -1px rgb(0 0 0 / 8%), var(--coss-lit-edge);
+  --ui-tooltip-radius: var(--ui-radius-8);
+  --ui-control-radius: var(--ui-radius-10);
+  --ui-menu-row-radius: var(--ui-radius-6);
+  --ui-sidebar-row-radius: var(--ui-radius-8);
+  --ui-card-radius: 18px;
+  --ui-dialog-radius: 18px;
+
+  --ui-field-radius: var(--ui-radius-10);
+  --ui-field-shadow-rest: var(--coss-field-rest);
+  --ui-field-shadow-hover: var(--coss-field-hover);
+  --ui-field-shadow-focus: var(--coss-field-focus);
+  --ui-field-shadow-invalid: var(--coss-field-invalid);
+  --ui-tf-surface: var(--coss-field);
+  --ui-tf-shadow: var(--coss-field-rest);
+  --ui-tf-shadow-hover: var(--coss-field-hover);
+  --ui-tf-shadow-focus: var(--coss-field-focus);
+  --ui-tf-shadow-invalid: var(--coss-field-invalid);
+  --ui-tf-shadow-invalid-focus: var(--coss-field-invalid-focus);
+  --ui-tf-md-radius: var(--ui-radius-10);
+  --ui-tf-sm-radius: var(--ui-radius-8);
+  --ui-ta-surface: var(--coss-field);
+  --ui-ta-shadow: var(--coss-field-rest);
+  --ui-ta-shadow-hover: var(--coss-field-hover);
+  --ui-ta-shadow-focus: var(--coss-field-focus);
+  --ui-ta-shadow-invalid: var(--coss-field-invalid);
+  --ui-ta-shadow-invalid-focus: var(--coss-field-invalid-focus);
+  --ui-tag-surface: var(--coss-field);
+  --ui-tag-shadow: var(--coss-field-rest);
+  --ui-tag-shadow-hover: var(--coss-field-hover);
+  --ui-tag-shadow-focus: var(--coss-field-focus);
+  --ui-tag-shadow-invalid: var(--coss-field-invalid);
+  --ui-tag-radius: var(--ui-radius-10);
+  --ui-number-input-surface: var(--coss-field);
+  --ui-number-input-shadow: var(--coss-field-rest);
+  --ui-number-input-shadow-hover: var(--coss-field-hover);
+  --ui-number-input-shadow-focus: var(--coss-field-focus);
+  --ui-number-input-shadow-invalid: var(--coss-field-invalid);
+  --ui-number-input-shadow-invalid-focus: var(--coss-field-invalid-focus);
+  --ui-number-input-radius-sm: var(--ui-radius-8);
+  --ui-number-input-radius-md: var(--ui-radius-10);
+  --ui-number-input-radius-lg: var(--ui-radius-10);
+  --ui-select-surface: var(--coss-field);
+  --ui-select-menu: var(--coss-raised);
+  --ui-select-shadow: var(--coss-field-rest);
+  --ui-select-shadow-hover: var(--coss-field-hover);
+  --ui-select-shadow-open: var(--coss-field-focus);
+  --ui-select-shadow-invalid: var(--coss-field-invalid);
+  --ui-select-shadow-menu: 0 0 0 1px var(--coss-border), var(--coss-shadow-lg);
+  --ui-select-radius-sm: var(--ui-radius-8);
+  --ui-select-radius-md: var(--ui-radius-10);
+  --ui-select-radius-lg: var(--ui-radius-10);
+  --ui-crd-line: var(--coss-border);
+  --ui-crd-shadow: 0 0 0 1px var(--coss-border), var(--coss-shadow-xs);
+  --ui-crd-radius: var(--ui-radius-14);
+
+  --ui-checkbox-edge: light-dark(rgb(0 0 0 / 24%), rgb(255 255 255 / 24%));
+  --ui-checkbox-shadow: var(--coss-shadow-xs);
+
+  --ui-link-line: underline;
+
+  --ui-button-lit: inset 0 1px 0 light-dark(rgb(255 255 255 / 16%), rgb(255 255 255 / 40%));
+  --ui-button-shadow-solid: var(--ui-button-lit), 0 1px 2px 0 rgb(0 0 0 / 16%);
+  --ui-button-shadow-outline: var(--coss-shadow-xs);
+  --ui-button-shadow-pressed: inset 0 1px 0 rgb(0 0 0 / 8%);
+  --ui-button-outline-ground: var(--coss-field);
+
+  --ui-font-display: "Cal Sans", "Geist Variable", -apple-system, sans-serif;
+  --ui-font-title: var(--ui-font-display);
+  --ui-type-title-weight: var(--ui-weight-regular);
+  --ui-type-title-tracking: 0.01em;
+  --ui-type-dialog-weight: var(--ui-weight-regular);
+  --ui-type-dialog-tracking: 0.015em;
+  --ui-type-figure-weight: var(--ui-weight-regular);
+  --ui-type-figure-tracking: 0.01em;
+}

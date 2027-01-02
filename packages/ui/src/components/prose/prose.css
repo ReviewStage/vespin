@@ -99,6 +99,11 @@
     color: var(--ui-color-accent-text);
   }
 
+  .ui-markdown a:not([class]) {
+    text-decoration: var(--ui-link-line, none);
+    text-underline-offset: 3px;
+  }
+
   .ui-markdown pre:not(.ui-code-block-content) {
     margin: 0;
     padding: 0.6em 0.8em;
@@ -218,6 +223,7 @@
 
   .ui-prose-document h1 {
     margin: 0 0 var(--ui-space-32);
+    font-family: var(--ui-font-title);
     font-size: var(--ui-type-title-size);
     line-height: var(--ui-type-title-leading);
     font-weight: var(--ui-type-title-weight);
@@ -226,8 +232,10 @@
 
   .ui-prose-document h2 {
     margin: var(--ui-space-64) 0 var(--ui-space-16);
+    font-family: var(--ui-font-title);
     font-size: var(--ui-type-dialog-size);
     line-height: var(--ui-type-dialog-leading);
+    font-weight: var(--ui-type-dialog-weight);
   }
 
   .ui-prose-document h3 {

@@ -449,6 +449,9 @@
 }
 
 [data-ui-profile] {
+  --ui-font-title: var(--ui-font-sans);
+  --ui-type-dialog-tracking: normal;
+
   --ui-kbd-height: 16px;
   --ui-kbd-inset: 4px;
   --ui-kbd-radius: 4px;

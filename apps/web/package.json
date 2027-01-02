@@ -32,6 +32,7 @@
     "@fontsource-variable/bricolage-grotesque": "catalog:",
     "@fontsource-variable/geist": "catalog:",
     "@fontsource-variable/geist-mono": "catalog:",
+    "@fontsource/cal-sans": "catalog:",
     "@repo/agent-runner": "workspace:*",
     "@repo/brand": "workspace:*",
     "@repo/credentials": "workspace:*",
