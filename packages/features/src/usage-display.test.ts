@@ -11,6 +11,7 @@ import {
   type StoredUsagePreferences,
   USAGE_DISPLAY_MODE,
   usageDisplay,
+  usageSidebarLines,
 } from "./usage-display.js";
 
 const NOW = Date.parse("2026-12-21T12:00:00Z");
@@ -84,6 +85,22 @@ describe("usageDisplay", () => {
     ).toEqual(["anthropic:10080"]);
   });
 
+  it("reads a window as unused from its reset on, until a new reading comes", () => {
+    const rowAt = (now: number) =>
+      usageDisplay(
+        {
+          subscriptions: [
+            { ...CLAUDE, usageWindows: [{ usedPercent: 100, windowMins: WEEK, resetsAt: NOW }] },
+          ],
+        },
+        {},
+        now,
+      ).windows[0]?.row;
+
+    expect(rowAt(NOW - 1)).toMatchObject({ usedPercent: 100, full: true });
+    expect(rowAt(NOW)).toMatchObject({ usedPercent: 0, full: false });
+  });
+
   it("puts placed providers first, skips ones it does not know, and keeps the rest in order", () => {
     const { providers, windows } = shown({
       usageProviderOrder: JSON.stringify(["google", "unknown", "google"]),
@@ -100,6 +117,34 @@ describe("usageDisplay", () => {
       "claude",
       "chatgpt",
     ]);
+  });
+});
+
+describe("usageSidebarLines", () => {
+  const lines = (stored: StoredUsagePreferences) =>
+    usageSidebarLines(shown(stored)).map((line) =>
+      line.map(({ provider, unit }) => `${provider} ${unit}`),
+    );
+
+  const pinning = (...ids: readonly string[]) => ({ pinnedUsageWindows: JSON.stringify(ids) });
+
+  it("stands the default 5-hour pins on one line, and nothing once hidden or unpinned", () => {
+    expect(lines({})).toEqual([["anthropic 5h", "openai 5h", "google 5h"]]);
+    expect(lines({ usageInSidebar: false })).toEqual([]);
+    expect(lines(pinning())).toEqual([]);
+  });
+
+  it("gives each provider its own line from the fourth pin, in the member's order", () => {
+    const four = pinning("anthropic:300", "anthropic:10080", "openai:300", "openai:10080");
+
+    expect(lines({ ...four, usageProviderOrder: JSON.stringify(["openai"]) })).toEqual([
+      ["openai 5h", "openai wk"],
+      ["anthropic 5h", "anthropic wk"],
+    ]);
+  });
+
+  it("names the model of a limit that does not count for the whole plan", () => {
+    expect(lines(pinning("google:300:Other models"))).toEqual([["google Other models 5h"]]);
   });
 });
 

@@ -34,6 +34,7 @@ import {
   GLYPH,
   glyphIcon,
   HomeTiles,
+  HomeUsageStrip,
   LIST_LOOK,
   type LongPressGroup,
   NoSelection,
@@ -540,9 +541,14 @@ function AgentsListReady({ shows }: { readonly shows: ListShows }) {
 
 const HomeLead = memo(function HomeLead() {
   const workspaceId = useTasksWorkspace()?.id;
-  const tiles = useHomeRail(workspaceId);
+  const { tiles, usage } = useHomeRail(workspaceId);
 
-  return <HomeTiles tiles={tiles} />;
+  return (
+    <>
+      {usage === undefined ? null : <HomeUsageStrip {...usage} />}
+      <HomeTiles tiles={tiles} />
+    </>
+  );
 });
 
 function DmsRows() {
