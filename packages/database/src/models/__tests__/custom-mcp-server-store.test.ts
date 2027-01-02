@@ -2,7 +2,10 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { expect, it } from "@effect/vitest";
 import { CUSTOM_MCP_AUTH, CUSTOM_MCP_STATUS } from "@repo/features/custom-mcp-wire";
+import { eq } from "drizzle-orm";
 import { Effect } from "effect";
+import { Database } from "../../core/query.js";
+import { customMcpServer } from "../../schemas/custom-mcp-server.js";
 import { getTestDB, openAccount, openWorkspace } from "../../testing/index.js";
 import {
   addCustomMcpServer,
@@ -11,6 +14,7 @@ import {
   listConnectedCustomMcpServers,
   listCustomMcpServers,
   readConnectedCustomMcpServer,
+  readConnectedCustomMcpTools,
   readCustomMcpServer,
   removeCustomMcpServer,
   renameCustomMcpServer,
@@ -59,7 +63,7 @@ it.layer(getTestDB())("a member's own MCP servers", (it) => {
           url: "https://docs.example.test/mcp",
           auth: CUSTOM_MCP_AUTH.HEADER,
           status: CUSTOM_MCP_STATUS.CONNECTED,
-          tools: TOOLS,
+          toolCount: 1,
           createdAt: new Date(1),
         },
         {
@@ -67,7 +71,7 @@ it.layer(getTestDB())("a member's own MCP servers", (it) => {
           url: "https://tracker.example.test/mcp",
           auth: CUSTOM_MCP_AUTH.HEADER,
           status: CUSTOM_MCP_STATUS.CONNECTED,
-          tools: TOOLS,
+          toolCount: 1,
           createdAt: new Date(2),
         },
       ]);
@@ -113,6 +117,7 @@ it.layer(getTestDB())("a member's own MCP servers", (it) => {
         "tracker",
       ]);
       expect(yield* readConnectedCustomMcpServer(charles, "tracker")).toBeUndefined();
+      expect(yield* readConnectedCustomMcpTools(charles, "tracker")).toBeUndefined();
     }),
   );
 
@@ -144,9 +149,31 @@ it.layer(getTestDB())("a member's own MCP servers", (it) => {
       yield* replaceCustomMcpServer(dean, { ...held, url, at: new Date(2) });
       yield* keepCustomMcpTools(held, { tools: [], at: new Date(3) });
 
-      expect(
-        (yield* listCustomMcpServers(dean)).map((each) => ({ url: each.url, tools: each.tools })),
-      ).toEqual([{ url, tools: TOOLS }]);
+      expect((yield* listCustomMcpServers(dean)).map((each) => each.url)).toEqual([url]);
+      expect(yield* readConnectedCustomMcpTools(dean, "tracker")).toEqual(TOOLS);
     }),
+  );
+
+  it.effect(
+    "an unchanged list leaves the kept tools unwritten, and a changed one replaces them",
+    () =>
+      Effect.gen(function* () {
+        const db = yield* Database;
+        const dean = yield* openOwner;
+        const held = serverOf("tracker", 1);
+        const marked = [{ name: "marked" }];
+        const changed = [{ name: "fetch" }];
+        yield* addCustomMcpServer(dean, held);
+        yield* db
+          .update(customMcpServer)
+          .set({ tools: marked })
+          .where(eq(customMcpServer.id, held.id));
+
+        yield* keepCustomMcpTools(held, { tools: TOOLS, at: new Date(2) });
+        expect(yield* readConnectedCustomMcpTools(dean, "tracker")).toEqual(marked);
+
+        yield* keepCustomMcpTools(held, { tools: changed, at: new Date(3) });
+        expect(yield* readConnectedCustomMcpTools(dean, "tracker")).toEqual(changed);
+      }),
   );
 });
