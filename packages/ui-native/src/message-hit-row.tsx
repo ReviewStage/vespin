@@ -1,3 +1,4 @@
+import { STATUS_TONE } from "@repo/brand/status-tone";
 import { type InboxLineKind, NEEDS_YOU } from "@repo/features/inbox-list-model";
 import type { MatchRange } from "@repo/features/search-tokens";
 import { TASK_STATUS_WORDS } from "@repo/features/task-standing-words";
@@ -19,7 +20,6 @@ import { NativeText } from "./native-text.js";
 import { ROW_TEST_ID, type RowActs } from "./row-look.js";
 import { toneWash, useColors } from "./tokens/colors.js";
 import { MARK_SIZE, ROW_INSET } from "./tokens/space.js";
-import { STATUS_TONE } from "./tokens/status-tone.js";
 import { ROLE_SIZE } from "./tokens/type.js";
 
 const LINES = {

@@ -1,3 +1,4 @@
+import { STATUS_TONE } from "@repo/brand/status-tone";
 import { GLYPH_STATE, GLYPH_STATE_WORDS } from "@repo/features/glyph-state";
 import { pullRequestMarkLabel, pullRequestMarkState } from "@repo/features/pull-request-model";
 import { STARTED_STANDING, startedShown } from "@repo/features/task-agents-model";
@@ -75,7 +76,6 @@ import {
   SPACE,
   SPACE_OFF_GRID,
 } from "./tokens/space.js";
-import { STATUS_TONE } from "./tokens/status-tone.js";
 import { ROLE_SIZE } from "./tokens/type.js";
 import { NativeViaMark } from "./via-mark.js";
 

@@ -1,8 +1,8 @@
+import { STATUS_TONE, type StatusTone } from "@repo/brand/status-tone";
 import { cva, type VariantProps } from "class-variance-authority";
 import type * as React from "react";
 import { cn } from "../cn.js";
 import { CARD_CORNER, CARD_ELEMENT, CARD_PADDING, Card } from "../components/card/card.js";
-import { STATUS_TONE, type StatusTone } from "../status-tone.js";
 
 const alertVariants = cva("ui-banner flex-none @container/ui-banner", {
   variants: {

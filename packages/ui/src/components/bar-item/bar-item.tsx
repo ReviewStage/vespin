@@ -1,6 +1,6 @@
+import { STATUS_TONE } from "@repo/brand/status-tone";
 import type { ReactNode } from "react";
 import { cn } from "../../cn.js";
-import { STATUS_TONE } from "../../status-tone.js";
 import { cappedCount } from "../count-figure/count-figure.js";
 
 const BAR_ITEM =

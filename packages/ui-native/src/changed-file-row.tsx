@@ -1,3 +1,4 @@
+import { STATUS_TONE, type StatusTone } from "@repo/brand/status-tone";
 import {
   type AgentChangedFile,
   CHANGED_FILE_STATUS,
@@ -20,7 +21,6 @@ import { NativeToneGlyph, RowWords } from "./native-row-parts.js";
 import { NativeText } from "./native-text.js";
 import { toneColor, useColors } from "./tokens/colors.js";
 import { MARK_SIZE, ROW_INSET, SPACE, SPACE_OFF_GRID } from "./tokens/space.js";
-import { STATUS_TONE, type StatusTone } from "./tokens/status-tone.js";
 import { MONOSPACE_FONT, ROLE_SIZE } from "./tokens/type.js";
 
 const STATUS_TONE_OF = {

@@ -1,4 +1,4 @@
-import { STATUS_TONE } from "../../status-tone.js";
+import { STATUS_TONE } from "@repo/brand/status-tone";
 import { AttentionMark } from "../attention-mark/attention-mark.js";
 import { BUTTON_VARIANT, Button } from "../button/button.js";
 import { BANNER_LOOK, Banner } from "./banner.js";

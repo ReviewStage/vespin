@@ -1,5 +1,6 @@
 import { HStack, Image, Label } from "@expo/ui/swift-ui";
 import { foregroundStyle, tag } from "@expo/ui/swift-ui/modifiers";
+import type { StatusTone } from "@repo/brand/status-tone";
 import type { ReactElement, ReactNode } from "react";
 import { useColorScheme } from "react-native";
 import { font } from "./font.js";
@@ -8,7 +9,6 @@ import { type ChoiceLook, MENU_ICON, type MenuPhotoFile, pickedLook } from "./ro
 import { sectionInk } from "./section-ink.js";
 import { Text } from "./text.js";
 import { GLYPH_GAP, MARK_SIZE } from "./tokens/space.js";
-import type { StatusTone } from "./tokens/status-tone.js";
 import { TYPE_ROLE } from "./tokens/type.js";
 
 type GlyphTextStyle = "body" | "callout" | "subheadline" | "footnote" | "caption";

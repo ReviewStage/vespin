@@ -1,3 +1,4 @@
+import { STATUS_TONE } from "@repo/brand/status-tone";
 import { CHAT_RUN, CHAT_SIDE } from "@repo/features/chat-place";
 import { RESET_CREDIT_WORDS } from "@repo/features/usage-limit-words";
 import { SymbolView } from "expo-symbols";
@@ -11,7 +12,6 @@ import { NoteLine } from "./note-line.js";
 import { Press } from "./press.js";
 import { toneColor, useColors } from "./tokens/colors.js";
 import { LAYOUT_SIZE, MARK_SIZE, RADIUS, SPACE, SPACE_OFF_GRID } from "./tokens/space.js";
-import { STATUS_TONE } from "./tokens/status-tone.js";
 import { ROLE_SIZE } from "./tokens/type.js";
 import {
   NOTICE_MARK,

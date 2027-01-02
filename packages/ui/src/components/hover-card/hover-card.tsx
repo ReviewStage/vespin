@@ -1,6 +1,6 @@
+import type { StatusTone } from "@repo/brand/status-tone";
 import type { HTMLAttributes, ReactNode } from "react";
 import { REPLAY_PRIVATE } from "../../session-replay-marks.js";
-import type { StatusTone } from "../../status-tone.js";
 import { INLINE_REF_FIT, InlineRefFitScope } from "../inline-ref/inline-ref-fit.js";
 import { GAP, LAYOUT_ELEMENT, Stack } from "../layout/layout.js";
 import { useLinkAddress } from "../menu/link-address.js";
