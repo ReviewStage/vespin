@@ -35,6 +35,11 @@ describe("a row with four actions", () => {
     expect(swipeSettlesAt(panes, still(open, open - 60))).toBeUndefined();
   });
 
+  it("never settles against a drag that caught the row between its stops", () => {
+    expect(swipeSettlesAt(panes, still(panes.rest + 150, panes.rest + 100))).toBeUndefined();
+    expect(swipeSettlesAt(panes, still(open - 150, open - 100))).toBeUndefined();
+  });
+
   it("leaves a flick to the direction it was thrown", () => {
     const thrownBack = { from: panes.rest, offset: panes.rest + 150, velocity: -1 };
 

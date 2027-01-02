@@ -83,6 +83,8 @@ function stillDragSettlesAt(
   );
 
   const moved = offset - start;
+
+  if ((offset - from) * moved < 0) return undefined;
   const ahead = snaps.filter((snap) => (snap - start) * moved > 0);
 
   if (ahead.length === 0) return undefined;

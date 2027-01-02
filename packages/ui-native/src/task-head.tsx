@@ -35,6 +35,7 @@ const styles = StyleSheet.create({
   },
   title: { fontSize: TEXT_SIZE.TITLE_3, fontWeight: "600" },
   chips: { flexDirection: "row", maxWidth: "100%", gap: SPACE.S2 },
+  wraps: { flexWrap: "wrap" },
   stacked: { flexDirection: "column", alignItems: "flex-start" },
   shrinks: { flexShrink: 1, maxWidth: "100%" },
 });
@@ -61,7 +62,7 @@ export function TaskHead({
         </NativeText>
       </ReplayPrivate>
       {status === undefined && priority === undefined ? null : (
-        <View style={line}>
+        <View style={stacked ? line : [styles.chips, styles.wraps]}>
           {status === undefined ? null : (
             <NativeFieldChip
               label={TASK_STATUS_WORDS[status]}
