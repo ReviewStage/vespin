@@ -83,7 +83,6 @@ const DECLARED_TABLES = [
   "manager_everyone",
   "manager_member",
   "memory",
-  "memory_recall",
   "member",
   "message_part",
   "message_quote",
