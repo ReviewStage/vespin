@@ -197,6 +197,7 @@ export function inboxStarts(dependencies: InboxStartsDependencies): InboxStarts 
     });
 
   const reset = Effect.sync(() => {
+    asked.clear();
     sentOut.clear();
     tellNow();
   });

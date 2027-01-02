@@ -3908,6 +3908,55 @@ it.effect(
 );
 
 it.effect(
+  "a chat send, an Inbox reply and a thread start that fail after the account changed are not told to the next account",
+  () =>
+    Effect.gen(function* () {
+      const harness = yield* subject();
+      const answer = yield* Deferred.make<{ failure: typeof AGENT_CALL_FAILURE.UNANSWERED }>();
+      const unanswered = Deferred.await(answer);
+      const chat = vi.spyOn(harness.client, "chatSend").mockReturnValue(unanswered);
+      const inbox = vi.spyOn(harness.client, "messageInbox").mockReturnValue(unanswered);
+      const starts = vi.spyOn(harness.client, "startInboxThread").mockReturnValue(unanswered);
+      const reply = { itemId: CATCH_UP_ITEM.id, text: "Ship it" };
+
+      const sending = yield* Effect.forkChild(
+        Effect.all(
+          [
+            harness.acts.AGENTS_CHAT_SEND({
+              agentId: AGENT_ID,
+              text: "Status update?",
+              clientKey: DELIVERED_KEY,
+            }),
+            harness.acts.AGENTS_INBOX_MESSAGE({ ...reply, clientKey: SENT_KEY }),
+            harness.acts.AGENTS_INBOX_MESSAGE({
+              ...reply,
+              itemId: "item-b",
+              clientKey: "not-a-chosen-id",
+            }),
+            harness.acts.AGENTS_INBOX_START({
+              agentId: AGENT_ID,
+              text: "Split this out",
+              clientKey: "5f0c9d1e-2b3a-4c4d-8e5f-6a7b8c9d0e1f",
+              from: { itemId: CATCH_UP_ITEM.id, workspaceId: WORKSPACE_ID },
+            }),
+          ],
+          { concurrency: "unbounded" },
+        ),
+      );
+
+      yield* settled;
+      expect([chat, inbox, starts].map((spy) => spy.mock.calls.length)).toEqual([1, 2, 1]);
+
+      yield* harness.reset;
+      yield* Deferred.succeed(answer, { failure: AGENT_CALL_FAILURE.UNANSWERED });
+      yield* Fiber.join(sending);
+
+      expect(harness.messageSends().at(-1)).toEqual({ refused: [] });
+      expect(harness.inboxStarts().at(-1)).toEqual({ starts: [] });
+    }),
+);
+
+it.effect(
   "an Inbox reply names its task's workspace over its agent's, which lags a task's move",
   () =>
     Effect.gen(function* () {

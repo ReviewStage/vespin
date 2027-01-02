@@ -3265,6 +3265,27 @@ it.effect(
     }),
 );
 
+it.effect("a refused thread start goes once the item it was pressed from lets it go", () =>
+  Effect.gen(function* () {
+    const follow = yield* scripted(join(yield* folder, "pool.sqlite"));
+    const chat = yield* chatDrawn(follow);
+    const outbox = yield* outboxOf(follow);
+    const answers = yield* Queue.unbounded<AgentInboxMessagedView>();
+    yield* Queue.offer(answers, { failure: AGENT_CALL_FAILURE.UNANSWERED });
+    yield* startsOn(follow, answers, []).start(START);
+    yield* outbox((rows) => rows.some((row) => row.refused !== undefined));
+
+    const letGo = {
+      other: yield* chat.writes.inboxUnsent({ itemId: "item-b", clientKey: REPLY_KEY }),
+      own: yield* chat.writes.inboxUnsent({ itemId: "item-a", clientKey: REPLY_KEY }),
+    };
+
+    yield* outbox((rows) => rows.length === 0);
+    assert.deepEqual(letGo, { other: false, own: true });
+    yield* follow.close;
+  }),
+);
+
 it.effect("a thread start under a key a reply already holds leaves the reply as it stood", () =>
   Effect.gen(function* () {
     const follow = yield* scripted(join(yield* folder, "pool.sqlite"));

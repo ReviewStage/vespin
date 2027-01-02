@@ -1994,16 +1994,7 @@ function composed(
     const messaged = inboxWrite<AgentInboxMessageParams, AgentInboxMessagedView>(
       ({ itemId }) => [itemId],
       messageChange,
-      (params) =>
-        Effect.tap(messageOnce(params), (answer) =>
-          Effect.sync(() => {
-            if (!("failure" in answer)) {
-              messageWritten.clearRefused(params.clientKey);
-            } else {
-              messageWritten.refusedInbox(params, answer, kernel.now());
-            }
-          }),
-        ),
+      (params) => messageWritten.inboxSettled(params, messageOnce(params)),
     );
 
     const message = declaredWrite(dependencies.pool, messaged);

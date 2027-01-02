@@ -152,12 +152,10 @@ export interface MessageWrites {
   readonly threadDeleted: DeclaredHandler<Pressed<ManagerChatThreadDeleteParams, ThreadDeleted>>;
   readonly queueable: readonly AnyWrite[];
   readonly reset: Effect.Effect<void>;
-  readonly refusedInbox: (
+  readonly inboxSettled: (
     params: AgentInboxMessageParams,
-    refusal: MessageRefusal,
-    at: number,
-  ) => void;
-  readonly clearRefused: (clientKey: string) => void;
+    send: Effect.Effect<AgentInboxMessagedView>,
+  ) => Effect.Effect<AgentInboxMessagedView>;
 }
 
 const MESSAGE_QUEUED_WRITE = {
@@ -391,7 +389,7 @@ function sendDeclaration<Params extends { readonly clientKey: string }, Answer e
   plan: SendPlan<Params, Answer>,
   refusalOf: (answer: Answer) => MessageRefusal | undefined,
   beside: ((params: Params) => readonly AnyBeside<Params, Answer>[]) | undefined,
-  onSettled: (input: SendInput<Params>, refused?: MessageRefusal) => void,
+  settled: (input: SendInput<Params>, send: Effect.Effect<Answer>) => Effect.Effect<Answer>,
 ): WriteDeclaration<PooledMessage, MessageChange, SendInput<Params>, Answer> {
   return {
     kind: MESSAGE,
@@ -401,20 +399,16 @@ function sendDeclaration<Params extends { readonly clientKey: string }, Answer e
     keys: ({ params }) => [params.clientKey],
     change: (input) => standsAs(plan, input),
     send: (input) =>
-      Effect.map(plan.send(input.params), (answer) => {
+      Effect.map(settled(input, plan.send(input.params)), (answer) => {
         const refused = refusalOf(answer);
 
         if (refused === undefined) {
-          onSettled(input);
-
           return {
             answer,
             txid: undefined,
             taken: deliveredAs(plan, input, answer),
           } satisfies Written<MessageChange, Answer>;
         }
-
-        onSettled(input, refused);
 
         return { refused: answer, taken: standsAs(plan, input, refused) };
       }),
@@ -441,25 +435,37 @@ export function messageWrites(dependencies: MessageWritesDependencies): MessageW
   const stood = dependencies.stood ?? Effect.void;
   const taskIdOf = dependencies.taskIdOf ?? (() => null);
   const workspaceIdOf = dependencies.workspaceIdOf ?? (() => undefined);
-  const refused = new Map<string, AppRefusedMessageSend>();
+  let refused = new Map<string, AppRefusedMessageSend>();
 
   const tellNow = () => dependencies.tell?.({ refused: [...refused.values()] });
 
-  const clearRefused = (clientKey: string) => {
-    if (refused.delete(clientKey)) tellNow();
-  };
+  const settled = <Answer extends object>(
+    send: Effect.Effect<Answer | MessageRefusal>,
+    clientKey: string,
+    drawn: () => AppMessageSend,
+  ) =>
+    Effect.suspend(() => {
+      const startedOn = refused;
 
-  const recordRefused = (send: AppMessageSend, refusal: MessageRefusal) => {
-    refused.set(send.key, refusedSendOf(send, refusal));
-    tellNow();
-  };
+      return Effect.tap(send, (answer) =>
+        Effect.sync(() => {
+          if (startedOn !== refused) return;
+          const refusal = refusalOf(answer);
 
-  const refusedInbox: MessageWrites["refusedInbox"] = (params, refusal, at) => {
-    recordRefused(
-      inboxSendOf({ params, at, workspaceId: workspaceIdOf(params) }, taskIdOf(params.itemId)),
-      refusal,
+          if (refusal !== undefined) refused.set(clientKey, refusedSendOf(drawn(), refusal));
+          else if (!refused.delete(clientKey)) return;
+          tellNow();
+        }),
+      );
+    });
+
+  const inboxSettled: MessageWrites["inboxSettled"] = (params, send) =>
+    settled(send, params.clientKey, () =>
+      inboxSendOf(
+        { params, at: now(), workspaceId: workspaceIdOf(params) },
+        taskIdOf(params.itemId),
+      ),
     );
-  };
 
   const chatSent = (params: AgentChatSendParams): SentMessage => ({
     ...params,
@@ -476,10 +482,7 @@ export function messageWrites(dependencies: MessageWritesDependencies): MessageW
     { sent: chatSent, send: (params) => dependencies.sendOnce(withId(params)) },
     refusalOf<AgentChatSendAnswerView>,
     undefined,
-    (input, refusal) => {
-      if (refusal === undefined) clearRefused(input.params.clientKey);
-      else recordRefused(chatSendOf(input), refusal);
-    },
+    (input, send) => settled(send, input.params.clientKey, () => chatSendOf(input)),
   );
 
   const inboxSent = (params: AgentInboxMessageParams): SentMessage => ({
@@ -499,10 +502,10 @@ export function messageWrites(dependencies: MessageWritesDependencies): MessageW
     },
     refusalOf<AgentInboxMessagedView>,
     dependencies.messageBeside,
-    (input, refusal) => {
-      if (refusal === undefined) clearRefused(input.params.clientKey);
-      else recordRefused(inboxSendOf(input, taskIdOf(input.params.itemId)), refusal);
-    },
+    (input, send) =>
+      settled(send, input.params.clientKey, () =>
+        inboxSendOf(input, taskIdOf(input.params.itemId)),
+      ),
   );
 
   const clientMinted = (params: ClientMinted) =>
@@ -674,11 +677,11 @@ export function messageWrites(dependencies: MessageWritesDependencies): MessageW
     letGo(
       clientKey,
       (kept) => kept.kind === MESSAGE_SEND_KIND.INBOX_MESSAGE && kept.itemId === itemId,
-      (row) => row.itemId === itemId,
+      (row) => (row.startedFrom?.itemId ?? row.itemId) === itemId,
     );
 
   const reset = Effect.sync(() => {
-    refused.clear();
+    refused = new Map();
     tellNow();
   });
 
@@ -694,7 +697,6 @@ export function messageWrites(dependencies: MessageWritesDependencies): MessageW
     threadDeleted,
     queueable: [anyWrite(editing), anyWrite(reacting), anyWrite(pinning)],
     reset,
-    refusedInbox,
-    clearRefused,
+    inboxSettled,
   };
 }
