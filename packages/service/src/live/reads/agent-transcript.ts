@@ -58,6 +58,7 @@ import {
 } from "../../agents/transcript-head.js";
 import { unparsedWire } from "../../core.js";
 import { HOSTED_REFUSAL } from "../../http/http-effect.js";
+import { answerMeasured, MEASURED_READ } from "../answer-span.js";
 import {
   bindLiveRead,
   liveRowsStatement,
@@ -253,7 +254,7 @@ function windowOf(
         turnFailure: turns.failure,
         turnFastRefused: outerJoined(turns.fastRefused),
         turnSnapshotCommit: sql<string | null>`null::text`,
-        turnFiles: turns.files,
+        turnFiles: sql<unknown>`null::jsonb`,
         seq: asNumber(sql`${messages.seq}`),
         partCount: sql<number>`(
         select count(*)::int from ${heldParts(messages)}
@@ -591,6 +592,8 @@ function workerMoving(
   );
 }
 
+const measured = answerMeasured(MEASURED_READ.AGENT_TRANSCRIPT);
+
 export const agentTranscriptRead = bindLiveRead(AGENT_TRANSCRIPT_READ, {
   scope: { of: LIVE_SCOPE.AGENT, id: "agentId" },
   reads: [
@@ -603,16 +606,11 @@ export const agentTranscriptRead = bindLiveRead(AGENT_TRANSCRIPT_READ, {
     voiceCallSync,
     agentMessageReactionSync,
   ],
-  topics: ({ conversationId, parentConversationId, agentId, userId }) => {
+  topics: ({ conversationId, parentConversationId, agentId }) => {
     const parent: readonly SyncTopic[] =
       parentConversationId === conversationId ? [] : [[TOPIC.CONVERSATION, parentConversationId]];
 
-    return [
-      [TOPIC.CONVERSATION, conversationId],
-      ...parent,
-      [TOPIC.AGENT, agentId],
-      [TOPIC.ACCOUNT, userId],
-    ];
+    return [[TOPIC.CONVERSATION, conversationId], ...parent, [TOPIC.AGENT, agentId]];
   },
   statements: (params, reached, past) =>
     transcriptStatements(params, reached, past === undefined ? undefined : cursorOfWire(past)),
@@ -702,6 +700,7 @@ export const agentTranscriptRead = bindLiveRead(AGENT_TRANSCRIPT_READ, {
           );
         }),
   look: WATCHED_LOOK,
-  woken: countAnswerWait,
-  answered: countAnswerBytes,
+  woken: (heardAt) => Effect.andThen(countAnswerWait(heardAt), measured.woken(heardAt)),
+  answered: (queries) =>
+    Effect.flatMap(measured.answered(queries), ({ bytes }) => countAnswerBytes(bytes)),
 });

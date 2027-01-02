@@ -1,5 +1,5 @@
-import { type SendTrace, SentSendTrace } from "@repo/features/sentry-tracing";
 import type { QueuedEntry, ReplicaOutbox } from "@repo/sync";
+import { type SendTrace, SentSendTrace } from "@repo/sync/send-trace";
 import { Clock, Data, Effect, Schema } from "effect";
 import type { AccountSql, SqlStatement } from "./account-sql.js";
 import type { SqliteValue } from "./kept-sqlite.js";
@@ -136,13 +136,6 @@ function addedParams(
     trace?.sentryTrace ?? null,
     keptBaggage(trace?.baggage),
   ];
-}
-
-export function resumedInTrace<Answer>(
-  { trace }: QueuedEntry,
-  send: Effect.Effect<Answer>,
-): Effect.Effect<Answer> {
-  return trace === undefined ? send : Effect.provideService(send, SentSendTrace, trace);
 }
 
 export type LocalOutbox = ReplicaOutbox<LocalQueueReadFailed>;

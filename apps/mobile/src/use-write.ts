@@ -25,10 +25,12 @@ import {
 } from "@repo/ui-native";
 import { Predicate } from "effect";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { reportShownFailure } from "./crash-reports.js";
+import { reportShownFailure } from "./failure-reports.js";
 import { useHostActs } from "./host/host-provider.js";
 import { appState, useAppState } from "./host/use-app-state.js";
+import { countOfflineRefused } from "./offline-refused-count.js";
 import { type InPlace, type InPlaceFailure, saidInPlace } from "./refusal-place.js";
+import { noteTapAnswered } from "./repeat-taps.js";
 import { clearShakeUndo } from "./shake-undo/shake-undo.js";
 import type { WriteSubject, WriteSubjectKind } from "./write-subject.js";
 
@@ -85,6 +87,8 @@ export function useOfflineNotice(): void {
     if (mark === undefined || !OFFLINE_MARKS.has(mark)) offlineAlert.reset();
   }, [mark, accountId]);
   useEffect(() => {
+    countOfflineRefused(refused);
+
     if (refused === 0) return;
     buzz(BUZZ.ERROR);
     alertFailure({ message: offlineRefusedWords(refused) });
@@ -114,6 +118,7 @@ export function useWrite(): Write {
   const write: Write = useCallback(
     <Answer>(act: () => PromiseLike<Answer>, saying: WriteSaying<Answer> = {}) => {
       const send = (): Promise<boolean> => {
+        noteTapAnswered();
         const startedGeneration = sessionGeneration;
         const subjects = saying.subject === undefined ? [] : [saying.subject].flat();
         const sent = subjects.map((subject) => ({ subject, count: sentAnew(subject) }));

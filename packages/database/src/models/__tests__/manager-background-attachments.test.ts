@@ -47,25 +47,24 @@ const queuedOf = (keys: readonly string[]) =>
   });
 
 it.layer(getTestDB())("a manager's background files", (it) => {
-  it.effect("deleting the manager queues its files for purge, and no other manager's", () =>
+  it.effect("deleting the manager queues its file for purge, and no other manager's", () =>
     Effect.gen(function* () {
       const db = yield* Database;
       const owner = yield* openAccount;
       const manager = yield* openManagerAgent(owner);
       const other = yield* openManagerAgent(owner);
-      const dark = yield* keepBackground(manager.id);
-      const light = yield* keepBackground(manager.id);
+      const deleted = yield* keepBackground(manager.id);
       const kept = yield* keepBackground(other.id);
-      const keys = [dark.blobKey, light.blobKey, kept.blobKey];
+      const keys = [deleted.blobKey, kept.blobKey];
 
       assert.deepEqual(yield* queuedOf(keys), []);
       assert.equal(yield* discardAgent(owner, manager.id), true);
-      assert.deepEqual(yield* queuedOf(keys), [dark.blobKey, light.blobKey].sort());
+      assert.deepEqual(yield* queuedOf(keys), [deleted.blobKey]);
 
       const standing = yield* db
         .select({ id: attachment.id })
         .from(attachment)
-        .where(inArray(attachment.id, [dark.id, light.id, kept.id]));
+        .where(inArray(attachment.id, [deleted.id, kept.id]));
 
       assert.deepEqual(standing, [{ id: kept.id }]);
     }),

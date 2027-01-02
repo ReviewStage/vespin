@@ -26,7 +26,6 @@ import type { Workspace } from "@repo/features/workspace-wire";
 import { PERMISSION_MODE_WORDS } from "@repo/settings";
 import {
   Avatar,
-  CHOICE_MARK,
   FailedReadRow,
   FOOTER_TONE,
   GLYPH,
@@ -35,12 +34,10 @@ import {
   MARK_SIZE,
   ManagerFaceRow,
   MenuPickRow,
-  MenuRow,
   type ModelOption,
   PickRows,
   PUSH_ROW_GOES,
   PushRow,
-  ROW_GROUND,
   SCREEN_GROUND,
   Screen,
   SettingsForm,
@@ -72,7 +69,6 @@ import { personalNameChange, personalNameOf } from "../agents/personal-name.js";
 import { useRecentFaces } from "../agents/recent-faces.js";
 import {
   useAgentInstructions,
-  useAgentRepositories,
   useAgentTranscript,
   useShownAgentRead,
 } from "../agents/use-agent.js";
@@ -88,7 +84,6 @@ import { useWorkspaces } from "../host/use-app-state.js";
 import { type Proposed, useProposedManager } from "../inbox/proposal-edit-route.js";
 import { useHeldMembers, useListedMembers, useMemberPictures } from "../member-pictures.js";
 import { SheetBar } from "../sheet-bar.js";
-import { useAgentRow } from "../tasks/task-windows.js";
 import { useTasksWorkspace } from "../tasks/tasks-workspace.js";
 import { CLOUD, runsOnOptions, runsOnPicked, useModelPick } from "../tasks/use-start.js";
 import { useWorkspaceMark } from "../workspace-switcher.js";
@@ -103,7 +98,6 @@ const WORDS = {
   FACE: "Face",
   FACE_UNPICKED: "Picked for you",
   FACE_PICKED_FOR_YOU: "One no other Manager here wears is picked for you, unless you choose one.",
-  REPOSITORIES: "Repositories",
   MACHINE: "Machine",
   MODEL: "Model",
   EFFORT: "Effort",
@@ -120,8 +114,6 @@ const WORDS = {
 
 const EVERYONE = "everyone";
 
-const REPOSITORIES_ROUTE = "/manager-settings/repositories";
-
 const FACE_ROUTE = "/manager-settings/face";
 
 const SHARING_ROUTE = "/manager-settings/sharing";
@@ -129,8 +121,6 @@ const SHARING_ROUTE = "/manager-settings/sharing";
 const CONNECTIONS_ROUTE = "/manager-settings/connections";
 
 const ENVIRONMENT_ROUTE = "/manager-settings/environment";
-
-const REPOSITORIES_ROW_ID = "manager-repositories";
 
 const TITLE_FIELD_ID = "manager-title";
 
@@ -169,29 +159,6 @@ export function PushedBar({
         </Stack.Toolbar>
       )}
     </>
-  );
-}
-
-function RepositoriesRow({
-  agentId,
-  repositories,
-}: {
-  readonly agentId: string;
-  readonly repositories: readonly string[];
-}) {
-  const router = useRouter();
-  const [checkout, ...rest] = repositories;
-
-  if (rest.length === 0) return <ValueRow label={WORDS.REPOSITORIES} value={checkout ?? "—"} />;
-
-  return (
-    <PushRow
-      label={WORDS.REPOSITORIES}
-      detail={`${checkout} +${rest.length}`}
-      goes={PUSH_ROW_GOES.PAGE}
-      onPress={() => router.push({ pathname: REPOSITORIES_ROUTE, params: { agent: agentId } })}
-      testId={REPOSITORIES_ROW_ID}
-    />
   );
 }
 
@@ -293,7 +260,7 @@ function AccessSection({
           onPress={held.retry}
         />
       ) : (
-        <LoadingRow words={MANAGER_MEMBERS_WORDS.READING} ground={ROW_GROUND.RAISED} />
+        <LoadingRow words={MANAGER_MEMBERS_WORDS.READING} carded />
       )}
     </ListSection>
   );
@@ -581,7 +548,6 @@ export function ManagerSettingsScreen() {
   const handed = useHandedAgent(agentId);
   const agent = read.agent ?? (read.settled ? undefined : handed);
   const settled = read.agent !== undefined;
-  const repositories = useAgentRepositories(agentId, agent?.repository);
   const actions = useAgentActions(agentId, undefined);
   useAgentTranscript(agentId);
   const model = useAgentModelPick(agentId, agent);
@@ -717,15 +683,6 @@ export function ManagerSettingsScreen() {
                 )}
               </ListSection>
               <ListSection footer={WORDS.FIXED_AFTER_CREATE}>
-                {repositories.failed ? (
-                  <FailedReadRow
-                    label={readFailedWords("the repositories")}
-                    act={TRY_AGAIN_WORDS}
-                    onPress={repositories.retry}
-                  />
-                ) : (
-                  <RepositoriesRow agentId={agentId} repositories={repositories.repositories} />
-                )}
                 <ValueRow label={WORDS.MACHINE} value={agent.mac?.name ?? WORDS.CLOUD} />
               </ListSection>
               {agent.workspaceId === undefined ? null : (
@@ -801,33 +758,6 @@ export function ManagerFaceScreen() {
         }}
       />
       <Screen ground={SCREEN_GROUND.GROUPED}>{draft.body}</Screen>
-    </>
-  );
-}
-
-export function ManagerRepositoriesScreen() {
-  const { agent: agentId = "" } = useLocalSearchParams<{ agent: string }>();
-  const agent = useAgentRow(agentId);
-  const { repositories } = useAgentRepositories(agentId, agent?.repository);
-
-  return (
-    <>
-      <PushedBar title={WORDS.REPOSITORIES} />
-      <Screen>
-        <SettingsForm>
-          <ListSection footer={WORDS.FIXED_AFTER_CREATE}>
-            {repositories.map((repository) => (
-              <MenuRow
-                key={repository}
-                label={repository}
-                symbol={GLYPH.REPOSITORY}
-                lead={{ kind: CHOICE_MARK.REPOSITORY, repository, picture: undefined }}
-                acts={[]}
-              />
-            ))}
-          </ListSection>
-        </SettingsForm>
-      </Screen>
     </>
   );
 }

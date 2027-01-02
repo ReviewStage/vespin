@@ -3,6 +3,7 @@ import { PRODUCT_SURFACE_EVENT } from "@repo/features/analytics";
 import { integrationNamed } from "@repo/features/integration-search";
 import { INTEGRATION_PROVIDER_LIST, INTEGRATION_PURPOSE } from "@repo/features/integration-wire";
 import { LINK_DESTINATION } from "@repo/features/link-grammar";
+import { SURFACE_KIND } from "@repo/features/surface-open";
 import type { Workspace } from "@repo/features/workspace-wire";
 import { WARM_VIEW } from "@repo/host/warm-view";
 import { SETTINGS_VIEW_COUNTED_AS } from "@repo/settings";
@@ -49,6 +50,7 @@ import { CallCardDock } from "../call/standing-call.js";
 import { useListEdge, useScreenRef, useScreenSplit } from "../column-split.js";
 import { LinkWorkspaceProvider, useLinkItems, useOpenInTab } from "../copy-link-item.js";
 import { useEarlyAccessFeatures } from "../feature-flags.js";
+import { PlaceholderScope } from "../placeholder-scope.js";
 import type { NavigationHistory, WindowHistory } from "../places/window-history.js";
 import { revealWithin, scrollerOf } from "../scroll-within.js";
 import { settingsPageOf, shownSettingsPageGroups } from "../settings/pages.js";
@@ -67,6 +69,8 @@ import {
   settingsSearchStops,
 } from "../settings-search.js";
 import { hiddenColumns, SHELL_ROOM, type ShellRoom } from "../shell-room.js";
+import { FIRST_DRAW } from "../surface-open-span.js";
+import { useSurfaceOpenSpan } from "../use-surface-open-span.js";
 import { type PressIntent, warmedOnIntent } from "../view-warming.js";
 import { ActionMenu } from "./action-menu.js";
 import { awayPlaceOf } from "./back-place.js";
@@ -83,6 +87,8 @@ import { WorkspaceTile } from "./workspace-tile.js";
 const SETTINGS_LIST = "Settings";
 
 const SETTINGS_PLACE = "settings";
+
+const SETTINGS_SURFACES = [SURFACE_KIND.SETTINGS] as const;
 
 const SETTINGS_EXIT_PLACE = "tasks";
 
@@ -365,6 +371,14 @@ export function DesktopSettings({
   const screen = useScreenRef(useNarrowFocus(split.columns, step.listed), split.ref);
   const onList = split.single ? step.onList : undefined;
 
+  useSurfaceOpenSpan({
+    kind: SURFACE_KIND.SETTINGS,
+    subject: hidden.item ? SETTINGS_PLACE : (sub ?? settings.view),
+    shown: true,
+    first: rows === undefined ? undefined : FIRST_DRAW.STORED,
+    rows: 1,
+  });
+
   const pageSearched =
     settings.view === SETTINGS_VIEW.CONNECTED_ACCOUNTS &&
     settings.account.status === ACCOUNT_STATUS.SIGNED_IN &&
@@ -476,13 +490,15 @@ export function DesktopSettings({
           look={onList === undefined ? TOOLBAR_LOOK.WINDOW : TOOLBAR_LOOK.PHONE}
         >
           <SettingsRowsLookProvider value={settingsRowsLook(room)}>
-            <SettingsPanel
-              {...settings}
-              integrationsFilter={{
-                query: integrationsQuery,
-                onQueryChange: setIntegrationsQuery,
-              }}
-            />
+            <PlaceholderScope surfaces={SETTINGS_SURFACES}>
+              <SettingsPanel
+                {...settings}
+                integrationsFilter={{
+                  query: integrationsQuery,
+                  onQueryChange: setIntegrationsQuery,
+                }}
+              />
+            </PlaceholderScope>
           </SettingsRowsLookProvider>
         </SettingsPage>
       </section>

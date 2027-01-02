@@ -44,19 +44,21 @@ const PREVIEW = { VERCEL_ENV: "preview" };
 
 let pools = 0;
 
-const instabox = (hooks: MemorySandboxHooks = {}) => {
+const pooling = (
+  hooks: MemorySandboxHooks = {},
+  config: NonNullable<Parameters<typeof memorySandbox>[1]> = {},
+) => {
   pools += 1;
 
   const memory = memorySandbox(
     { pauses: true, fixedLifetime: true, ...hooks },
-    { name: SANDBOX_PROVIDER.INSTABOX, ids: SANDBOX_IDS.OPAQUE },
+    { ids: SANDBOX_IDS.OPAQUE, pausedSavedAfter: Duration.minutes(30), ...config },
   );
 
   const api = { ...memory.service, namespace: `pool${pools}-` };
 
   const registry: SandboxRegistryService = {
     ...memory.registry,
-    cloudProviders: [SANDBOX_PROVIDER.INSTABOX],
     cloud: () => Effect.succeed(api),
     open: () => Effect.succeed(api),
   };
@@ -64,7 +66,7 @@ const instabox = (hooks: MemorySandboxHooks = {}) => {
   return { ...memory, api, registry, snapshotId: `snap_${pools}` };
 };
 
-type Pool = ReturnType<typeof instabox>;
+type Pool = ReturnType<typeof pooling>;
 
 const deployedAs = (environment: Record<string, string>) =>
   Effect.provide(ConfigProvider.layer(ConfigProvider.fromUnknown(environment)));
@@ -118,7 +120,7 @@ const statusOf = ({ state }: MemorySandbox, name: string | null | undefined) =>
 it.layer(getTestDB())("a pool of paused sandboxes", (it) => {
   it.effect("a claim resumes the paused box once and pauses another in its place", () =>
     Effect.gen(function* () {
-      const pool = instabox();
+      const pool = pooling();
       expect(yield* opened(pool, "first")).toBe("first");
       const [ready] = yield* rowsOf(pool);
       expect(statusOf(pool, ready?.sandboxName)).toBe("stopped");
@@ -133,7 +135,7 @@ it.layer(getTestDB())("a pool of paused sandboxes", (it) => {
 
   it.effect("concurrent opens never share a pooled box", () =>
     Effect.gen(function* () {
-      const pool = instabox();
+      const pool = pooling();
       yield* opened(pool, "warm");
       const [ready] = yield* rowsOf(pool);
       const deferred = keptAfterResponse();
@@ -150,7 +152,7 @@ it.layer(getTestDB())("a pool of paused sandboxes", (it) => {
 
   it.effect("a pooled box that does not resume is deleted and the open creates its own", () =>
     Effect.gen(function* () {
-      const pool = instabox({
+      const pool = pooling({
         refuse: (call) =>
           call === MEMORY_CALL.RESUME ? { status: 500, message: "no host" } : undefined,
       });
@@ -167,7 +169,7 @@ it.layer(getTestDB())("a pool of paused sandboxes", (it) => {
     Effect.gen(function* () {
       let limited = false;
 
-      const pool = instabox({
+      const pool = pooling({
         refuse: (call) =>
           limited && (call === MEMORY_CALL.RESUME || call === MEMORY_CALL.CREATE)
             ? { status: 429, message: "the start limit is reached", retryAfterSeconds: 31 }
@@ -192,7 +194,7 @@ it.layer(getTestDB())("a pool of paused sandboxes", (it) => {
 
   it.effect("a pooled box whose delete is refused is left to the release sweep", () =>
     Effect.gen(function* () {
-      const pool = instabox({
+      const pool = pooling({
         refuse: (call) =>
           call === MEMORY_CALL.RESUME || call === MEMORY_CALL.DESTROY
             ? { status: 500, message: "no host" }
@@ -216,7 +218,7 @@ it.layer(getTestDB())("a pool of paused sandboxes", (it) => {
 
   it.effect("a refill whose create fails leaves no row holding the pool's place", () =>
     Effect.gen(function* () {
-      const pool = instabox({
+      const pool = pooling({
         refuse: (call, name) =>
           call === MEMORY_CALL.CREATE && name.startsWith("sandbox-pool-")
             ? { status: 500, message: "no host" }
@@ -235,16 +237,63 @@ it.layer(getTestDB())("a pool of paused sandboxes", (it) => {
     { where: "a production sized 0", environment: { ...PRODUCTION, SANDBOX_POOL_SIZE: "0" } },
   ])("$where keeps no pool", ({ environment }) =>
     Effect.gen(function* () {
-      const pool = instabox();
+      const pool = pooling();
       expect(yield* opened(pool, "own", environment)).toBe("own");
       expect(yield* rowsOf(pool)).toEqual([]);
       expect(pool.state.made).toHaveLength(1);
     }),
   );
 
+  it.effect.each([
+    { which: "cannot pause", hooks: { pauses: false }, config: {} },
+    { which: "keeps no snapshots", hooks: { keepsNoSnapshots: true }, config: {} },
+    {
+      which: "does not hold a paused box without an end",
+      hooks: {},
+      config: { pausedSavedAfter: undefined },
+    },
+  ])("a provider that $which keeps no pool", ({ hooks, config }) =>
+    Effect.gen(function* () {
+      const pool = pooling(hooks, config);
+      yield* baseReady(pool);
+      const own = pool.api.create({ label: "own", from: { blank: true }, tags: {}, env: {} });
+
+      const { name } = yield* claimPooledSandbox(pool.api, pool.snapshotId, own).pipe(
+        deployedAs(PRODUCTION),
+      );
+
+      expect(name).toBe("own");
+      expect(yield* swept(pool)).toBe(0);
+      expect(yield* rowsOf(pool)).toEqual([]);
+      expect(pool.state.made).toHaveLength(1);
+    }),
+  );
+
+  it.effect("the reconcile fills the pool of every provider that can keep one", () =>
+    Effect.gen(function* () {
+      const first = pooling();
+      const second = pooling({}, { name: SANDBOX_PROVIDER.SAIL });
+      const without = pooling({ pauses: false }, { name: SANDBOX_PROVIDER.HOST });
+      const each = [first, second, without];
+      yield* Effect.forEach(each, baseReady);
+      const apis = new Map(each.map(({ api }) => [api.provider, api]));
+
+      const registry: SandboxRegistryService = {
+        ...first.registry,
+        cloudProviders: [SANDBOX_PROVIDER.VERCEL, SANDBOX_PROVIDER.SAIL, SANDBOX_PROVIDER.HOST],
+        cloud: (provider) => Effect.succeed(apis.get(provider) ?? first.api),
+      };
+
+      yield* swept({ ...first, registry });
+
+      const rows = yield* Effect.forEach(each, rowsOf);
+      expect(rows.map((kept) => kept.length)).toEqual([3, 3, 0]);
+    }),
+  );
+
   it.effect("a Preview sized 1 keeps one", () =>
     Effect.gen(function* () {
-      const pool = instabox();
+      const pool = pooling();
       yield* opened(pool, "own", { ...PREVIEW, SANDBOX_POOL_SIZE: "1" });
       expect(yield* rowsOf(pool)).toHaveLength(1);
     }),
@@ -254,7 +303,7 @@ it.layer(getTestDB())("a pool of paused sandboxes", (it) => {
     "the reconcile drops a build gone stale and a box of an older base, and fills the current pool",
     () =>
       Effect.gen(function* () {
-        const pool = instabox();
+        const pool = pooling();
         yield* baseReady(pool);
         const old = yield* cold(pool, "old");
         const row = { provider: pool.api.provider, namespace: pool.api.namespace };
@@ -321,7 +370,7 @@ it.layer(getTestDB())("a pool of paused sandboxes", (it) => {
     "the reconcile keeps a box of a workspace's current seed for four hours, starting nothing for it",
     () =>
       Effect.gen(function* () {
-        const pool = instabox();
+        const pool = pooling();
         yield* baseReady(pool);
         yield* swept(pool);
         const { name } = yield* seededBox(pool, "seed_kept");
@@ -342,7 +391,7 @@ it.layer(getTestDB())("a pool of paused sandboxes", (it) => {
     "the reconcile drops a box whose seed is $how and keeps another workspace's",
     ({ how }) =>
       Effect.gen(function* () {
-        const pool = instabox();
+        const pool = pooling();
         yield* baseReady(pool);
         const gone = yield* seededBox(pool, "seed_gone");
         const other = yield* seededBox(pool, "seed_other");
@@ -359,7 +408,7 @@ it.layer(getTestDB())("a pool of paused sandboxes", (it) => {
 
   it.effect("a box claimed as its seed is replaced is never deleted by the reconcile", () =>
     Effect.gen(function* () {
-      const pool = instabox();
+      const pool = pooling();
       yield* baseReady(pool);
       const { name, recorded } = yield* seededBox(pool, "seed_claimed");
       yield* recorded("seed_next");
@@ -395,7 +444,7 @@ it.layer(getTestDB())("a pool of paused sandboxes", (it) => {
     "while $when the reconcile still drops stale seeded boxes and stuck places, and starts none",
     ({ size, ready }) =>
       Effect.gen(function* () {
-        const pool = instabox();
+        const pool = pooling();
         yield* baseReady(pool);
         yield* swept(pool);
         const bases = yield* rowsOf(pool);
@@ -421,7 +470,7 @@ it.layer(getTestDB())("a pool of paused sandboxes", (it) => {
       }),
   );
 
-  const launchable = () => instabox({ idOf: (label) => `m_${label}` });
+  const launchable = () => pooling({ idOf: (label) => `m_${label}` });
 
   const SEEDED = { ...PRODUCTION, SANDBOX_SEEDED_POOL_SIZE: "1" };
 

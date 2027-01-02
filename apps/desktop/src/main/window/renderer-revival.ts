@@ -1,4 +1,4 @@
-import type { WebContents } from "electron";
+import type { RenderProcessGoneDetails, WebContents } from "electron";
 
 export const MAXIMUM_REVIVALS_PER_LOAD = 3;
 
@@ -15,10 +15,10 @@ interface RendererRevivalOptions {
 export function onRendererDeath(
   page: WebContents,
   what: string,
-  died: (reason: string) => void,
+  died: (reason: string, details?: RenderProcessGoneDetails) => void,
 ): void {
   page.on("render-process-gone", (_event, details) => {
-    died(`The ${what} renderer went (${details.reason}).`);
+    died(`The ${what} renderer went (${details.reason}).`, details);
   });
   page.on("did-fail-load", (_event, code, description, _url, isMainFrame) => {
     if (!isMainFrame || code === ERR_ABORTED) return;
@@ -34,6 +34,10 @@ export class RendererRevival {
 
   constructor(options: RendererRevivalOptions) {
     this.#options = options;
+  }
+
+  get revivals(): number {
+    return this.#revivals;
   }
 
   loaded(): void {

@@ -490,7 +490,7 @@ it.layer(SUITE)("the runner events route", (it) => {
             connections: [],
             repositories: [],
           }),
-        );
+        ).pipe(Effect.provideService(HostedEnvironment, RIG_ENVIRONMENT));
 
         yield* recordNativePromptHeld(agent.target, launched.held, true);
 

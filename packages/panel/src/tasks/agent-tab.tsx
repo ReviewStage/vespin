@@ -263,6 +263,7 @@ import { useShownWhileKept } from "../kept-pool.js";
 import { useThisMac } from "../machine-name.js";
 import { useMemberDirectory, usePerson } from "../member-directory.js";
 import { PlaceholderScope } from "../placeholder-scope.js";
+import { SCROLL_SURFACE } from "../scroll-jank.js";
 import { usePhoneRoom } from "../stage-room.js";
 import { STEADY_DOORS, useSteadyDoor, useSteadyDoors } from "../steady-door.js";
 import {
@@ -2847,7 +2848,7 @@ function AgentTranscriptView({
               {olderFailed && onOlder !== undefined ? (
                 <OlderReadFailed failedWith={olderFailedWith} agentId={agentId} onRetry={onOlder} />
               ) : null}
-              <ConversationContent streams>
+              <ConversationContent streams scrollSurface={SCROLL_SURFACE.TRANSCRIPT}>
                 <ConversationRows
                   keys={rowKeys}
                   estimate={ROW_ESTIMATE_PX}

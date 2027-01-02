@@ -1,7 +1,12 @@
 import { NodeFileSystem, NodePath } from "@effect/platform-node";
 import { expect, it } from "@effect/vitest";
 import { accountBearer } from "@repo/features";
-import { PRODUCT_EVENT, PRODUCT_PLATFORM } from "@repo/features/analytics";
+import {
+  PRODUCT_EVENT,
+  PRODUCT_PLATFORM,
+  PRODUCT_SWITCH_KIND,
+  PRODUCT_SWITCH_OUTCOME,
+} from "@repo/features/analytics";
 import { temporaryDirectoryScoped } from "@repo/runtime/testing";
 import { APP_SETTING_SCHEMA } from "@repo/settings";
 import { Effect, Layer } from "effect";
@@ -36,6 +41,7 @@ const settingsPort = Effect.gen(function* () {
         appVersion: "1.2.3",
         packaged: false,
         platform: PRODUCT_PLATFORM.DESKTOP,
+        machine: { os: "darwin", os_arch: "arm64" },
       }),
     ),
   );
@@ -71,7 +77,9 @@ const settingsPort = Effect.gen(function* () {
 
   const flush = Effect.provideService(settings.flushProductEvents, FetchHttpClient.Fetch, service);
 
-  return { counted, flush, loginItems, set };
+  const show = (workspaceId: string) => settings.acts.SETTINGS_WORKSPACE_SHOW({ workspaceId });
+
+  return { counted, flush, loginItems, record: settings.recordProductEvent, set, show };
 }).pipe(Effect.provide(Layer.merge(NodeFileSystem.layer, NodePath.layer)));
 
 it.effect("saving Open at login applies it to the login item, and no other setting does", () =>
@@ -86,18 +94,42 @@ it.effect("saving Open at login applies it to the login item, and no other setti
   }),
 );
 
+const SWITCHED = {
+  switch_kind: PRODUCT_SWITCH_KIND.WORKSPACE,
+  switch_outcome: PRODUCT_SWITCH_OUTCOME.OK,
+  switch_ms: 300,
+} as const;
+
 it.effect("saving Share usage data starts the counts at once, and turning it off stops them", () =>
   Effect.gen(function* () {
-    const { counted, flush, set } = yield* settingsPort;
+    const { counted, flush, record, set } = yield* settingsPort;
 
     yield* set(APP_SETTING_SCHEMA.usageData.field, true);
+    record(PRODUCT_EVENT.SWITCH_END, SWITCHED);
     yield* flush;
     expect(counted).toHaveLength(1);
     expect(counted[0]).toContain(PRODUCT_EVENT.APP_LAUNCH);
+    expect(counted[0]).toContain(PRODUCT_EVENT.SWITCH_END);
 
     yield* set(APP_SETTING_SCHEMA.usageData.field, false);
     yield* set(APP_SETTING_SCHEMA.openAtLogin.field, true);
+    record(PRODUCT_EVENT.SWITCH_END, SWITCHED);
     yield* flush;
     expect(counted).toHaveLength(1);
+  }),
+);
+
+it.effect("counts name the machine and the workspace on screen", () =>
+  Effect.gen(function* () {
+    const { counted, flush, set, show } = yield* settingsPort;
+
+    yield* show("workspace-1");
+    yield* set(APP_SETTING_SCHEMA.usageData.field, true);
+    yield* flush;
+
+    expect(JSON.parse(counted[0] ?? "{}")).toMatchObject({
+      workspaceId: "workspace-1",
+      build: { os: "darwin", os_arch: "arm64" },
+    });
   }),
 );

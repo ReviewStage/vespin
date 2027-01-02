@@ -9,6 +9,7 @@ import {
   type HostedRefusal,
   hostedStoreOrUnavailable,
 } from "../http/http-effect.js";
+import { workspaceAnnotated } from "../observability/request-workspace.js";
 
 const ALREADY_INVITED_CODES: ReadonlySet<string> = new Set([
   "USER_IS_ALREADY_A_MEMBER_OF_THIS_ORGANIZATION",
@@ -40,7 +41,7 @@ export function pluginCallOrRefused<A, R>(
   );
 }
 
-export const workspaceAs = Effect.fn("web/workspaceAs")(function* <Role extends WorkspaceRole>(
+const roleHeld = Effect.fn("web/workspaceAs")(function* <Role extends WorkspaceRole>(
   db: MemberDatabase,
   workspaceId: string,
   role: Role,
@@ -54,4 +55,15 @@ export const workspaceAs = Effect.fn("web/workspaceAs")(function* <Role extends 
       (failure) => hostedStoreOrUnavailable(Effect.fail(failure)),
     ),
   );
+});
+
+export const workspaceAs = /* @__PURE__ */ Effect.fnUntraced(function* <Role extends WorkspaceRole>(
+  db: MemberDatabase,
+  workspaceId: string,
+  role: Role,
+): Effect.fn.Return<WorkspaceDatabase<Role>, HostedRefusal, DatabaseServices> {
+  const scoped = yield* roleHeld(db, workspaceId, role);
+  yield* workspaceAnnotated(scoped.workspace.id);
+
+  return scoped;
 });

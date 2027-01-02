@@ -110,7 +110,7 @@ it.layer(getTestDB())("a run action's output", (it) => {
   );
 
   it.effect(
-    "an agent with no repository runs any of the workspace's actions in its repository's folder, and a Manager with none is refused",
+    "an agent with no repository runs any of the workspace's actions in its repository's folder, and a manager is refused",
     () =>
       Effect.gen(function* () {
         const { userId, agentId, sandboxName } = yield* openedRunningSandbox;

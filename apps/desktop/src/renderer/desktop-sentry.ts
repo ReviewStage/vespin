@@ -1,9 +1,10 @@
 import { reportsOnceStarted } from "@repo/features/sentry-early-reports";
 import type { ShownFailureSent } from "@repo/features/shown-failure";
+import { type SentryMetrics, sentryMetricsOnceStarted } from "@repo/host/sentry-telemetry";
 import type { ShownFailureReporter } from "@repo/panel/failure-report";
 import type { PanelSpanRecorder } from "@repo/panel/panel-spans";
 import { queryClient } from "@repo/panel/query-client";
-import type { SendTracer } from "@repo/panel/send-traces";
+import { earlySendTracer, type SendTracer } from "@repo/panel/send-traces";
 
 export const BLANK_WINDOW = { FIRST_READ: "first_read", RENDER: "render" } as const;
 
@@ -14,6 +15,7 @@ export interface DesktopSentry {
   readonly recordSpan: PanelSpanRecorder;
   readonly traceSend: SendTracer;
   readonly reportShownFailure: ShownFailureReporter;
+  readonly metrics: SentryMetrics;
 }
 
 export interface DesktopSentryReports extends DesktopSentry {
@@ -54,8 +56,7 @@ export function startDesktopSentry(): DesktopSentryReports {
     recordSpan: (span) => {
       say((sentry) => sentry.recordSpan(span));
     },
-    traceSend: (name, send) =>
-      standing === undefined ? send(undefined) : standing.traceSend(name, send),
+    traceSend: (name, send) => (standing?.traceSend ?? earlySendTracer)(name, send),
     reportShownFailure: (report) => {
       let sent: ShownFailureSent | undefined;
       say((sentry) => {
@@ -64,6 +65,7 @@ export function startDesktopSentry(): DesktopSentryReports {
 
       return sent;
     },
+    metrics: sentryMetricsOnceStarted(started.then((sentry) => sentry?.metrics)),
     load: () => asked.resolve(),
     settled,
   };

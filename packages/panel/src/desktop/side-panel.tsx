@@ -272,6 +272,8 @@ import { TabStrip } from "./tab-strip.js";
 import { TaskHeadPath } from "./task-pane-switcher.js";
 import { type TranscriptCopier, useTranscriptCopier } from "./transcript-copier.js";
 
+const PULL_REQUEST_TAB_SURFACES = [SURFACE_KIND.PULL_REQUEST, SURFACE_KIND.CHANGES] as const;
+
 const UNLISTED_PAGE_SURFACES = [SURFACE_KIND.PAGE] as const;
 
 const NO_SURFACES = [] as const;
@@ -2302,7 +2304,11 @@ function TabContent({
               }
             >
               <LazyBoundary
-                fallback={<SpinnerRegion delay label={loadingWords("the pull request")} />}
+                fallback={
+                  <PlaceholderScope surfaces={PULL_REQUEST_TAB_SURFACES}>
+                    <SpinnerRegion delay label={loadingWords("the pull request")} />
+                  </PlaceholderScope>
+                }
                 loaded={pullRequestTabLoaded}
               >
                 <PULL_REQUEST_TAB

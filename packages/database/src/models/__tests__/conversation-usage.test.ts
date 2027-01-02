@@ -94,7 +94,6 @@ const endedTurn = (
         failureDetail: null,
         usage,
         responseIds: [],
-        files: null,
       },
     );
 

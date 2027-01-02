@@ -8,8 +8,10 @@ import {
   callWindowPosition,
 } from "./call-window-presence";
 import { refuseForeignNavigation, sidePanelOptions } from "./hardened-window";
+import { type ReportRendererGone, rendererGone, WINDOW_KIND } from "./renderer-gone";
 
 export interface CallWindowOptions {
+  reportRendererGone: ReportRendererGone;
   runMode: RunMode;
   preloadPath: string;
   rendererHtmlPath: string;
@@ -92,8 +94,9 @@ export class CallWindow implements CallWindowSurface {
       const { x: left, y: top } = window.getBounds();
       this.#placement.keep({ x: left, y: top });
     });
-    window.webContents.on("render-process-gone", () => {
+    window.webContents.on("render-process-gone", (_event, details) => {
       if (window !== this.#window) return;
+      this.#options.reportRendererGone(rendererGone(WINDOW_KIND.CALL, window.webContents, details));
       const reopen = this.#wanted && this.#ready;
       this.close();
 

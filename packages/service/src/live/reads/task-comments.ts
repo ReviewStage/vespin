@@ -90,6 +90,7 @@ export const taskCommentsRead = bindLiveRead(TASK_COMMENTS_READ, {
   topics: ({ userId, id }) => [
     [TOPIC.TASK, id],
     [TOPIC.ACCOUNT, userId],
+    [TOPIC.ACCOUNT_COMMENT_READ, userId],
   ],
   statements: (params, reached) => ({
     threads: threadsStatement(params.userId, params, reached),

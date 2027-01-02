@@ -8,6 +8,8 @@ import {
   setupProposalOf,
 } from "@repo/features/setup-proposal-wire";
 import { proposedAutomationRoute } from "../automations/automation-editor-route.js";
+import { SETTINGS_ROUTE } from "../settings-routes.js";
+import { type ProposedCustomMcp, proposedCustomMcpOf } from "./proposed-custom-mcp.js";
 import { useInboxThread } from "./use-inbox.js";
 
 export const NEW_MANAGER_ROUTE = "/new-manager";
@@ -22,6 +24,16 @@ export function proposalEditRoute(kind: SetupProposal["kind"], itemId: string) {
   return kind === SETUP_PROPOSAL_KIND.AUTOMATION
     ? proposedAutomationRoute(itemId)
     : ({ pathname: NEW_MANAGER_ROUTE, params: { proposal: itemId } } as const);
+}
+
+export function proposedCustomMcpRoute(itemId: string) {
+  return { pathname: SETTINGS_ROUTE.CUSTOM_MCP_SERVER, params: { proposal: itemId } } as const;
+}
+
+export function useProposedCustomMcp(itemId: string): ProposedCustomMcp | undefined {
+  const { listed } = useInboxThread(itemId);
+
+  return listed === undefined ? undefined : proposedCustomMcpOf(listed);
 }
 
 function useProposalIn(itemId: string) {

@@ -27,6 +27,7 @@ import {
   countLook,
   LOOK_KIND,
   SyncTail,
+  type TailView,
   tailCovers,
   tailMayHold,
   tailRowsFrom,
@@ -216,17 +217,37 @@ const deltaParts = /* @__PURE__ */ Effect.fnUntraced(function* <Read extends Any
     topics: reached,
   };
 
-  const released = (ownWake: boolean) =>
-    Effect.map(
-      freshTail,
-      Option.match({
-        onNone: () => ownWake,
-        onSome: (view) =>
-          from === undefined ||
-          !tailCovers(view, from) ||
-          syncWindowOf(tailRowsFrom(view, from), ownWake ? reach : waking).rows.length > 0,
-      }),
-    );
+  const tailMoves = (view: TailView, unsettled: boolean, ownWake: boolean) => {
+    if (from === undefined || !tailCovers(view, from)) return true;
+
+    if (!unsettled && tailMayHold(view, waking)) return true;
+    const { rows } = syncWindowOf(tailRowsFrom(view, from), ownWake ? reach : waking);
+
+    const because = wholeBecause({
+      from,
+      settled: view.settled,
+      floor: view.floor,
+      rows: rows.length,
+      admissionMoved: false,
+      withheldHealedAt,
+    });
+
+    return rows.length > 0 || because !== undefined;
+  };
+
+  const mayMove = Effect.fnUntraced(function* (
+    { standing: { unsettled } }: DeltaLook<PartOf<Read>>,
+    ownWake: boolean,
+  ) {
+    const view = yield* freshTail;
+
+    if (Option.isNone(view)) return ownWake;
+
+    if (tailMoves(view.value, unsettled, ownWake)) return true;
+    yield* countLook(query.name, LOOK_KIND.SKIPPED);
+
+    return false;
+  });
 
   const looked: Effect.Effect<DeltaStanding, HostedRefusal, DatabaseServices> = Effect.gen(
     function* () {
@@ -320,18 +341,20 @@ const deltaParts = /* @__PURE__ */ Effect.fnUntraced(function* <Read extends Any
   const moved = ({ standing, narrowed }: DeltaLook<PartOf<Read>>) =>
     standing.whole || Option.exists(narrowed, carriesAny);
 
-  const { standing, narrowed } =
+  const held =
     past === undefined || unheld
-      ? yield* look
-      : (yield* heldOrStanding(
+      ? { read: yield* look, heardAt: Option.none<bigint>() }
+      : yield* heldOrStanding(
           look,
           moved,
           topics,
           query.look ?? LIVE_POLL_HOLD.WATCHED_LOOK,
           LIVE_READ_HOLD,
           undefined,
-          { holds: ({ standing: { unsettled } }) => unsettled, released },
-        )).read;
+          { holds: ({ standing: { unsettled } }) => unsettled, mayMove },
+        );
+
+  const { standing, narrowed } = held.read;
 
   if (standing.because !== undefined) {
     yield* Effect.annotateCurrentSpan({
@@ -344,43 +367,51 @@ const deltaParts = /* @__PURE__ */ Effect.fnUntraced(function* <Read extends Any
   const next = String(standing.settled);
   const heldBack = standing.heldBack ? ({ heldBack: true } as const) : undefined;
 
-  if (standing.whole && paged && delta.page !== undefined) {
-    return yield* pagedParts(
-      delta.page,
-      params,
-      standing.settled,
-      undefined,
-      partsReadOf(past === undefined),
-    );
+  const answer = yield* Effect.gen(function* () {
+    if (standing.whole && paged && delta.page !== undefined) {
+      return yield* pagedParts(
+        delta.page,
+        params,
+        standing.settled,
+        undefined,
+        partsReadOf(past === undefined),
+      );
+    }
+
+    if (standing.whole) {
+      const statements = query.statements(params);
+
+      if (Option.isNone(statements)) return yield* Effect.fail(HOSTED_REFUSAL.UNAVAILABLE);
+
+      const read = yield* readParts(
+        statements.value,
+        (sealer) => sealer.rows,
+        partsReadOf(past === undefined),
+      );
+
+      return { ...read, queries: syncedParts(read.queries, { next, ...heldBack }, new Map()) };
+    }
+
+    const { read, gone } = Option.isSome(narrowed)
+      ? narrowed.value
+      : {
+          read: yield* emptyParts(query.declaration),
+          gone: new Map<PartOf<Read>, readonly string[]>(),
+        };
+
+    const queries = syncedParts(read.queries, { past: String(past), next, ...heldBack }, gone);
+
+    return {
+      ...read,
+      queries: wokenBy(queries, [...new Set([...passed, ...standing.window.txids])]),
+    };
+  });
+
+  if (query.woken !== undefined && Option.isSome(held.heardAt)) {
+    yield* query.woken(held.heardAt.value);
   }
 
-  if (standing.whole) {
-    const statements = query.statements(params);
-
-    if (Option.isNone(statements)) return yield* Effect.fail(HOSTED_REFUSAL.UNAVAILABLE);
-
-    const read = yield* readParts(
-      statements.value,
-      (sealer) => sealer.rows,
-      partsReadOf(past === undefined),
-    );
-
-    return { ...read, queries: syncedParts(read.queries, { next, ...heldBack }, new Map()) };
-  }
-
-  const { read, gone } = Option.isSome(narrowed)
-    ? narrowed.value
-    : {
-        read: yield* emptyParts(query.declaration),
-        gone: new Map<PartOf<Read>, readonly string[]>(),
-      };
-
-  const queries = syncedParts(read.queries, { past: String(past), next, ...heldBack }, gone);
-
-  return {
-    ...read,
-    queries: wokenBy(queries, [...new Set([...passed, ...standing.window.txids])]),
-  };
+  return answer;
 });
 
 function atSnapshot(at: number): string {

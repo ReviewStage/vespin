@@ -5,10 +5,13 @@ import { integrationsQuery, useHeld } from "@repo/host/react";
 import { useAppState } from "../host/use-app-state.js";
 import { useTasksWorkspace } from "../tasks/tasks-workspace.js";
 
+export function useSignedInAccountId(): string | undefined {
+  return signedInAccountId(useAppState(selectAccount));
+}
+
 export function useSignedInWorkspace() {
-  const account = useAppState(selectAccount);
   const workspaceId = useTasksWorkspace()?.id;
-  const accountId = signedInAccountId(account);
+  const accountId = useSignedInAccountId();
 
   return { accountId, workspaceId: accountId === undefined ? undefined : workspaceId };
 }

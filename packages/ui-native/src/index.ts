@@ -127,9 +127,7 @@ export {
 
 export {
   AppIconAskProvider,
-  ChipMarkProvider,
   type UseAskedAppIcon,
-  useChipMarkOf,
 } from "./chip-mark.js";
 
 export {
@@ -143,6 +141,8 @@ export {
   machineChipMark,
   withKeptAppIcons,
 } from "./chip-mark-model.js";
+
+export { ChipMarkProvider, useChipMark, useChipMarkOf } from "./chip-marks-held.js";
 
 export { type ChipNamed, ChipNamesProvider, type UseChipNames } from "./chip-names.js";
 
@@ -250,38 +250,21 @@ export {
   type UnsentMessageRowProps,
 } from "./drafts-sent-row.js";
 
+export type { FeedCardEarlier } from "./earlier-replies-row.js";
+
 export { EditHistorySheet } from "./edit-history-sheet.js";
 
 export { EmojiTonesProvider, useEmojiTones } from "./emoji-tones.js";
 
 export { EmptyState, NoSelection, TRY_AGAIN_WORDS } from "./empty-state.js";
 
+export { type FaceLost, FaceLostProvider } from "./face-lost.js";
+
 export {
   createOfflineAlertGate,
   failureAlertWords,
   type OfflineAlertGate,
 } from "./failure-alert-model.js";
-
-export {
-  FEED_CARD_LOOK,
-  FeedCard,
-  type FeedCardEarlier,
-  type FeedCardLook,
-  type FeedCardMessage,
-  FeedNotice,
-  type FeedPlaceMark,
-  FeedReplyPress,
-} from "./feed-card.js";
-
-export {
-  FEED_FOOT,
-  type FeedCardSlice,
-  type FeedFoot,
-  feedCardSlice,
-  feedFootOf,
-} from "./feed-card-model.js";
-
-export { FeedList, type FeedListSection, type FeedReadFailure } from "./feed-list.js";
 
 export { emptySecretsAndRelease, fieldsStand, releaseFields } from "./field-focus.js";
 
@@ -342,7 +325,7 @@ export { changeSignal, type HeldValue, heldValue, useHeldValue } from "./held-va
 
 export { type HomeTileShown, HomeTiles } from "./home-tiles.js";
 
-export { HostedCard } from "./hosted-views.js";
+export { HostedCard, HostedPage } from "./hosted-views.js";
 
 export { INBOX_LINE_LOOK, PULL_REQUEST_LOOK } from "./inbox-line-model.js";
 
@@ -351,8 +334,6 @@ export { InlineHost } from "./inline-host.js";
 export { INTEGRATION_MARK_ASSET, type IntegrationMarkAsset } from "./integration-marks.js";
 
 export type { DroppedFile, DroppedPictures, RowDrop, TakeDroppedPictures } from "./interactions.js";
-
-export { Island } from "./island.js";
 
 export {
   type HeldPicture,
@@ -368,7 +349,7 @@ export {
 
 export { keptItems, keptMembers, useKept } from "./kept.js";
 
-export { type KeyField, KeyHeardContext } from "./key-heard.js";
+export { FocusHeardContext, type KeyField, KeyHeardContext } from "./key-heard.js";
 
 export { KIND_BADGE, KindBadge, type KindBadgeKind } from "./kind-badge.js";
 
@@ -560,6 +541,8 @@ export type { NativeBareHighlight, NativeWord } from "./pill-field-native.js";
 
 export { PlaceholderScope } from "./placeholder-scope.js";
 
+export { PlaybackToldContext } from "./playback-health.js";
+
 export { ProblemLine } from "./problem-line.js";
 
 export {
@@ -680,6 +663,10 @@ export { NO_GROUND, SCREEN_GROUND, Screen, type ScreenGround, Spacer } from "./s
 
 export { ScreenFailure } from "./screen-failure.js";
 
+export { hearScrolls } from "./scroll-watch.js";
+
+export type { EndedScroll } from "./scroll-watch-model.js";
+
 export { SealedPage } from "./sealed-page.js";
 
 export {
@@ -734,8 +721,6 @@ export {
   PickRows,
   PushRow,
   ReadFailedSection,
-  ROW_GROUND,
-  type RowGround,
   ScriptRow,
   SettingsForm,
   StepperRow,
@@ -830,8 +815,6 @@ export {
   type SwipeCardGestureState,
   swipeCardDragEnabled,
 } from "./swipe-card-model.js";
-
-export type { RowSwipes } from "./swipe-row.js";
 
 export {
   alertFailure,

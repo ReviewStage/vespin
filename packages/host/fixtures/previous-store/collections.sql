@@ -10,14 +10,14 @@ CREATE TABLE applied_tx (
          applied_at INTEGER NOT NULL,
          PRIMARY KEY (collection_id, term, seq)
        );
-INSERT INTO "applied_tx" VALUES('tanstack-db-cache:538f12bd-735f-4f48-8325-2e77d2fb95b6',1,1,'5d17f09a-8289-449a-af2d-69a5311ebdb8',1,'{"txId":"5d17f09a-8289-449a-af2d-69a5311ebdb8","latestRowVersion":1,"changedRows":[{"key":"turn-1","value":{"id":"turn-1","text":"Ship it"}}],"deletedKeys":[],"rowMetadataMutations":[{"type":"delete","key":"turn-1"}],"collectionMetadataMutations":[{"type":"set","key":"cursor","value":{"syncId":"9"}}]}',0,1798143250);
+INSERT INTO "applied_tx" VALUES('tanstack-db-cache:538f12bd-735f-4f48-8325-2e77d2fb95b6',1,1,'5d17f09a-8289-449a-af2d-69a5311ebdb8',1,'{"txId":"5d17f09a-8289-449a-af2d-69a5311ebdb8","latestRowVersion":1,"changedRows":[{"key":"turn-1","value":{"id":"turn-1","agentId":"agent-1","call":"call-1","seq":1,"text":"Ship it"}}],"deletedKeys":[],"rowMetadataMutations":[{"type":"delete","key":"turn-1"}],"collectionMetadataMutations":[{"type":"set","key":"turns","value":{"":{"syncId":"9"}}}]}',0,1798143250);
 CREATE TABLE "c_c75pinv_1i" (
          key TEXT PRIMARY KEY,
          value TEXT NOT NULL,
          metadata TEXT,
          row_version INTEGER NOT NULL
        );
-INSERT INTO "c_c75pinv_1i" VALUES('s:turn-1','{"id":"turn-1","text":"Ship it"}',NULL,1);
+INSERT INTO "c_c75pinv_1i" VALUES('s:turn-1','{"id":"turn-1","agentId":"agent-1","call":"call-1","seq":1,"text":"Ship it"}',NULL,1);
 CREATE TABLE cache_generation (
          logical_id TEXT NOT NULL,
          generation INTEGER NOT NULL,
@@ -49,7 +49,7 @@ CREATE TABLE collection_metadata (
          updated_at INTEGER NOT NULL,
          PRIMARY KEY (collection_id, key)
        );
-INSERT INTO "collection_metadata" VALUES('tanstack-db-cache:538f12bd-735f-4f48-8325-2e77d2fb95b6','cursor','{"syncId":"9"}',1798143250);
+INSERT INTO "collection_metadata" VALUES('tanstack-db-cache:538f12bd-735f-4f48-8325-2e77d2fb95b6','turns','{"":{"syncId":"9"}}',1798143250);
 CREATE TABLE collection_registry (
          collection_id TEXT PRIMARY KEY,
          table_name TEXT NOT NULL UNIQUE,

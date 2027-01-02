@@ -1,21 +1,33 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
 import { noDatabase } from "@repo/database/testing/no-database";
+import type { SandboxRegistry, VercelSnapshots } from "@repo/sandbox";
 import { memorySandbox, memoryVercelSnapshots } from "@repo/sandbox/testing";
 import { noNetwork } from "@repo/wire/testing";
-import { Effect, Layer, Redacted } from "effect";
+import { Effect, Layer, Redacted, Schema } from "effect";
 import { HttpRouter } from "effect/http";
 import { AgentImage } from "../agents/coder-host/agent-image.js";
+import type { DueCheckServices } from "../due-checks/due-check-handler.js";
 import { HostedEnvironment, type HostedEnvironmentValues } from "../environment.js";
+import type { GitHubApp } from "../github/github-app.js";
+import type { WebRoutes } from "../route.js";
 import { fixtureAgentImage } from "../testing/agent-image-fake.js";
 import { fixtureGitHubApp, overNoGitHub } from "../testing/github-app-fake.js";
 import { noHostedEnvironment } from "../testing/hosted-environment.js";
+import { cronRunOf, sentCronRun } from "../testing/sent-cron-runs.js";
+import { recordingSentry } from "../testing/sentry-transport.js";
+import { maintenanceApp } from "./maintenance-app.js";
 import {
+  CRON_JOB,
   MAINTENANCE_RECONCILE_PATH,
+  MAINTENANCE_RED_PULL_REQUESTS_PATH,
+  MAINTENANCE_SWEEP_PATH,
   WORKSPACE_DRIVE_RECONCILE_PATH,
 } from "./maintenance-bounds.js";
 import { maintenanceReconcileApp } from "./maintenance-reconcile.js";
+import { redPullRequestSweepApp } from "./red-pull-request-sweep-app.js";
 import { scheduledCallApp } from "./scheduled-call-app.js";
 import { workspaceDriveReconcileApp } from "./workspace-drive-reconcile-app.js";
 
@@ -28,20 +40,57 @@ function environment(cronSecret: string | undefined): HostedEnvironmentValues {
   };
 }
 
-const SCHEDULED_CALLS = [
+interface ScheduledCall {
+  readonly path: HttpRouter.PathInput;
+  readonly app: () => WebRoutes<
+    DueCheckServices | GitHubApp | HostedEnvironment | SandboxRegistry | VercelSnapshots
+  >;
+}
+
+interface VercelCron extends ScheduledCall {
+  readonly name: string;
+  readonly slug: string;
+}
+
+const SCHEDULED_CALLS: readonly VercelCron[] = [
+  {
+    name: "maintenance sweep",
+    slug: CRON_JOB.SWEEP,
+    path: MAINTENANCE_SWEEP_PATH,
+    app: maintenanceApp,
+  },
+  {
+    name: "red pull request sweep",
+    slug: CRON_JOB.RED_PULL_REQUESTS,
+    path: MAINTENANCE_RED_PULL_REQUESTS_PATH,
+    app: redPullRequestSweepApp,
+  },
   {
     name: "workspace drive reconcile",
+    slug: CRON_JOB.WORKSPACE_DRIVES,
     path: WORKSPACE_DRIVE_RECONCILE_PATH,
     app: workspaceDriveReconcileApp,
   },
   {
     name: "maintenance reconcile",
+    slug: CRON_JOB.RECONCILE,
     path: MAINTENANCE_RECONCILE_PATH,
     app: () => maintenanceReconcileApp(Layer.succeed(AgentImage, fixtureAgentImage())),
   },
-] as const;
+];
 
-type ScheduledCall = Pick<(typeof SCHEDULED_CALLS)[number], "app"> & { readonly path: string };
+const VercelSchedulesSchema = Schema.Struct({
+  schedules: Schema.Record(
+    Schema.String,
+    Schema.Struct({ path: Schema.String, schedule: Schema.String }),
+  ),
+});
+
+const vercelSchedules = Object.values(
+  Schema.decodeUnknownSync(Schema.fromJsonString(VercelSchedulesSchema))(
+    readFileSync(new URL("../../../../vercel.json", import.meta.url), "utf8"),
+  ).schedules,
+);
 
 const called = (call: ScheduledCall, cronSecret: string | undefined, bearer: string) =>
   Effect.gen(function* () {
@@ -83,13 +132,35 @@ it.effect.each(SCHEDULED_CALLS)("the $name, called by other than the cron, runs 
   }),
 );
 
+it("every cron Vercel schedules is one of these calls", () => {
+  assert.deepEqual(
+    vercelSchedules.map(({ path }) => path).sort(),
+    SCHEDULED_CALLS.map(({ path }) => path).sort(),
+  );
+});
+
+it.effect.each(SCHEDULED_CALLS)(
+  "the $name, failing, checks in to Sentry on its Vercel schedule as an error with its duration",
+  (call) =>
+    Effect.gen(function* () {
+      const sentry = recordingSentry();
+      const scheduled = vercelSchedules.find(({ path }) => path === call.path);
+      yield* Effect.provide(called(call, CRON_SECRET, CRON_SECRET), sentry.layer);
+
+      assert.deepEqual(
+        sentCronRun(sentry),
+        cronRunOf(call.slug, scheduled?.schedule ?? "unscheduled", "error"),
+      );
+    }),
+);
+
 it.effect(
   "a cron call runs its job on the system handle that names it, once its secret holds",
   () =>
     Effect.gen(function* () {
       const jobs: unknown[] = [];
 
-      const call = {
+      const call: ScheduledCall = {
         path: "/api/test/scheduled",
         app: () =>
           scheduledCallApp("/api/test/scheduled", "test-job", () =>

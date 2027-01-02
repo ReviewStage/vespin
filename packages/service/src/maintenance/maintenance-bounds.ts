@@ -9,6 +9,7 @@ export const WORKSPACE_DRIVE_RECONCILE_PATH = "/api/maintenance/workspace-drives
 export const WORKSPACE_DRIVE_RECONCILE = {
   ACTIVE_WITHIN: Duration.days(14),
   BUILD_EVERY: Duration.seconds(6),
+  CRONTAB: "0 8 * * *",
 } as const;
 
 export const MAINTENANCE_PROVIDER_KEYS_REWRAP_PATH = "/api/maintenance/provider-keys-rewrap";
@@ -39,6 +40,7 @@ export const RED_PULL_REQUEST_SWEEP = {
   READ_CONCURRENCY: 10,
   READ_BUDGET: Duration.seconds(10),
   CLIENT_KEY: "red-pull-requests",
+  CRONTAB: "0 14 * * *",
 } as const;
 
 export const CONFLICTING_PULL_REQUEST_SWEEP = {

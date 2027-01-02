@@ -93,6 +93,7 @@ export interface PreviewMessage {
   readonly agent: boolean;
   readonly picture?: string | undefined;
   readonly harness?: ModelProvider | undefined;
+  readonly face?: ManagerFace | undefined;
   readonly at: number;
   readonly words: string;
 }
@@ -952,7 +953,7 @@ function messageNode(message: PreviewMessage, look: PreviewLook): PreviewNode {
   return column(SPACE.S1, [
     row(GLYPH_GAP.REGULAR, [
       message.agent
-        ? agentTile(message.harness, MARK_SIZE.WRITER, look)
+        ? agentTile(message.harness, MARK_SIZE.WRITER, look, message.face)
         : face(message.writer, message.picture, MARK_SIZE.WRITER, look),
       {
         kind: PREVIEW_NODE.TEXT,

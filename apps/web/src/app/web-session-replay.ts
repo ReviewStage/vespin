@@ -64,6 +64,7 @@ const recording = sessionReplay({
   address: `${location.origin}${PANEL_PATH}`,
   namesOwnAddress: namesAddress,
   importRecorder: importSessionRecorder,
+  importClient: () => import("./posthog-client").then((module) => module.default),
   consentName: APP_CONSENT,
   flagsLoaded: (flags) => {
     chooseAccountDatabase(localStorage, flags.includes(FEATURE_FLAG.ACCOUNT_DATABASE));

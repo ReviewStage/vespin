@@ -89,7 +89,7 @@ import { useOnOwnTab, useOwnTab } from "../tab-route.js";
 import { type SectionIconAsk, useSectionIconAsk } from "../tasks/section-icon-ask.js";
 import { useAgentRow } from "../tasks/task-windows.js";
 import { useTasksWorkspace } from "../tasks/tasks-workspace.js";
-import { useHomeTiles } from "../tasks/use-home-tiles.js";
+import { useHomeRail } from "../tasks/use-home-rail.js";
 import { type TaskPlacing, useTaskPlacing } from "../tasks/use-tasks.js";
 import { useWorkspaceSwitcher } from "../workspace-switcher.js";
 import { AgentConversationPage } from "./agent-screens.js";
@@ -540,7 +540,7 @@ function AgentsListReady({ shows }: { readonly shows: ListShows }) {
 
 const HomeLead = memo(function HomeLead() {
   const workspaceId = useTasksWorkspace()?.id;
-  const tiles = useHomeTiles(workspaceId);
+  const tiles = useHomeRail(workspaceId);
 
   return <HomeTiles tiles={tiles} />;
 });

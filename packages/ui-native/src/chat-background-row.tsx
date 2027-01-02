@@ -8,7 +8,6 @@ import {
   disabled,
   foregroundStyle,
   frame,
-  listRowBackground,
   resizable,
   tint,
 } from "@expo/ui/swift-ui/modifiers";
@@ -121,7 +120,6 @@ export function ChatBackgroundRow({
         />
       }
       modifiers={[
-        listRowBackground(colors.RAISED),
         accessibilityLabel(label),
         accessibilityValue(words),
         accessibilityIdentifier(testId),

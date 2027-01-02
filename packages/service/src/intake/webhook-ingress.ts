@@ -16,6 +16,7 @@ import {
   type WebhookDelivery,
   type WebhookRequest,
 } from "../triggers/trigger-source.js";
+import { webhookMeasured } from "./webhook-metrics.js";
 
 type Answer = HttpServerResponse.HttpServerResponse;
 
@@ -26,6 +27,7 @@ export interface WebhookCredential {
 export interface WebhookSource<Credential extends WebhookCredential, Services> {
   readonly signature: HmacSignature;
   readonly maximumBytes: number;
+  readonly retryHeader?: string;
   readonly unsignedHandshake?: (
     request: HttpServerRequest.HttpServerRequest,
     body: Uint8Array,
@@ -86,5 +88,8 @@ export function webhookIngress<Credential extends WebhookCredential, Services>(
       source.deliveryId({ headers }, payload) ?? createHash("sha256").update(body).digest("hex");
 
     return yield* source.handle({ viewer, id, headers, payload }, credential);
-  }).pipe(runAsSystem(webhookJob(source.signature.source)));
+  }).pipe(
+    runAsSystem(webhookJob(source.signature.source)),
+    webhookMeasured(source.signature.source, source.retryHeader),
+  );
 }

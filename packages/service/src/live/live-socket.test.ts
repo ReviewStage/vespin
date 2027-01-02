@@ -1,27 +1,54 @@
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import type { AddressInfo } from "node:net";
+import type { Duplex } from "node:stream";
 import { it } from "@effect/vitest";
 import type { Database } from "@repo/database/core/query";
+import { SyncListener } from "@repo/database/sync/listener";
+import { type SyncTopic, TOPIC } from "@repo/database/sync/notification";
 import { fakeWorkspaceSeams, getTestDB, openAccount, startTask } from "@repo/database/testing";
 import {
+  LIVE_POLL,
+  LIVE_READ_HOLD,
   LIVE_SOCKET,
   LIVE_USER_QUERY,
   type LiveSocketAnswer,
   type LiveSocketAsk,
+  type LiveSocketClientFrame,
+  type LiveSocketWake,
   liveSocketAnswerSchema,
+  liveSocketWakeSchema,
 } from "@repo/features/live-wire";
 import { TASK_LIST_READ } from "@repo/features/task-list-live";
-import { type Cause, Context, Effect, Logger, Option, Queue, Schema, Stream } from "effect";
+import {
+  Array as Arr,
+  Cause,
+  Context,
+  Duration,
+  Effect,
+  Layer,
+  Logger,
+  Option,
+  Queue,
+  References,
+  Schema,
+  type Scope,
+  Stream,
+} from "effect";
 import type { SqlClient } from "effect/sql";
-import { expect } from "vitest";
+import { TestClock } from "effect/testing";
+import { expect, vi } from "vitest";
 import { WebSocket } from "ws";
 import { HOSTED_API_ERROR, HOSTED_HTTP_STATUS } from "../http/http.js";
 import { RELAY_UPGRADE_STATUS, type RelayCredential } from "../http/relay-upgrade.js";
 import type { VoiceFrame, VoiceSocket } from "../http/socket.js";
+import { sentryLogger } from "../observability/sentry.js";
 import type { HostedFetch } from "../orpc/handler.js";
 import type { WebServices } from "../runtime.js";
+import { syncHub } from "../sync/hub.js";
+import { Sync } from "../sync/watch.js";
 import { hostedFetchAsClient } from "../testing/hosted-client.js";
+import { recordingSentry, sentOfType } from "../testing/sentry-transport.js";
 import { liveProcedures } from "./live-procedures.js";
 import {
   answerLiveSocket,
@@ -60,12 +87,89 @@ const hostSocket = Effect.gen(function* () {
 
   return {
     socket,
-    ask: (ask: LiveSocketAsk) => Queue.offer(inbound, { text: JSON.stringify(ask) }),
+    ask: (ask: LiveSocketClientFrame) => Queue.offer(inbound, { text: JSON.stringify(ask) }),
+    wake: Effect.map(
+      Queue.take(sent),
+      (text): LiveSocketWake => Schema.decodeUnknownSync(liveSocketWakeSchema)(JSON.parse(text)),
+    ),
     answer: Effect.map(
       Queue.take(sent),
       (text): LiveSocketAnswer =>
         Schema.decodeUnknownSync(liveSocketAnswerSchema)(JSON.parse(text)),
     ),
+  };
+});
+
+const UNHELD = { [LIVE_POLL.HOLD]: LIVE_POLL.UNHELD };
+
+const pushingService = Effect.gen(function* () {
+  const payloads = yield* Queue.unbounded<string>();
+
+  const listener = Layer.succeed(SyncListener, {
+    listen: Effect.succeed({
+      payloads: Stream.fromQueue(payloads),
+      notify: (payload: string) => Effect.as(Queue.offer(payloads, payload), 0),
+    }),
+  });
+
+  const sync = Context.get(yield* Layer.build(Layer.provide(syncHub, listener)), Sync);
+  const context = yield* Effect.context<SqlClient.SqlClient | Database>();
+
+  const live = hostedFetchAsClient({
+    live: liveProcedures({
+      resolveUserId: bearerUserId,
+      workspaces: yield* fakeWorkspaceSeams,
+    }),
+  });
+
+  let whileAnswering = Effect.void;
+
+  const fetch: HostedFetch = async (request, services) => {
+    const response = await live(request, services);
+    await Effect.runPromise(whileAnswering);
+
+    return response;
+  };
+
+  const notify = (topics: readonly SyncTopic[], x: string) =>
+    Effect.asVoid(Queue.offer(payloads, JSON.stringify({ t: topics, x })));
+
+  const connected = Effect.fnUntraced(function* (userId: string) {
+    const host = yield* hostSocket;
+
+    yield* Effect.forkScoped(
+      answerLiveSocket(
+        host.socket,
+        { bearer: `Bearer ${userId}` },
+        {
+          fetch,
+          // SAFETY: the live procedures read only the store and the hub of the web runtime's services.
+          services: Context.add(context, Sync, sync) as Context.Context<WebServices>,
+          origin: ORIGIN,
+          flush: Effect.void,
+        },
+      ),
+    );
+
+    const statusOf = Effect.fnUntraced(function* (ask: LiveSocketAsk) {
+      yield* host.ask(ask);
+      const answer = yield* host.answer;
+      assert.equal(answer.id, ask.id);
+
+      return answer.status;
+    });
+
+    return { ...host, statusOf };
+  });
+
+  return {
+    connected,
+    notified: (topics: readonly SyncTopic[], x: string) =>
+      Effect.andThen(notify(topics, x), TestClock.adjust("200 millis")),
+    notifyWhileAnswering: (topics: readonly SyncTopic[], x: string) =>
+      Effect.sync(() => {
+        whileAnswering = notify(topics, x);
+      }),
   };
 });
 
@@ -103,6 +207,7 @@ it.layer(getTestDB())("the live socket", (it) => {
             // SAFETY: the live procedures read only the store of the web runtime's services.
             services: context as Context.Context<WebServices>,
             origin: ORIGIN,
+            flush: Effect.void,
           };
 
           const danaHost = yield* hostSocket;
@@ -153,13 +258,127 @@ it.layer(getTestDB())("the live socket", (it) => {
         }),
       ),
   );
+
+  it.effect(
+    "a watched one-shot read is pushed one wake for its topics, unless it is unwatched first",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const dana = yield* openAccount;
+          const task = yield* startTask(dana, { name: "Teammate invitations" });
+          const { connected, notified, notifyWhileAnswering } = yield* pushingService;
+          const host = yield* connected(dana);
+          const unwatching = yield* connected(dana);
+          const record = readOf("/api/live/task-record", dana, { ...UNHELD, id: task.id });
+          const tasks = readOf("/api/live/tasks", dana, { ...UNHELD, [LIVE_POLL.SYNC]: "" });
+
+          assert.equal(yield* host.statusOf({ id: 1, path: record, watch: 4 }), 200);
+          assert.equal(yield* host.statusOf({ id: 2, path: tasks, watch: 5 }), 200);
+          assert.equal(yield* unwatching.statusOf({ id: 1, path: record }), 200);
+
+          yield* notified([[TOPIC.TASK, task.id]], "9");
+          assert.deepEqual(yield* host.wake, { wake: [4], x: "9" });
+          assert.equal(yield* host.statusOf({ id: 3, path: record, watch: 4 }), 200);
+
+          yield* notified([[TOPIC.ACCOUNT, dana]], "10");
+          const both = yield* host.wake;
+          assert.deepEqual(
+            [both.wake.toSorted(), both.x],
+            [[4, 5], "10"],
+            "what moves the reader's own access wakes every watch, in one frame",
+          );
+
+          yield* notified(
+            [
+              [TOPIC.TASK, task.id],
+              [TOPIC.WORKSPACE, task.workspaceId],
+            ],
+            "11",
+          );
+          assert.equal(
+            yield* host.statusOf({ id: 4, path: record, watch: 4 }),
+            200,
+            "a woken watch hears nothing more until its read is admitted again",
+          );
+          assert.equal(yield* host.statusOf({ id: 5, path: tasks, watch: 5 }), 200);
+
+          yield* host.ask({ unwatch: 4 });
+          yield* notified([[TOPIC.ACCOUNT, dana]], "12");
+          assert.deepEqual(yield* host.wake, { wake: [5], x: "12" });
+
+          assert.equal(
+            yield* unwatching.statusOf({ id: 2, path: record }),
+            200,
+            "a socket that watches nothing is sent its answers alone",
+          );
+
+          yield* notifyWhileAnswering([[TOPIC.TASK, task.id]], "13");
+          assert.equal(yield* host.statusOf({ id: 6, path: record, watch: 4 }), 200);
+          yield* TestClock.adjust("200 millis");
+          assert.deepEqual(
+            yield* host.wake,
+            { wake: [4], x: "13" },
+            "a write that lands while the read is answered is not missed",
+          );
+        }),
+      ),
+  );
+
+  it.effect("a read refused or of another's workspace is never woken by it", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const dana = yield* openAccount;
+        const eli = yield* openAccount;
+        const danaTask = yield* startTask(dana, { name: "Payroll" });
+        const eliTask = yield* startTask(eli, { name: "Billing export" });
+        const { connected, notified } = yield* pushingService;
+        const host = yield* connected(eli);
+
+        const recordOf = (id: string) => readOf("/api/live/task-record", eli, { ...UNHELD, id });
+
+        const refusals = [
+          { path: recordOf(danaTask.id), status: HOSTED_HTTP_STATUS.NOT_FOUND },
+          {
+            path: readOf("/api/live/tasks", dana, UNHELD),
+            status: HOSTED_HTTP_STATUS.UNAUTHORIZED,
+          },
+        ];
+
+        for (const { path, status } of refusals) {
+          assert.equal(yield* host.statusOf({ id: 1, path: recordOf(eliTask.id), watch: 1 }), 200);
+          assert.equal(yield* host.statusOf({ id: 2, path, watch: 1 }), status);
+        }
+
+        for (const path of ["/api/live/automations", "/api/live/automation-workspace-runs"]) {
+          const query = { ...UNHELD, workspaceId: danaTask.workspaceId };
+          assert.equal(
+            yield* host.statusOf({ id: 3, path: readOf(path, eli, query), watch: 2 }),
+            200,
+          );
+          yield* notified(
+            [
+              [TOPIC.TASK, danaTask.id],
+              [TOPIC.TASK, eliTask.id],
+              [TOPIC.ACCOUNT, dana],
+              [TOPIC.WORKSPACE, danaTask.workspaceId],
+              [TOPIC.WORKSPACE_AUTOMATIONS, danaTask.workspaceId],
+            ],
+            "20",
+          );
+        }
+
+        yield* notified([[TOPIC.ACCOUNT, eli]], "21");
+        assert.deepEqual(yield* host.wake, { wake: [2], x: "21" });
+      }),
+    ),
+  );
 });
 
 it.effect("a handler that throws answers 500 and logs its kind and path once", () => {
   const logged: unknown[] = [];
 
-  const recorder = Logger.make(({ message }) => {
-    logged.push(message);
+  const recorder = Logger.make(({ fiber, message }) => {
+    logged.push([message, fiber.getRef(References.CurrentLogAnnotations)]);
   });
 
   return Effect.scoped(
@@ -175,6 +394,7 @@ it.effect("a handler that throws answers 500 and logs its kind and path once", (
             // SAFETY: the handler throws before it reads any service of the web runtime's.
             services: Context.empty() as Context.Context<WebServices>,
             origin: ORIGIN,
+            flush: Effect.void,
           },
         ),
       );
@@ -186,7 +406,10 @@ it.effect("a handler that throws answers 500 and logs its kind and path once", (
         body: "",
       });
       expect(logged).toEqual([
-        ["a live socket ask failed", { path: "/api/live/tasks", kind: "TypeError" }],
+        [
+          ["a live socket ask failed"],
+          { path: "/api/live/tasks", status: 500, durationMs: 0, kind: "TypeError" },
+        ],
       ]);
     }),
   ).pipe(Effect.provide(Logger.layer([recorder])));
@@ -217,9 +440,15 @@ const decodeEcho = Schema.decodeUnknownSync(
   }),
 );
 
-const standingSocket = (resolveUserId: LiveSocketOptions["resolveUserId"]) =>
+const standingSocket = (
+  resolveUserId: LiveSocketOptions["resolveUserId"],
+  fetch: HostedFetch = credentialEcho,
+  upgrading: (socket: Duplex) => void = () => undefined,
+  flush: Effect.Effect<void> = Effect.void,
+) =>
   Effect.gen(function* () {
     const relay = liveSocketServer();
+    relay.server.on("upgrade", (_request, socket) => upgrading(socket));
     yield* Effect.acquireRelease(
       Effect.promise(async () => {
         relay.server.listen(0, "127.0.0.1");
@@ -235,8 +464,9 @@ const standingSocket = (resolveUserId: LiveSocketOptions["resolveUserId"]) =>
       server: relay,
       ownOrigins: new Set([ORIGIN]),
       resolveUserId,
-      fetch: credentialEcho,
+      fetch,
       origin: ORIGIN,
+      flush,
     }).pipe(
       Effect.provide(
         // SAFETY: the echo answers every ask from its request alone and reads no service of the web runtime's.
@@ -356,4 +586,398 @@ it.effect(
         );
       }),
     ),
+);
+
+interface SentMetric {
+  readonly name: string;
+  readonly value: number;
+  readonly attributes: Readonly<Record<string, { readonly value: unknown }>>;
+}
+
+interface LogLine {
+  readonly level: string;
+  readonly message: unknown;
+  readonly fields: object;
+}
+
+const PRIVATE = "private-words";
+
+const LARGE = "x".repeat(16 * 1024 * 1024);
+
+const observed = Effect.fnUntraced(function* <E>(
+  run: (lines: readonly LogLine[]) => Effect.Effect<void, E, Scope.Scope>,
+) {
+  const sentry = recordingSentry();
+  const lines: LogLine[] = [];
+
+  const recorder = Logger.make(({ fiber, logLevel, message }) => {
+    lines.push({
+      level: logLevel,
+      message: Arr.isArray(message) ? message[0] : message,
+      fields: fiber.getRef(References.CurrentLogAnnotations),
+    });
+  });
+
+  yield* Effect.scoped(run(lines)).pipe(
+    Effect.provide(Logger.layer([recorder, sentryLogger])),
+    Effect.provide(sentry.layer),
+  );
+
+  const metrics = sentOfType(sentry.sent, "trace_metric").flatMap(
+    ({ text }): SentMetric[] => JSON.parse(text).items,
+  );
+
+  const named = (name: string) =>
+    metrics.filter((metric) => metric.name === `app.live_socket.${name}`);
+
+  const reported = JSON.stringify([sentry.sent, lines]);
+  expect(reported).not.toContain(PRIVATE);
+  expect(reported).not.toContain(IOS_BEARER);
+
+  return {
+    lines,
+    events: sentOfType(sentry.sent, "event").map(({ text }) => JSON.parse(text)),
+    values: (name: string) => named(name).map(({ value }) => value),
+    tagged: (name: string, attribute: string) =>
+      named(name).map(({ attributes }) => attributes[attribute]?.value),
+  };
+});
+
+const danaOnly: LiveSocketOptions["resolveUserId"] = (credential) =>
+  Effect.succeed(handed(credential) === IOS_BEARER ? Option.some(DANA) : Option.none());
+
+const waited = (check: () => void) => Effect.promise(() => vi.waitFor(check, { timeout: 5_000 }));
+
+const dialed = (url: string) =>
+  Effect.acquireRelease(
+    Effect.promise(async () => {
+      const socket = new WebSocket(url, {
+        headers: { authorization: IOS_BEARER },
+        perMessageDeflate: false,
+      });
+
+      await once(socket, "open");
+
+      return socket;
+    }),
+    (socket) => Effect.sync(() => socket.terminate()),
+  );
+
+const asked = (id: number, query = ""): string =>
+  JSON.stringify({ id, path: `/api/live/tasks${query}` } satisfies LiveSocketAsk);
+
+const messages = (lines: readonly LogLine[]) => lines.map(({ message }) => message);
+
+it.effect("each upgrade reports its outcome, and each close its code and how long it stood", () =>
+  Effect.gen(function* () {
+    const seen = yield* observed((lines) =>
+      Effect.gen(function* () {
+        const url = yield* standingSocket((credential) =>
+          handed(credential) === "Bearer store-down"
+            ? Effect.fail(new Cause.UnknownError(new Error(PRIVATE)))
+            : danaOnly(credential),
+        );
+
+        yield* opened(`${url}?token=${PRIVATE}`, { authorization: `Bearer ${PRIVATE}` });
+        yield* opened(url, { origin: "https://evil.test", cookie: DANA_COOKIE });
+        yield* opened(`${url}-${PRIVATE}`, { authorization: IOS_BEARER });
+        yield* opened(url, { authorization: "Bearer store-down" });
+
+        const first = yield* dialed(url);
+        const second = yield* dialed(url);
+        yield* TestClock.adjust("90 seconds");
+        first.close(4001, PRIVATE);
+        yield* waited(() => expect(lines).toHaveLength(1));
+        second.terminate();
+        yield* waited(() => expect(lines).toHaveLength(2));
+      }),
+    );
+
+    expect(seen.tagged("upgrades", "outcome")).toEqual([
+      "unauthorized",
+      "forbidden",
+      "not_found",
+      "unavailable",
+      "accepted",
+      "accepted",
+    ]);
+    expect(seen.values("connections")).toEqual([1, 2, 1, 0]);
+    expect(seen.tagged("disconnects", "code")).toEqual(["4001", "1006"]);
+    expect(seen.lines).toEqual(
+      [4001, 1006].map((code) => ({
+        level: "Info",
+        message: "a live socket closed",
+        fields: { code, durationMs: 90_000 },
+      })),
+    );
+  }),
+);
+
+it.effect("a socket still open when the server stands down is reported as it closes", () =>
+  Effect.gen(function* () {
+    const seen = yield* observed(() =>
+      Effect.gen(function* () {
+        yield* dialed(yield* standingSocket(danaOnly));
+      }),
+    );
+
+    expect(seen.values("connections")).toEqual([1, 0]);
+    expect(messages(seen.lines)).toEqual(["a live socket closed"]);
+  }),
+);
+
+it.effect("a socket closed for its policy warns with the reason and never the frame", () =>
+  Effect.gen(function* () {
+    const seen = yield* observed((lines) =>
+      Effect.gen(function* () {
+        const url = yield* standingSocket(danaOnly, () => new Promise(() => undefined));
+
+        const garbled = yield* dialed(url);
+        garbled.send(PRIVATE);
+        yield* waited(() => expect(lines).toHaveLength(2));
+
+        const greedy = yield* dialed(url);
+
+        for (let id = 0; id <= 128; id += 1) greedy.send(asked(id, `?q=${PRIVATE}`));
+
+        yield* waited(() => expect(lines).toHaveLength(4));
+
+        const watchful = yield* dialed(url);
+
+        for (let id = 0; id <= 64; id += 1) {
+          const ask: LiveSocketAsk = { id, path: `/api/live/tasks?q=${PRIVATE}`, watch: id };
+          watchful.send(JSON.stringify(ask));
+        }
+
+        yield* waited(() => expect(lines).toHaveLength(6));
+      }),
+    );
+
+    const reasons = ["invalid_ask", "too_many_asks", "too_many_watches"];
+    expect(seen.tagged("policy_violations", "reason")).toEqual(reasons);
+    expect(seen.tagged("disconnects", "code")).toEqual(["1008", "1008", "1008"]);
+    expect(seen.lines.filter(({ level }) => level === "Warn")).toEqual(
+      reasons.map((reason) => ({
+        level: "Warn",
+        message: "a live socket broke its policy",
+        fields: { code: 1008, reason },
+      })),
+    );
+  }),
+);
+
+it.effect("an answer that finds its socket closing counts as a dropped send", () =>
+  Effect.gen(function* () {
+    const seen = yield* observed((lines) =>
+      Effect.gen(function* () {
+        const held = Promise.withResolvers<Response>();
+        const reached = Promise.withResolvers<void>();
+        let wire: Duplex | undefined;
+
+        const url = yield* standingSocket(
+          danaOnly,
+          (request) => {
+            if (!new URL(request.url).searchParams.has("held"))
+              return Promise.resolve(new Response(PRIVATE));
+            reached.resolve();
+
+            return held.promise;
+          },
+          (socket) => {
+            wire = socket;
+          },
+        );
+
+        const client = yield* dialed(url);
+        client.send(asked(1));
+        yield* Effect.promise(() => once(client, "message"));
+        client.send(asked(2, "?held"));
+        yield* Effect.promise(() => reached.promise);
+
+        client.close(1000);
+        client.pause();
+        yield* waited(() => expect(wire?.writableFinished).toBe(true));
+        held.resolve(new Response(PRIVATE, { status: HOSTED_HTTP_STATUS.SERVICE_UNAVAILABLE }));
+        yield* waited(() => expect(messages(lines)).toEqual(["a live socket ask was refused"]));
+      }),
+    );
+
+    expect(seen.values("send_drops")).toEqual([1]);
+  }),
+);
+
+it.effect("a socket that stops reading its answers warns once of what is buffered", () =>
+  Effect.gen(function* () {
+    const seen = yield* observed((lines) =>
+      Effect.gen(function* () {
+        let wire: Duplex | undefined;
+
+        const url = yield* standingSocket(
+          danaOnly,
+          (request) =>
+            Promise.resolve(
+              new Response(new URL(request.url).searchParams.has("large") ? LARGE : PRIVATE),
+            ),
+          (socket) => {
+            wire = socket;
+          },
+        );
+
+        const client = yield* dialed(url);
+        client.pause();
+        client.send(asked(1, "?large"));
+        yield* waited(() => expect(wire?.writableLength).toBeGreaterThan(1024 * 1024));
+        expect(lines).toEqual([]);
+        client.send(asked(2));
+        client.send(asked(3));
+        yield* waited(() => expect(lines).toHaveLength(1));
+      }),
+    );
+
+    const warnings = seen.lines.filter(({ level }) => level === "Warn");
+    expect(messages(warnings)).toEqual(["a live socket is slow to drain"]);
+    expect(Object.keys(warnings[0]?.fields ?? {})).toEqual(["bufferedBytes"]);
+  }),
+);
+
+it.effect(
+  "an ask reports its status, and is logged when refused or slower than it may be held",
+  () =>
+    Effect.gen(function* () {
+      const seen = yield* observed(() =>
+        Effect.gen(function* () {
+          const host = yield* hostSocket;
+          const answers = yield* Queue.make<(response: Response) => void>();
+
+          yield* Effect.forkScoped(
+            answerLiveSocket(
+              host.socket,
+              { bearer: IOS_BEARER },
+              {
+                fetch: () => new Promise((resolve) => Queue.offerUnsafe(answers, resolve)),
+                // SAFETY: the handler answers by hand and reads no service of the web runtime's.
+                services: Context.empty() as Context.Context<WebServices>,
+                origin: ORIGIN,
+                flush: Effect.void,
+              },
+            ),
+          );
+
+          const answered = Effect.fnUntraced(function* (
+            path: string,
+            took: Duration.Input,
+            status: number = HOSTED_HTTP_STATUS.OK,
+          ) {
+            yield* host.ask({ id: 1, path: `${path}q=${PRIVATE}` });
+            const answer = yield* Queue.take(answers);
+            yield* TestClock.adjust(took);
+            answer(new Response(PRIVATE, { status }));
+            yield* host.answer;
+          });
+
+          yield* answered("/api/live/tasks?", "1 second");
+          yield* answered("/api/live/tasks?", "1001 millis");
+          yield* answered("/api/live/tasks?sync=5&", LIVE_READ_HOLD);
+          yield* answered("/api/live/tasks?sync=5&hold=false&", "2 seconds");
+          yield* answered(
+            "/api/live/tasks?after=d1&",
+            Duration.sum(LIVE_READ_HOLD, Duration.seconds(2)),
+          );
+          yield* answered("/api/live/tasks?", "5 millis", HOSTED_HTTP_STATUS.UNAUTHORIZED);
+          yield* answered(`/api/live/${PRIVATE}?`, 0, HOSTED_HTTP_STATUS.NOT_FOUND);
+        }),
+      );
+
+      expect(seen.tagged("asks", "status")).toEqual([
+        "200",
+        "200",
+        "200",
+        "200",
+        "200",
+        "401",
+        "404",
+      ]);
+
+      const slow = (durationMs: number) => ({
+        level: "Warn",
+        message: "a live socket ask was slow",
+        fields: { path: "/api/live/tasks", status: 200, durationMs },
+      });
+
+      const refused = (path: string, status: number, durationMs: number) => ({
+        level: "Warn",
+        message: "a live socket ask was refused",
+        fields: { path, status, durationMs },
+      });
+
+      expect(seen.lines).toEqual([
+        slow(1_001),
+        slow(2_000),
+        slow(57_000),
+        refused("/api/live/tasks", 401, 5),
+        refused("other", 404, 0),
+      ]);
+    }),
+);
+
+it.effect(
+  "an ask continues the trace it names, a handler that throws is reported on that trace by kind alone, and both are flushed",
+  () =>
+    Effect.gen(function* () {
+      const traceId = "771a43a4192642f0b136d5159a501700";
+
+      const trace = {
+        sentryTrace: `${traceId}-b7ad6b7169203331-1`,
+        baggage: `sentry-trace_id=${traceId},sentry-sampled=true`,
+      };
+
+      const handedOn: (readonly [string | null, string | null, string | null])[] = [];
+      let flushes = 0;
+
+      const seen = yield* observed(() =>
+        Effect.gen(function* () {
+          const url = yield* standingSocket(
+            danaOnly,
+            ({ headers }) => {
+              handedOn.push([
+                headers.get("sentry-trace"),
+                headers.get("baggage"),
+                headers.get("authorization"),
+              ]);
+
+              return handedOn.length === 1
+                ? Promise.reject(new TypeError(PRIVATE))
+                : Promise.resolve(new Response("{}"));
+            },
+            undefined,
+            Effect.sync(() => {
+              flushes += 1;
+            }),
+          );
+
+          const client = yield* dialed(url);
+          const ask: LiveSocketAsk = { id: 1, path: `/api/live/tasks?q=${PRIVATE}`, trace };
+          client.send(JSON.stringify(ask));
+          yield* Effect.promise(() => once(client, "message"));
+          yield* waited(() => expect(flushes).toBe(1));
+
+          client.send(asked(2));
+          yield* Effect.promise(() => once(client, "message"));
+          yield* waited(() => expect(flushes).toBe(2));
+
+          client.close();
+          yield* waited(() => expect(flushes).toBe(3));
+        }),
+      );
+
+      expect(handedOn, "an ask naming no trace is never given another's").toEqual([
+        [trace.sentryTrace, trace.baggage, IOS_BEARER],
+        [null, null, IOS_BEARER],
+      ]);
+      expect(seen.events).toHaveLength(1);
+      expect(seen.events[0]).toMatchObject({
+        contexts: { trace: { trace_id: traceId } },
+        tags: { failure: "TypeError", reason: "a live socket ask failed" },
+      });
+    }),
 );

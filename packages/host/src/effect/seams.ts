@@ -3,8 +3,10 @@ import { ServiceReach } from "@repo/features";
 import type {
   ProductClientPlatform,
   ProductEvent,
+  ProductEventMachine,
   ProductLaunchedIn,
 } from "@repo/features/analytics";
+import type { WatchAuth } from "@repo/features/auth-watch";
 import type {
   DeviceArch,
   DeviceCapability,
@@ -45,8 +47,10 @@ export class RunMode extends Context.Service<RunMode, RunModeFacts>()("@repo/hos
 
 export interface AppIdentityFacts {
   readonly appVersion: string;
+  readonly appBuild?: string | undefined;
   readonly packaged: boolean;
   readonly platform: ProductClientPlatform;
+  readonly machine?: ProductEventMachine | undefined;
   readonly deviceZone?: () => string;
   readonly launchedIn?: ProductLaunchedIn;
 }
@@ -76,6 +80,10 @@ export class PlatformRenewalWindow extends Context.Service<
   PlatformRenewalWindow,
   AccountRenewalWindow
 >()("@repo/host/PlatformRenewalWindow") {}
+
+export class PlatformAuthWatch extends Context.Service<PlatformAuthWatch, WatchAuth>()(
+  "@repo/host/PlatformAuthWatch",
+) {}
 
 export class PlatformScreensInProcess extends Context.Service<PlatformScreensInProcess, true>()(
   "@repo/host/PlatformScreensInProcess",

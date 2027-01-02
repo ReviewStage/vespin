@@ -265,8 +265,24 @@ export interface AppStateStore extends AppStateSource {
   readonly slice: AppStateSlices;
 }
 
+function withUnmovedEntriesHeld(
+  held: AppStateSnapshot,
+  written: AppStateSnapshot,
+  state: AppStateSnapshot,
+): AppStateSnapshot {
+  const unmoved = Object.entries(held).filter(([name]) => {
+    // SAFETY: a snapshot's own keys are its entry names.
+    const entry = name as AppStateEntry;
+
+    return Object.hasOwn(state, entry) && state[entry] === written[entry];
+  });
+
+  return { ...state, ...Object.fromEntries(unmoved) };
+}
+
 export function appStateStore(later: (tell: () => void) => void): AppStateStore {
   let held: AppStateSnapshot | undefined;
+  let written: AppStateSnapshot | undefined;
   let telling = false;
   const hearing = new Set<(state: AppStateSnapshot | undefined) => void>();
 
@@ -282,7 +298,12 @@ export function appStateStore(later: (tell: () => void) => void): AppStateStore 
   return {
     ...source,
     write: (state) => {
-      const next = held === undefined || state === undefined ? state : shareAppState(held, state);
+      const next =
+        held === undefined || written === undefined || state === undefined
+          ? state
+          : shareAppState(held, withUnmovedEntriesHeld(held, written, state));
+
+      written = state;
 
       if (next === held) return;
       held = next;

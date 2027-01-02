@@ -1572,6 +1572,8 @@ it.effect(
 
 const SLOW_STEP_MS = 5;
 
+const SLOW_DISK_MS = 50;
+
 it.effect("a chat with no messages is live once the service says so", () =>
   Effect.gen(function* () {
     const follow = yield* scripted(join(yield* folder, "pool.sqlite"), undefined, SLOW_STEP_MS);
@@ -1739,6 +1741,55 @@ it.effect.each<{ readonly answer: string; readonly said: Said; readonly drawn: r
       assert.deepEqual(
         [...loaded].filter((id) => id.startsWith("other-")),
         [],
+      );
+      yield* follow.close;
+    }),
+);
+
+it.effect(
+  "a thread polls again before the disk takes its first answer, and a delta that lands meanwhile draws over it",
+  () =>
+    Effect.gen(function* () {
+      const file = join(yield* folder, "pool.sqlite");
+      const seeded = yield* scripted(file, TOP);
+      yield* seeded.answered({ rows: OTHER_THREADS, next: "1" });
+      yield* seeded.sealed;
+      yield* seeded.close;
+
+      const disk = new DatabaseSync(file, { readOnly: true });
+      const commits = () => disk.prepare("SELECT COUNT(*) AS count FROM applied_tx").get()?.count;
+      const committed = commits();
+
+      const follow = yield* scripted(file, undefined, SLOW_DISK_MS);
+      const frames: { readonly ids: readonly string[]; readonly painted: boolean }[] = [];
+      const live = yield* Deferred.make<void>();
+
+      yield* Effect.forkChild(
+        follow.messages.drawnThread(
+          { agentId: AGENT, root: "chat-root" },
+          (rows, painted = false) => {
+            frames.push({ ids: idsOf(rows), painted });
+
+            if (!painted) Deferred.doneUnsafe(live, Effect.void);
+          },
+        ),
+      );
+      yield* follow.answered({ rows: KEPT_THREAD, next: "1" });
+      yield* follow.sealed;
+      assert.equal(commits(), committed);
+
+      yield* follow.said({ rows: [NEW_REPLY], past: "1", next: "2", gone: ["withdrawn"] });
+      yield* Deferred.await(live);
+      disk.close();
+
+      const drawn = frames.filter(({ ids }) => ids.length > 0);
+      const both = drawn.findIndex(({ ids }) => ids.includes(NEW_REPLY.id));
+      assert.equal(drawn[both]?.painted, true);
+      assert.ok(
+        drawn.slice(0, both).every(({ ids }) => Equal.equals(ids, ["reply", "root", "withdrawn"])),
+      );
+      assert.ok(
+        drawn.slice(both).every(({ ids }) => Equal.equals(ids, ["new-reply", "reply", "root"])),
       );
       yield* follow.close;
     }),
@@ -2507,6 +2558,57 @@ it.effect(
         [...newerFirst, "landed", "root"],
       );
       assert.deepEqual(yield* keptOf(follow, [SENT_KEY, "landed"]), ["landed"]);
+      yield* follow.close;
+    }),
+);
+
+it.effect(
+  "a thread opened on a send the service has not taken draws it through an empty answer, with a reply, and then once as the row that lands",
+  () =>
+    Effect.gen(function* () {
+      const follow = yield* scripted(join(yield* folder, "pool.sqlite"));
+      const replyKey = "5a2d3c4b-6e7f-4081-9ba2-c3d4e5f60718";
+      const chat = yield* chatDrawn(follow);
+      yield* follow.answered({ rows: OLD, next: "10" });
+      yield* chat.until((rows) => rows.length === 3);
+      yield* Effect.forkChild(chat.writes.sent(SENT));
+      yield* chat.until(holdsSent);
+
+      const frames = yield* Queue.unbounded<readonly PooledMessage[]>();
+
+      const until = (
+        drawn: (rows: readonly PooledMessage[]) => boolean,
+      ): Effect.Effect<readonly PooledMessage[]> =>
+        Effect.flatMap(Queue.take(frames), (rows) =>
+          drawn(rows) ? Effect.succeed(rows) : until(drawn),
+        );
+
+      yield* Effect.forkChild(
+        follow.messages.drawnThread({ agentId: AGENT, root: SENT_KEY }, (rows) =>
+          Queue.offerUnsafe(frames, rows),
+        ),
+      );
+      yield* follow.answered({ rows: [], next: "10" });
+      yield* until(holdsSent);
+
+      yield* Effect.forkChild(
+        chat.writes.sent({ ...SENT, clientKey: replyKey, threadRoot: SENT_KEY }),
+      );
+      const replied = yield* until((rows) => rows.length === 2);
+      assert.deepEqual(new Set(replied.map(({ id }) => id)), new Set([SENT_KEY, replyKey]));
+
+      yield* Queue.offer(chat.answers, { agent: AGENT_SUMMARY, messageId: SENT_KEY });
+
+      const landedRow = messageRow("landed", 4, {
+        chatId: SENT_KEY,
+        clientKey: SENT_KEY,
+        author: INBOX_MESSAGE_AUTHOR.MEMBER,
+        text: SENT.text,
+      });
+
+      yield* follow.answered({ rows: [landedRow], past: "10", next: "11" });
+      const landed = yield* until((rows) => rows.some(({ id }) => id === "landed"));
+      assert.deepEqual(new Set(landed.map(({ id }) => id)), new Set(["landed", replyKey]));
       yield* follow.close;
     }),
 );

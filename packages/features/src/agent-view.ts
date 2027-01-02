@@ -54,6 +54,7 @@ import {
   inboxMessageRequestSchema,
   inboxMessageSchema,
   inboxReadAllRequestSchema,
+  inboxReadStateSchema,
   inboxStartRequestSchema,
   inboxTakeBackRequestSchema,
 } from "./inbox-wire.js";
@@ -1363,9 +1364,17 @@ export const agentInboxRemindParamsSchema = EffectSchema.Struct({
 
 export type AgentInboxRemindParams = typeof agentInboxRemindParamsSchema.Type;
 
-export const agentInboxReadStateViewSchema = answerView(inboxContract.markItemRead, {
+const [, readStateFailed] = answerView(inboxContract.markItemRead, {
   as: AGENT_INBOX_WRITE_RENAMES,
-});
+}).members;
+
+export const agentInboxReadStateViewSchema = EffectSchema.Union([
+  EffectSchema.Struct({
+    ...inboxReadStateSchema.fields,
+    waiting: EffectSchema.optionalKey(EffectSchema.Literal(true)),
+  }),
+  readStateFailed,
+]);
 
 export type AgentInboxReadStateView = typeof agentInboxReadStateViewSchema.Type;
 

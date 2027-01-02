@@ -465,7 +465,7 @@ export function useChosenInbox(
   return held ?? own;
 }
 
-function itemThreadIn(
+function _itemThreadIn(
   whole: readonly InboxGroup<InboxAnyHolder, InboxItem>[],
   itemId: string,
 ): readonly InboxMessage[] | undefined {
@@ -476,20 +476,4 @@ function itemThreadIn(
   }
 
   return undefined;
-}
-
-export function useChosenInboxItemThread(
-  itemId: string | undefined,
-): readonly InboxMessage[] | undefined {
-  const store = useContext(InboxGroupsShared).chosen;
-  const shared = itemId !== undefined && store !== UNSHARED.chosen;
-  const own = useChosenInboxOf(itemId === undefined || shared ? undefined : INBOX_WHOLE, undefined);
-
-  const held = useHeldValue(store, (inbox) =>
-    shared ? itemThreadIn(inbox.whole, itemId) : undefined,
-  );
-
-  if (itemId === undefined) return undefined;
-
-  return shared ? held : itemThreadIn(own.whole, itemId);
 }

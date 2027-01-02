@@ -22,6 +22,7 @@ import {
 import { MP4_TYPE } from "@repo/features/video-signature";
 import { SIGN_IN_FAILURE, type SignInFailure } from "@repo/features/words";
 import { GATEWAY_EVENT, GATEWAY_METHOD, RefusedRefusal } from "@repo/gateway";
+import { SyncTelemetry } from "@repo/sync";
 import { withoutTrailingSlash } from "@repo/wire";
 import { Clock, Effect, FiberSet, Option, Result, type Scope, Stream } from "effect";
 import { AccountAccessClient, accountAccessHolder } from "./account-access-client.js";
@@ -31,11 +32,17 @@ import {
   ACCOUNT_DELETE_UNCONFIRMED_REFUSAL,
 } from "./acts.js";
 import type { AppAccessSlice, SessionReplayState } from "./app-state.js";
+import { authTelemetry } from "./auth-telemetry.js";
 import type { SettingsComposer } from "./compose-settings.js";
 import type { Composer } from "./composer.js";
 import type { ACCOUNT_ACTS } from "./contract/index.js";
 import { HostKernelTag, lateService } from "./effect/kernel.js";
-import { AccountSource, AppIdentity, PlatformScreensInProcess } from "./effect/seams.js";
+import {
+  AccountSource,
+  AppIdentity,
+  PlatformAuthWatch,
+  PlatformScreensInProcess,
+} from "./effect/seams.js";
 import type { HostMethodTable } from "./gateway-door.js";
 import { ActRefused, type HostActTable } from "./host-acts.js";
 
@@ -89,6 +96,8 @@ export const composeAccount = /* @__PURE__ */ Effect.fn("host/composeAccount")(f
   const { runMode, report } = kernel;
   const late = yield* lateService<AccountLinks>();
   const screensInProcess = Option.isSome(yield* Effect.serviceOption(PlatformScreensInProcess));
+  const watch = Option.getOrUndefined(yield* Effect.serviceOption(PlatformAuthWatch));
+  const counted = authTelemetry(yield* SyncTelemetry, settings.recordProductEvent);
   const serviceOrigin = withoutTrailingSlash(kernel.hostedServiceBaseUrl);
 
   const session = yield* source.open({
@@ -100,6 +109,10 @@ export const composeAccount = /* @__PURE__ */ Effect.fn("host/composeAccount")(f
     openExternal: (url) => kernel.openExternal(url),
     startCapabilities: Effect.flatMap(late.value, (links) => links.startCapabilities),
     stopCapabilities: Effect.flatMap(late.value, (links) => links.stopCapabilities),
+    watchAuth: (event) => {
+      watch?.(event);
+      counted(event);
+    },
   });
 
   let previousAccount: AccountSnapshot = { status: ACCOUNT_STATUS.SIGNED_OUT };

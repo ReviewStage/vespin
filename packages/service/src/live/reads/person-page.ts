@@ -9,7 +9,7 @@ import {
   PERSON_PAGE_TASKS,
 } from "@repo/features/task-list-live";
 import { and, desc, eq, or, type SQL, sql } from "drizzle-orm";
-import { readerAndWorkspaceTopics } from "../../sync/reader-topics.js";
+import { taskListTopics } from "../../sync/reader-topics.js";
 import { bindLiveRead, liveRowsStatement } from "../live-read-binding.js";
 import { LIVE_SCOPE } from "../live-scope.js";
 import {
@@ -122,7 +122,7 @@ const personDelta = subjectDelta(personPast);
 export const personPageRead = bindLiveRead(PERSON_PAGE_READ, {
   scope: { of: LIVE_SCOPE.TASKS },
   reads: TASK_LIST_READS,
-  topics: ({ userId }) => readerAndWorkspaceTopics(userId),
+  topics: ({ userId }) => taskListTopics(userId),
   statements: (params, reached) => ({
     counts: personCounts(params, reached),
     ...subjectStatements(params.userId, personSubject(params, reached)),

@@ -1,24 +1,49 @@
 import { type CallCredential, readServiceAnswer, webSocketOrigin } from "@repo/features";
+import {
+  PRODUCT_EVENT,
+  productElapsedSeconds,
+  productSessionCountBucket,
+  type RecordProductEvent,
+} from "@repo/features/analytics";
 import { type ClientIdentity, clientHeaders } from "@repo/features/client-identity";
 import { FUNCTION_DURATION_LIMIT_SECONDS } from "@repo/features/function-duration-limit";
 import {
-  LIVE_POLL,
+  isHeldRead,
   LIVE_READ_HOLD,
   LIVE_SOCKET,
   type LiveSocketAnswer,
   type LiveSocketAsk,
   liveSocketAnswerSchema,
+  liveSocketTraceSchema,
 } from "@repo/features/live-wire";
 import { openedUnderCredential } from "@repo/features/relay-credential";
-import type { OpenTerminalSocket, TerminalSocket } from "@repo/features/relay-socket";
+import type {
+  OpenTerminalSocket,
+  TerminalSocket,
+  TerminalSocketOpening,
+} from "@repo/features/relay-socket";
+import { sendTraceOf } from "@repo/features/sentry-tracing";
+import { defineMetric, METRIC_KIND, METRIC_UNIT, SyncTelemetry } from "@repo/sync";
 import { unparsedWire } from "@repo/wire";
-import { Clock, Deferred, Duration, Effect, Exit, Result, Schema, Scope, Stream } from "effect";
+import {
+  Clock,
+  Deferred,
+  Duration,
+  Effect,
+  Exit,
+  Option,
+  Result,
+  Schema,
+  Scope,
+  Stream,
+} from "effect";
 import {
   HttpClient,
-  HttpClientError,
   type HttpClientRequest,
   HttpClientResponse,
+  HttpTraceContext,
 } from "effect/http";
+import { millisSince } from "./elapsed.js";
 
 const DRAIN = Duration.sum(LIVE_READ_HOLD, Duration.seconds(15));
 
@@ -37,6 +62,7 @@ const LIVE_SOCKET_BOUNDS = {
     HELD: Duration.sum(LIVE_READ_HOLD, Duration.seconds(5)),
     USUAL: Duration.seconds(8),
   },
+  DEAD_AFTER_SILENT: LIVE_READ_HOLD,
 } as const;
 
 const UNAUTHORIZED = 401;
@@ -45,11 +71,86 @@ const JSON_HEADERS = { "content-type": "application/json" } as const;
 
 const readAnswer = readServiceAnswer(Schema.fromJsonString(liveSocketAnswerSchema));
 
+const SOCKET_OPENING = {
+  OPENED: "opened",
+  REFUSED: "refused",
+  UNREACHABLE: "unreachable",
+  TIMEOUT: "timeout",
+} as const;
+
+type SocketOpening = (typeof SOCKET_OPENING)[keyof typeof SOCKET_OPENING];
+
+const OTHER_CLOSE = "other";
+
+const CLOSE_CODES = [
+  1000,
+  1001,
+  1002,
+  1003,
+  1005,
+  1006,
+  1007,
+  1008,
+  1009,
+  1010,
+  1011,
+  1012,
+  1013,
+  1014,
+  1015,
+  OTHER_CLOSE,
+] as const;
+
+const LIVE_SOCKET_METRIC = {
+  OPEN_DURATION: defineMetric({
+    kind: METRIC_KIND.DISTRIBUTION,
+    name: "sync.socket.open_duration",
+    unit: METRIC_UNIT.MILLISECOND,
+    attributes: {
+      outcome: [
+        SOCKET_OPENING.OPENED,
+        SOCKET_OPENING.REFUSED,
+        SOCKET_OPENING.UNREACHABLE,
+        SOCKET_OPENING.TIMEOUT,
+      ],
+    },
+  }),
+  OPEN_FAILURES: defineMetric({
+    kind: METRIC_KIND.COUNTER,
+    name: "sync.socket.open_failures",
+    attributes: {
+      outcome: [SOCKET_OPENING.REFUSED, SOCKET_OPENING.UNREACHABLE, SOCKET_OPENING.TIMEOUT],
+    },
+  }),
+  CLOSES: defineMetric({
+    kind: METRIC_KIND.COUNTER,
+    name: "sync.socket.closes",
+    attributes: { code: CLOSE_CODES, ended_here: [true, false] },
+  }),
+  STALLS: defineMetric({
+    kind: METRIC_KIND.COUNTER,
+    name: "sync.socket.stalls",
+    attributes: { held: [true, false] },
+  }),
+  HTTP_FALLBACKS: defineMetric({
+    kind: METRIC_KIND.COUNTER,
+    name: "sync.socket.http_fallbacks",
+    attributes: {},
+  }),
+  HTTP_FALLBACK_DURATION: defineMetric({
+    kind: METRIC_KIND.DISTRIBUTION,
+    name: "sync.socket.http_fallback_duration",
+    unit: METRIC_UNIT.MILLISECOND,
+    attributes: {},
+  }),
+};
+
 interface StandingSocket {
   readonly socket: TerminalSocket;
   readonly scope: Scope.Closeable;
   readonly openedAt: number;
   readonly waiting: Map<number, Deferred.Deferred<LiveSocketAnswer, SocketEnded>>;
+  heardAt: bigint;
   ended: boolean;
 }
 
@@ -83,6 +184,21 @@ export interface LiveSocketOptions {
   readonly serviceBaseUrl: string;
   readonly client: ClientIdentity;
   readonly stale: Stream.Stream<void>;
+  readonly recordProductEvent: RecordProductEvent;
+}
+
+function openingOutcome(
+  opened: TerminalSocketOpening | { readonly timedOut: true },
+): SocketOpening {
+  if ("socket" in opened) return SOCKET_OPENING.OPENED;
+
+  if ("refused" in opened) return SOCKET_OPENING.REFUSED;
+
+  return "timedOut" in opened ? SOCKET_OPENING.TIMEOUT : SOCKET_OPENING.UNREACHABLE;
+}
+
+function closeCodeOf(code: number): (typeof CLOSE_CODES)[number] {
+  return CLOSE_CODES.find((known) => known === code) ?? OTHER_CLOSE;
 }
 
 function isLiveRead(
@@ -97,12 +213,16 @@ function isLiveRead(
   );
 }
 
-function isHeldRead(url: URL): boolean {
-  if (url.searchParams.get(LIVE_POLL.HOLD) === LIVE_POLL.UNHELD) return false;
+const readTrace = Schema.decodeUnknownOption(liveSocketTraceSchema);
 
-  return (
-    url.searchParams.has(LIVE_POLL.AFTER) || (url.searchParams.get(LIVE_POLL.SYNC) ?? "") !== ""
-  );
+function askTrace({ headers }: HttpClientRequest.HttpClientRequest): Pick<LiveSocketAsk, "trace"> {
+  const spanned = Option.map(HttpTraceContext.w3c(headers), ({ traceId, spanId, sampled }) => ({
+    sentryTrace: `${traceId}-${spanId}-${sampled ? "1" : "0"}`,
+  }));
+
+  const trace = readTrace(sendTraceOf(headers) ?? Option.getOrUndefined(spanned));
+
+  return Option.isSome(trace) ? { trace: trace.value } : {};
 }
 
 function responseOf(
@@ -128,9 +248,37 @@ export function liveSocketClient(
     const serviceOrigin = new URL(options.serviceBaseUrl).origin;
     const address = `${socketOrigin}${LIVE_SOCKET.PATH}?${new URLSearchParams(clientHeaders(options.client))}`;
     const scope = yield* Effect.scope;
+    const telemetry = yield* SyncTelemetry;
     const standings = new Set<StandingSocket>();
     let connection: Connection = NO_CONNECTION;
+    let fellBackAt: bigint | undefined;
     let nextId = 0;
+    let connected = false;
+    let outage: { readonly since: bigint; attempts: number } | undefined;
+
+    const disconnected = Effect.map(Clock.monotonicTimeNanos, (since) => {
+      if (!connected) return;
+      connected = false;
+      outage = { since, attempts: 0 };
+      options.recordProductEvent(PRODUCT_EVENT.SYNC_DISCONNECT, {});
+    });
+
+    const reconnected = Effect.gen(function* () {
+      connected = true;
+
+      if (outage === undefined) return;
+      const { since, attempts } = outage;
+      outage = undefined;
+      options.recordProductEvent(PRODUCT_EVENT.SYNC_RECONNECT, {
+        attempt: productSessionCountBucket(attempts),
+        offline_seconds: productElapsedSeconds(yield* millisSince(since)),
+      });
+    });
+
+    const lost = (standing: StandingSocket) =>
+      !standing.ended && connection.kind === CONNECTION.OPEN && connection.standing === standing
+        ? disconnected
+        : Effect.void;
 
     const end = (standing: StandingSocket) =>
       Effect.gen(function* () {
@@ -151,34 +299,58 @@ export function liveSocketClient(
       });
 
     const read = (standing: StandingSocket) =>
-      Stream.runForEach(standing.socket.arrivals, (arrival) => {
-        if (!("text" in arrival)) return Effect.void;
-        const answer = readAnswer(unparsedWire(arrival.text));
+      Stream.runForEach(standing.socket.arrivals, (arrival) =>
+        Effect.gen(function* () {
+          if ("close" in arrival) {
+            telemetry.count(LIVE_SOCKET_METRIC.CLOSES, 1, {
+              code: closeCodeOf(arrival.close),
+              ended_here: standing.ended,
+            });
 
-        if (Result.isFailure(answer)) return Effect.void;
-        const waiting = standing.waiting.get(answer.success.id);
-        standing.waiting.delete(answer.success.id);
+            return yield* lost(standing);
+          }
 
-        return waiting === undefined ? Effect.void : Deferred.succeed(waiting, answer.success);
-      }).pipe(Effect.ensuring(end(standing)));
+          standing.heardAt = yield* Clock.monotonicTimeNanos;
+
+          if (!("text" in arrival)) return;
+          const answer = readAnswer(unparsedWire(arrival.text));
+
+          if (Result.isFailure(answer)) return;
+          const waiting = standing.waiting.get(answer.success.id);
+          standing.waiting.delete(answer.success.id);
+
+          if (waiting !== undefined) yield* Deferred.succeed(waiting, answer.success);
+        }),
+      ).pipe(Effect.ensuring(end(standing)));
 
     const open = Effect.gen(function* () {
       const socketScope = yield* Scope.fork(scope);
+      const askedAt = yield* Clock.monotonicTimeNanos;
 
       const opened = yield* Scope.provide(
         openedUnderCredential(options.credential, options.openSocket, address).pipe(
           Effect.timeoutOrElse({
             duration: LIVE_SOCKET_BOUNDS.OPEN_WITHIN,
-            orElse: () => Effect.succeed({ unreachable: true } as const),
+            orElse: () => Effect.succeed({ timedOut: true } as const),
           }),
         ),
         socketScope,
       );
 
+      const outcome = openingOutcome(opened);
+
+      telemetry.distribution(LIVE_SOCKET_METRIC.OPEN_DURATION, yield* millisSince(askedAt), {
+        outcome,
+      });
+
+      if (outcome !== SOCKET_OPENING.OPENED) {
+        telemetry.count(LIVE_SOCKET_METRIC.OPEN_FAILURES, 1, { outcome });
+      }
+
       if (!("socket" in opened)) {
         yield* Scope.close(socketScope, Exit.void);
 
-        return undefined;
+        return { credentialRefused: "refused" in opened && opened.refused === UNAUTHORIZED };
       }
 
       const standing: StandingSocket = {
@@ -186,13 +358,14 @@ export function liveSocketClient(
         scope: socketScope,
         openedAt: yield* Clock.currentTimeMillis,
         waiting: new Map(),
+        heardAt: yield* Clock.monotonicTimeNanos,
         ended: false,
       };
 
       standings.add(standing);
       yield* Effect.forkIn(read(standing), scope);
 
-      return standing;
+      return { standing };
     });
 
     const askable = (standing: StandingSocket | undefined, now: number) =>
@@ -204,25 +377,42 @@ export function liveSocketClient(
 
     const openNext = (opening: Connection) =>
       Effect.gen(function* () {
+        if (outage !== undefined) outage.attempts += 1;
         const opened = yield* open;
 
         if (connection !== opening) {
-          if (opened !== undefined) yield* end(opened);
+          if ("standing" in opened) yield* end(opened.standing);
 
           return;
         }
 
-        if (opened !== undefined) {
-          connection = { kind: CONNECTION.OPEN, standing: opened };
+        if ("standing" in opened) {
+          connection = { kind: CONNECTION.OPEN, standing: opened.standing };
+          yield* reconnected;
+
+          if (fellBackAt !== undefined) {
+            telemetry.distribution(
+              LIVE_SOCKET_METRIC.HTTP_FALLBACK_DURATION,
+              yield* millisSince(fellBackAt),
+              {},
+            );
+            fellBackAt = undefined;
+          }
 
           return;
         }
 
+        if (!opened.credentialRefused) yield* disconnected;
         const now = yield* Clock.currentTimeMillis;
         connection = {
           kind: CONNECTION.HTTP,
           until: now + Duration.toMillis(LIVE_SOCKET_BOUNDS.HTTP_AFTER_FAILED_OPEN),
         };
+
+        if (fellBackAt === undefined) {
+          fellBackAt = yield* Clock.monotonicTimeNanos;
+          telemetry.count(LIVE_SOCKET_METRIC.HTTP_FALLBACKS, 1, {});
+        }
       }).pipe(
         Effect.ensuring(
           Effect.sync(() => {
@@ -281,7 +471,11 @@ export function liveSocketClient(
 
     yield* Effect.forkScoped(Stream.runForEach(options.stale, () => reopen));
 
-    const ask = (standing: StandingSocket, url: URL) =>
+    const ask = (
+      standing: StandingSocket,
+      request: HttpClientRequest.HttpClientRequest,
+      url: URL,
+    ) =>
       Effect.gen(function* () {
         const path = `${url.pathname}${url.search}`;
         const id = nextId++;
@@ -289,10 +483,12 @@ export function liveSocketClient(
 
         if (standing.ended) return yield* Effect.fail(new SocketEnded());
         standing.waiting.set(id, answered);
-        const asked: LiveSocketAsk = { id, path };
+        const asked: LiveSocketAsk = { id, path, ...askTrace(request) };
         yield* standing.socket.send({ text: JSON.stringify(asked) });
 
-        const within = isHeldRead(url)
+        const held = isHeldRead(url);
+
+        const within = held
           ? LIVE_SOCKET_BOUNDS.ANSWER_WITHIN.HELD
           : LIVE_SOCKET_BOUNDS.ANSWER_WITHIN.USUAL;
 
@@ -300,7 +496,18 @@ export function liveSocketClient(
           Effect.mapError((): SocketEnded | SocketStalled => new SocketEnded()),
           Effect.timeoutOrElse({
             duration: within,
-            orElse: () => Effect.andThen(end(standing), Effect.fail(new SocketStalled())),
+            orElse: () =>
+              Effect.gen(function* () {
+                telemetry.count(LIVE_SOCKET_METRIC.STALLS, 1, { held });
+                const silentFor = yield* millisSince(standing.heardAt);
+
+                if (silentFor >= Duration.toMillis(LIVE_SOCKET_BOUNDS.DEAD_AFTER_SILENT)) {
+                  yield* lost(standing);
+                  yield* end(standing);
+                }
+
+                return yield* Effect.fail(new SocketStalled());
+              }),
           }),
           Effect.ensuring(Effect.sync(() => standing.waiting.delete(id))),
         );
@@ -311,24 +518,15 @@ export function liveSocketClient(
         const standing = yield* socketFor;
 
         if (standing === undefined) return yield* http.execute(request);
-        const asked = yield* Effect.result(ask(standing, url));
+        const asked = yield* Effect.result(ask(standing, request, url));
 
         if (Result.isSuccess(asked) && asked.success.status !== UNAUTHORIZED) {
           return responseOf(request, asked.success);
         }
 
-        if (Result.isFailure(asked) && asked.failure instanceof SocketStalled) {
-          return yield* Effect.fail(
-            new HttpClientError.HttpClientError({
-              reason: new HttpClientError.TransportError({
-                request,
-                description: "The live socket gave no answer in time",
-              }),
-            }),
-          );
-        }
+        const stalled = Result.isFailure(asked) && asked.failure instanceof SocketStalled;
 
-        yield* end(standing);
+        if (!stalled) yield* end(standing);
 
         return yield* http.execute(request);
       });

@@ -3,6 +3,7 @@ import {
   type Credential,
   type CredentialProvider,
   credentialsOf,
+  HARNESSES_DRAWN,
   keysOf,
   plansOf,
 } from "./agent-credentials-model.js";
@@ -226,4 +227,31 @@ export function providerUsage(
     usedPercent,
     attention: usedPercent >= (next.plan.stopAtPercent ?? FULL_PERCENT) - NEAR_PERCENT,
   };
+}
+
+export function planInUse(
+  answer: Pick<ProviderKeysAnswer, "subscriptions">,
+  provider: CredentialProvider,
+  now: number,
+): SubscriptionKeySummary | undefined {
+  const plans = plansOf(answer, provider).filter((plan) => PAYING_STATUSES.includes(plan.status));
+
+  return plans.find((plan) => hasRoom(plan, now)) ?? plans[0];
+}
+
+export interface PlanRing {
+  readonly provider: CredentialProvider;
+  readonly usedPercent: number;
+}
+
+export function planRings(
+  answer: Pick<ProviderKeysAnswer, "subscriptions">,
+  now: number,
+): readonly PlanRing[] {
+  return HARNESSES_DRAWN.flatMap((provider) => {
+    const plan = planInUse(answer, provider, now);
+    const usedPercent = plan === undefined ? undefined : fullestPercent(plan, now);
+
+    return usedPercent === undefined ? [] : [{ provider, usedPercent }];
+  });
 }

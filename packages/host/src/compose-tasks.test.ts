@@ -919,7 +919,7 @@ it.effect.each(PLATFORMS)(
       yield* relaunched.listed();
       yield* relaunched.settled;
 
-      assert.deepEqual(answered, { taskId: INVITES });
+      assert.deepEqual(answered, { taskId: INVITES, waiting: true });
       assert.equal(waiting?.activeTaskId, INVITES, "the task stands open while it waits");
       assert.equal(
         waiting?.tasks.some((row) => row.id === INVITES),
@@ -957,8 +957,9 @@ it.effect(
         runsOn: { machine: AGENT_MACHINE.DEVICE, deviceId: "6f0c1d0e-6b1a-4d43-9a49-2b7b6f1f0a11" },
       } as const;
 
-      yield* call("TASKS_START", { ...asked, quiet: true });
+      const answered = yield* call("TASKS_START", { ...asked, quiet: true });
 
+      assert.deepEqual(answered, { taskId: INVITES });
       assert.deepEqual(service.createRequests, [{ ...asked, id: INVITES }]);
     }),
 );

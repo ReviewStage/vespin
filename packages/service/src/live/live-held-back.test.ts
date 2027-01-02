@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
-import { Database } from "@repo/database/core/query";
+import { Database, type DatabaseServices } from "@repo/database/core/query";
 import { member } from "@repo/database/schemas/auth";
 import { taskSection } from "@repo/database/schemas/task-section";
 import { SyncListener } from "@repo/database/sync/listener";
@@ -17,7 +17,11 @@ import { LookLane, type LookLaneService } from "../sync/lane.js";
 import { SyncTail, syncTail } from "../sync/tail.js";
 import { Sync } from "../sync/watch.js";
 import { idsOf, openUser } from "../testing/live-asks.js";
+import { sentMetrics } from "../testing/sent-metrics.js";
+import { recordingSentry } from "../testing/sentry-transport.js";
+import { answerMeasured, MEASURED_READ } from "./answer-span.js";
 import { liveDeltaParts } from "./live-delta-parts.js";
+import { WithheldHealedAt } from "./live-read-binding.js";
 import { sidebarRead } from "./reads/sidebar.js";
 
 const COALESCE = Duration.millis(100);
@@ -245,6 +249,34 @@ it.layer(getTestDB())("a change committed while an older transaction is open", (
     );
   }
 
+  it.effect("reports the lag from hearing its commit to answering it", () =>
+    Effect.gen(function* () {
+      const sentry = recordingSentry();
+
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const { ask, committed, heldBack, transactions, wait } = yield* instance;
+          const reader = yield* openReader;
+          const read = { ...sidebarRead, ...answerMeasured(MEASURED_READ.MESSAGES) };
+          const { next: past } = yield* ask(reader, "", read);
+          const waiting = yield* wait(reader, past, read);
+          yield* heldBack(reader, OPEN_FOR);
+          yield* transactions(OPEN_FOR);
+          yield* committed(reader);
+          yield* TestClock.adjust(COALESCE);
+          yield* Fiber.join(waiting);
+        }),
+      ).pipe(Effect.provide(sentry.layer));
+
+      assert.deepEqual(
+        sentMetrics(sentry).flatMap(({ name, value }) =>
+          name === "app.live.answer_ms" ? [value] : [],
+        ),
+        [Duration.toMillis(COALESCE)],
+      );
+    }),
+  );
+
   it.effect("is not looked for as rows of a table read on any topic settle", () =>
     Effect.scoped(
       Effect.gen(function* () {
@@ -376,6 +408,97 @@ it.layer(getTestDB())("a change committed while an older transaction is open", (
         yield* committed(reader);
         yield* TestClock.adjust(COALESCE);
         assert.deepEqual((yield* Fiber.join(waiting)).ids, [quiet]);
+      }),
+    ),
+  );
+});
+
+const unrelated = Effect.fnUntraced(function* (userId: string) {
+  const sql = yield* SqlClient.SqlClient;
+
+  yield* sql`
+    insert into sync_log (txid, table_name, key, topics)
+    values (pg_current_xact_id()::text::bigint, 'messages', '[{"id":"m-1"}]'::jsonb,
+      ${JSON.stringify([[TOPIC.ACCOUNT, userId]])}::jsonb)`;
+});
+
+const STIRS: readonly {
+  readonly on: string;
+  readonly stir: (
+    on: Instance,
+    userId: string,
+  ) => Effect.Effect<unknown, unknown, DatabaseServices>;
+  readonly looks: number;
+}[] = [
+  {
+    on: "a commit on its own topic that moved none of its tables",
+    stir: (_, userId) => unrelated(userId),
+    looks: 0,
+  },
+  {
+    on: "a commit the tail cannot be read for",
+    stir: ({ failing }) => Ref.set(failing, true),
+    looks: 1,
+  },
+  {
+    on: "a change of its own an older transaction still holds back",
+    stir: ({ heldBack }, userId) => heldBack(userId, OPEN_FOR * 4),
+    looks: 1,
+  },
+];
+
+it.layer(getTestDB())("a waiting delta read", (it) => {
+  for (const { on: what, stir, looks: taken } of STIRS) {
+    it.effect(
+      `takes ${taken === 0 ? "no turn" : "one turn"} in the look lane on ${what}, and still answers its next change`,
+      () =>
+        Effect.scoped(
+          Effect.gen(function* () {
+            const on = yield* instance;
+            const { ask, asked, committed, failing, heldBack, looks, transactions, wait } = on;
+            const reader = yield* openReader;
+            const { next: past } = yield* ask(reader, "");
+            const waiting = yield* wait(reader, past);
+
+            yield* stir(on, reader);
+            yield* committed(reader);
+            yield* TestClock.adjust(COALESCE);
+            yield* Effect.repeat(Queue.take(asked), { times: taken });
+            yield* transactions(1);
+            assert.equal((yield* Ref.get(looks)).length, taken);
+            assert.equal(waiting.pollUnsafe(), undefined);
+
+            yield* Ref.set(failing, false);
+            const id = yield* heldBack(reader, 1);
+            yield* transactions(2);
+            yield* committed(reader);
+            yield* TestClock.adjust(COALESCE);
+            assert.deepEqual((yield* Fiber.join(waiting)).ids, [id]);
+            assert.equal((yield* Ref.get(looks)).length, taken + 1);
+          }),
+        ),
+    );
+  }
+
+  it.effect("looks again once the log passes where withheld rows healed, with no row moved", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { ask, committed, looks, transactions, wait } = yield* instance;
+        const reader = yield* openReader;
+        const { delta } = sidebarRead;
+        assert.ok(delta !== undefined);
+        const read = { ...sidebarRead, delta: { ...delta, withheld: () => ({}) } };
+        const { next: past } = yield* ask(reader, "", read);
+
+        const waiting = yield* wait(reader, past, read).pipe(
+          Effect.provideService(WithheldHealedAt, Number(past) + OPEN_FOR),
+        );
+
+        yield* transactions(OPEN_FOR);
+        yield* committed(reader);
+        yield* TestClock.adjust(COALESCE);
+        yield* Fiber.join(waiting);
+        assert.equal((yield* Ref.get(looks)).length, 1);
       }),
     ),
   );

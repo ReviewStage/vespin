@@ -1,5 +1,6 @@
 import { CUT_PART_WORDS, THOUGHT_LINE } from "@repo/features/agent-parts";
 import { AGENT_TODO_STATUS, type AgentTodoStatus } from "@repo/features/agent-wire";
+import { PRODUCT_SCROLL_LIST } from "@repo/features/analytics";
 import { CHAT_PIECE } from "@repo/features/chat-picture-places";
 import { CHAT_SIDE } from "@repo/features/chat-place";
 import type { EmojiToneOf } from "@repo/features/emoji-model";
@@ -64,8 +65,9 @@ import { BUBBLE_PADDING, BUBBLE_SHARE, Bubble, BubbleHead, chatRunOf } from "./c
 import { chatMessageMenu } from "./chat-message-menu-model.js";
 import { ChatReactionPickSheet } from "./chat-reaction-offers.js";
 import { chatReactionGroups } from "./chat-reaction-offers-model.js";
-import { ChipMarkView, MarkImage, useChipMarkOf } from "./chip-mark.js";
+import { ChipMarkView, MarkImage } from "./chip-mark.js";
 import { CHIP_MARK } from "./chip-mark-model.js";
+import { useChipMark } from "./chip-marks-held.js";
 import {
   ASK_SEEN_REACH,
   LATEST_REACH,
@@ -142,6 +144,7 @@ import { readingSides } from "./reading-width.js";
 import { RecycledRow, useRecycledRow, useRecycledRowState } from "./recycled-row.js";
 import type { MessageReminded } from "./reminder-mark.js";
 import type { LongPressGroup } from "./row-menu-model.js";
+import { scrollBegan } from "./scroll-watch.js";
 import { chatAnswerParts, type OptionMediaDoors, optionMedia } from "./settled-ask.js";
 import { useStackSideInset } from "./stack-side-inset.js";
 import {
@@ -1066,13 +1069,15 @@ function AskInCallPlace({
 
 function CalledMark({ called }: { readonly called: CalledAgent }) {
   const colors = useColors();
-  const markOf = useChipMarkOf();
   const size = useScaledSize(MARK_SIZE.SMALL_GLYPH);
   const { agentId, harness } = called;
 
+  const agentMark = useChipMark(
+    agentId === undefined ? undefined : { kind: ENTITY_KIND.AGENT, agentId },
+  );
+
   const mark =
-    (agentId === undefined ? undefined : markOf({ kind: ENTITY_KIND.AGENT, agentId })) ??
-    (harness === undefined ? undefined : { kind: CHIP_MARK.HARNESS, harness });
+    agentMark ?? (harness === undefined ? undefined : { kind: CHIP_MARK.HARNESS, harness });
 
   return mark === undefined ? null : <ChipMarkView mark={mark} size={size} colors={colors} />;
 }
@@ -3628,10 +3633,14 @@ export function AgentTranscript({
     lookForAsk();
   }, [keepPlace, settleReveal, hasRows, lookForAsk]);
 
-  const onScrollBegin = useCallback(() => {
-    intend({ kind: SCROLL_EVENT.READER_DRAGGED });
-    setReached(true);
-  }, [intend]);
+  const onScrollBegin = useCallback(
+    (event: NativeSyntheticEvent<NativeScrollEvent>) => {
+      scrollBegan(PRODUCT_SCROLL_LIST.TRANSCRIPT, event);
+      intend({ kind: SCROLL_EVENT.READER_DRAGGED });
+      setReached(true);
+    },
+    [intend],
+  );
 
   const olderNow = useRef(older);
   useEffect(() => {

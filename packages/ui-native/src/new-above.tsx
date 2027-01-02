@@ -122,7 +122,7 @@ export const SCROLLING = {
 
 export type ListNarrowing = readonly (string | boolean | undefined)[];
 
-export function sameNarrowing(a: ListNarrowing, b: ListNarrowing): boolean {
+function sameNarrowing(a: ListNarrowing, b: ListNarrowing): boolean {
   return a.length === b.length && a.every((value, at) => value === b[at]);
 }
 

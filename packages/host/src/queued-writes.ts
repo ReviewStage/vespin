@@ -1,5 +1,5 @@
 import { WRITE_UNTAKEN, type WriteUntaken } from "@repo/features/keyed-write";
-import type { Refused, Written } from "@repo/sync";
+import type { QueuedWriteName, Refused, Written } from "@repo/sync";
 import { hostMintedId } from "@repo/wire/host-ids";
 
 export const TASK_QUEUED_WRITE = {
@@ -11,7 +11,7 @@ export const TASK_QUEUED_WRITE = {
   WRITE_SECTION: "tasks.writeSection",
   EDIT_DESCRIPTION: "tasks.editDescription",
   RESTORE_DESCRIPTION: "tasks.restoreDescription",
-} as const;
+} as const satisfies Readonly<Record<string, QueuedWriteName>>;
 
 export interface WriteAnswers<Answer> {
   readonly kept: Answer;

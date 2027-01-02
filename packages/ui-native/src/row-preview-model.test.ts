@@ -538,6 +538,30 @@ describe("previewTree hover card layout", () => {
       "Teammate invitations",
     ]);
 
+    const managerThread = previewTree(
+      threadPreview({
+        title: "Who reviews #128?",
+        messages: [
+          {
+            id: "message-1",
+            writer: "iOS engineer",
+            agent: true,
+            harness: MODEL_PROVIDER.ANTHROPIC,
+            face: {
+              character: MANAGER_FACE_CHARACTER.CAT,
+              color: MANAGER_FACE_COLOR.BLUE,
+              emoji: "📱",
+            },
+            at: 1_000,
+            words: "Merge it now?",
+          },
+        ],
+      }),
+      PREVIEW_LOOK,
+    );
+
+    expect(facesIn(managerThread.root).map(({ letter }) => letter)).toEqual(["📱"]);
+
     const pr = pullRequestChipPreview({ page: PAGE, standing: STANDING, synced: SYNCED });
 
     expect(pr).toBeDefined();

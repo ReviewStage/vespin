@@ -41,6 +41,7 @@ import {
   declaredWrite,
   type EntityPool,
   type FieldChange,
+  type QueuedWriteName,
   ROW_GONE,
   type WriteDeclaration,
   type Written,
@@ -175,7 +176,7 @@ export const MESSAGE_QUEUED_WRITE = {
   CHAT_EDIT: "messages.chatEdit",
   CHAT_REACT: "messages.chatReact",
   CHAT_PIN: "messages.chatPin",
-} as const;
+} as const satisfies Readonly<Record<string, QueuedWriteName>>;
 
 const UNANSWERED = { failure: AGENT_CALL_FAILURE.UNANSWERED } as const;
 

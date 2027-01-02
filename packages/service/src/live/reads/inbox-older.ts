@@ -11,6 +11,7 @@ import {
   type OlderItemsPast,
 } from "../../inbox/inbox-store.js";
 import { instantParam } from "../../sync/live-param.js";
+import { inboxMarkTopics } from "../../sync/reader-topics.js";
 import { bindLiveRead } from "../live-read-binding.js";
 import { LIVE_SCOPE } from "../live-scope.js";
 import { itemsReaderOf, settledFromAdmitted } from "./inbox-items.js";
@@ -53,7 +54,11 @@ function namedWorkspace(workspaceId: string | undefined): string | undefined {
 export const inboxOlderRead = bindLiveRead(INBOX_OLDER_READ, {
   scope: { of: LIVE_SCOPE.ITEMS },
   reads: [...INBOX_THREAD_TABLES, ...TASK_LIST_READS],
-  topics: ({ userId }) => [[TOPIC.ACCOUNT, userId]],
+  topics: ({ userId }) => [
+    [TOPIC.ACCOUNT, userId],
+    [TOPIC.ACCOUNT_TASK_READ, userId],
+    ...inboxMarkTopics(userId),
+  ],
   statements: (params, reached) => {
     const reader = itemsReaderOf(params, reached);
     const keys = keysOf(params.pageKeys);

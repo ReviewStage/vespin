@@ -1,9 +1,6 @@
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
 import { type MemberDatabase, memberDb } from "@repo/database/core/scoped-db";
-import {
-  keepManagerPhotoBackground,
-  type ManagerPhotoFile,
-} from "@repo/database/models/agent-store";
+import { keepManagerPhotoBackground } from "@repo/database/models/agent-store";
 import { AGENT_KIND } from "@repo/features/agent-wire";
 import { INBOX_IMAGE_TYPE } from "@repo/features/inbox-wire";
 import { HTTP_METHOD } from "@repo/wire";
@@ -45,11 +42,7 @@ import {
   presignClientUpload,
 } from "../storage/client-uploads.js";
 import { type AccountResolving, reachedAgentById } from "./agent-reach.js";
-import {
-  type ManagerPhoto,
-  type ManagerPhotoRefused,
-  treatedManagerPhoto,
-} from "./manager-photo.js";
+import { type ManagerPhotoRefused, normalizedManagerPhoto } from "./manager-photo.js";
 import { MANAGER_PHOTO_FUNCTION } from "./manager-photo-function.js";
 
 const MAX_BODY_BYTES = 16_384;
@@ -132,12 +125,6 @@ const uploadEndpoint = /* @__PURE__ */ Effect.fn("web/managerPhotoUpload")(funct
   );
 });
 
-const storedPhoto = (bytes: Uint8Array, { width, height }: ManagerPhoto) =>
-  Effect.map(
-    putAttachment(bytes, INBOX_IMAGE_TYPE.WEBP),
-    (stored): ManagerPhotoFile => ({ stored, width, height }),
-  );
-
 const keptPhoto = (
   db: MemberDatabase,
   agentId: string,
@@ -162,7 +149,7 @@ const keptPhoto = (
       const store = yield* BlobStore;
       const originalDroppedNowOrByPurge = Effect.ignore(store.delete([blobKey]));
 
-      const photo = yield* treatedManagerPhoto(bytes.value).pipe(
+      const photo = yield* normalizedManagerPhoto(bytes.value).pipe(
         Effect.tapError(() => originalDroppedNowOrByPurge),
       );
 
@@ -170,8 +157,9 @@ const keptPhoto = (
         db,
         agentId,
         contentType: INBOX_IMAGE_TYPE.WEBP,
-        dark: yield* storedPhoto(photo.dark, photo),
-        light: yield* storedPhoto(photo.light, photo),
+        stored: yield* putAttachment(photo.bytes, INBOX_IMAGE_TYPE.WEBP),
+        width: photo.width,
+        height: photo.height,
       });
 
       yield* originalDroppedNowOrByPurge;
