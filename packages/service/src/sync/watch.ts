@@ -14,7 +14,7 @@ export interface SyncWatch {
   readonly heardAt: Effect.Effect<Option.Option<bigint>>;
 }
 
-export interface WatchOptions {
+interface WatchOptions {
   readonly awaitListener?: boolean;
 }
 
