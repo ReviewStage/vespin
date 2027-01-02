@@ -155,7 +155,7 @@ export function fieldKind<Row extends object>(
   };
 }
 
-export type Confirmation = (txid: string) => Effect.Effect<void>;
+export type Confirmation = (txid: string) => Effect.Effect<boolean>;
 
 export const ROWS_IN_COLLECTION = "collection";
 
