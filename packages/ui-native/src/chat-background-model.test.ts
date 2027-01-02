@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { CHAT_BACKGROUND_FILL, photoTreatment } from "./chat-background-model.js";
+import { CHAT_BACKGROUND_FILL } from "./chat-background-model.js";
 import { BRAND_COLOR } from "./tokens/brand-colors.js";
 
 const READABLE = 4.5;
@@ -72,28 +72,20 @@ test.each(["DARK", "LIGHT"] as const)(
   },
 );
 
-test.each(["DARK", "LIGHT"] as const)(
-  "%s words read over an original photo of any color",
-  (theme) => {
-    const scrim = photoTreatment({ dark: "original", light: "original" }, theme)?.scrim ?? "";
-    const inks = [BRAND_COLOR[theme].TEXT_BODY, BRAND_COLOR[theme].TEXT_MUTED];
+test.each(["DARK", "LIGHT"] as const)("%s words read over a photo of any color", (theme) => {
+  const { SCRIM } = CHAT_BACKGROUND_FILL[theme];
+  const inks = [BRAND_COLOR[theme].TEXT_BODY, BRAND_COLOR[theme].TEXT_MUTED];
 
-    for (const extreme of ["#000000", "#ffffff", "#ff0000", "#00ff00", "#0000ff"]) {
-      const shown = lightOf(laidOver(scrim, rgbOf(extreme)));
+  for (const extreme of ["#000000", "#ffffff", "#ff0000", "#00ff00", "#0000ff"]) {
+    const shown = lightOf(laidOver(SCRIM, rgbOf(extreme)));
 
-      expect(PHOTO_COLORS[theme](shown), extreme).toBe(true);
+    expect(PHOTO_COLORS[theme](shown), extreme).toBe(true);
 
-      for (const ink of inks) {
-        expect(
-          contrast(luminance(lightOf(rgbOf(ink))), luminance(shown)),
-          `${ink} on ${extreme}`,
-        ).toBeGreaterThanOrEqual(READABLE);
-      }
+    for (const ink of inks) {
+      expect(
+        contrast(luminance(lightOf(rgbOf(ink))), luminance(shown)),
+        `${ink} on ${extreme}`,
+      ).toBeGreaterThanOrEqual(READABLE);
     }
-  },
-);
-
-test("a photo toned when it was stored is drawn as it is", () => {
-  expect(photoTreatment({ dark: "toned-dark", light: "toned-light" }, "DARK")).toBeUndefined();
-  expect(photoTreatment({ dark: "toned-dark", light: "toned-light" }, "LIGHT")).toBeUndefined();
+  }
 });

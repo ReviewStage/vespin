@@ -1,7 +1,6 @@
 import { PICTURE_OWNER } from "@repo/features/picture-source-wire";
 import type { ManagerPhotoBackground } from "@repo/wire/agents";
 import { useEffect, useState } from "react";
-import { useColorScheme } from "react-native";
 import { useHostActs } from "../host/host-provider.js";
 import { serviceFile } from "../service-file.js";
 
@@ -15,8 +14,7 @@ export function useManagerPhotoFile(
   photo: ManagerPhotoBackground | undefined,
 ): string | undefined {
   const acts = useHostActs();
-  const dark = useColorScheme() === "dark";
-  const pictureId = dark ? photo?.dark : photo?.light;
+  const pictureId = photo?.dark;
   const [held, setHeld] = useState<HeldFile | undefined>(undefined);
 
   useEffect(() => {
