@@ -5,28 +5,52 @@ type SaidItem = Extract<TranscriptItem, { kind: typeof TRANSCRIPT_ITEM.SAID }>;
 
 export const CARD_GAP = SPACE_OFF_GRID.S7;
 
-export type LandedEdges = { readonly top: number; readonly bottom: number };
+export type LandedEdges = {
+  readonly top: number;
+  readonly bottom: number;
+  readonly marginTop: number;
+  readonly marginBottom: number;
+};
 
-const ROW_EDGES: LandedEdges = { top: SPACE.S1, bottom: SPACE.S1 };
+type LandedLook = { readonly channel: boolean; readonly bubbles: boolean };
+
+const { WRITER_GAP, RUN_GAP, LANDED_ROOM } = LAYOUT_SIZE.MESSAGE;
 
 export function lineOpens(item: SaidItem): boolean {
   return (!item.received || item.sender !== undefined) && !item.joinsAbove;
 }
 
-export function landedEdges(
-  item: TranscriptItem,
-  look: { readonly channel: boolean; readonly bubbles: boolean },
-): LandedEdges {
-  if (item.kind !== TRANSCRIPT_ITEM.SAID) return ROW_EDGES;
+function drawnAsCard(item: SaidItem, look: LandedLook): boolean {
+  return item.card !== undefined && !(item.channel !== undefined && look.channel);
+}
+
+function gapAbove(item: TranscriptItem, look: LandedLook): number {
+  if (item.kind !== TRANSCRIPT_ITEM.SAID) return SPACE.S1;
+
+  if (drawnAsCard(item, look)) return CARD_GAP;
 
   const inChannel = item.channel !== undefined && look.channel;
-
-  if (item.card !== undefined && !inChannel) return { top: CARD_GAP, bottom: SPACE.S1 };
-
   const opens = inChannel || look.bubbles ? !item.joinsAbove : lineOpens(item);
 
+  return opens ? WRITER_GAP : RUN_GAP;
+}
+
+function roomIn(gap: number): number {
+  return gap >= WRITER_GAP ? LANDED_ROOM.OPEN : LANDED_ROOM.JOINED;
+}
+
+export function landedEdges(
+  item: TranscriptItem,
+  below: TranscriptItem | undefined,
+  look: LandedLook,
+): LandedEdges {
+  const top = gapAbove(item, look);
+  const padded = item.kind !== TRANSCRIPT_ITEM.SAID || drawnAsCard(item, look);
+
   return {
-    top: opens ? LAYOUT_SIZE.MESSAGE.WRITER_GAP : LAYOUT_SIZE.MESSAGE.RUN_GAP,
-    bottom: 0,
+    top,
+    bottom: padded ? SPACE.S1 : 0,
+    marginTop: -roomIn(top),
+    marginBottom: below === undefined ? -LANDED_ROOM.OPEN : -roomIn(gapAbove(below, look)),
   };
 }

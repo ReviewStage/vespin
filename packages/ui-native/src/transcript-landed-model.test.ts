@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { LAYOUT_SIZE } from "./tokens/space.js";
-import { landedEdges } from "./transcript-landed-model.js";
+import { type LandedEdges, landedEdges } from "./transcript-landed-model.js";
 import { TRANSCRIPT_ITEM, type TranscriptItem } from "./transcript-model.js";
 
 type SaidItem = Extract<TranscriptItem, { kind: typeof TRANSCRIPT_ITEM.SAID }>;
 
-const { WRITER_GAP, RUN_GAP } = LAYOUT_SIZE.MESSAGE;
+const { WRITER_GAP } = LAYOUT_SIZE.MESSAGE;
 
 const CHANNEL = { channel: true, bubbles: false };
 
@@ -30,14 +30,32 @@ function said(over: Partial<SaidItem> = {}): TranscriptItem {
   };
 }
 
-describe("the highlight on a message the transcript lands on", () => {
-  it("leaves out the gap the row holds above its message", () => {
-    const channel = { name: "Release manager", manager: true, userId: undefined };
-    const unnamed = said({ sender: undefined });
+const channel = { name: "Release manager", manager: true, userId: undefined };
 
-    expect(landedEdges(said({ channel }), CHANNEL)).toEqual({ top: WRITER_GAP, bottom: 0 });
-    expect(landedEdges(said({ channel, joinsAbove: true }), CHANNEL).top).toBe(RUN_GAP);
-    expect(landedEdges(unnamed, LINES).top).toBe(RUN_GAP);
-    expect(landedEdges(unnamed, BUBBLES).top).toBe(WRITER_GAP);
+function reach(edges: LandedEdges) {
+  return { top: edges.top + edges.marginTop, bottom: edges.bottom + edges.marginBottom };
+}
+
+describe("the highlight on a message the transcript lands on", () => {
+  it("sits evenly around a message that stands alone", () => {
+    const alone = landedEdges(said({ channel }), said({ channel }), CHANNEL);
+
+    expect(alone).toMatchObject({ top: WRITER_GAP, bottom: 0 });
+    expect(alone.marginTop).toBe(alone.marginBottom);
+    expect(alone.marginTop).toBeLessThan(0);
+  });
+
+  it.each([
+    ["a run in a channel", said({ channel }), said({ channel, joinsAbove: true }), CHANNEL],
+    ["two writers in a channel", said({ channel }), said({ channel }), CHANNEL],
+    ["a run of lines", said(), said({ joinsAbove: true }), LINES],
+    ["an unnamed line", said(), said({ sender: undefined }), LINES],
+    ["a run of bubbles", said(), said({ joinsAbove: true }), BUBBLES],
+  ])("never overlaps the next message's in %s", (_, message, below, look) => {
+    const over = -reach(landedEdges(message, below, look)).bottom;
+    const next = reach(landedEdges(below, undefined, look)).top;
+
+    expect(over).toBeGreaterThan(0);
+    expect(over).toBeLessThanOrEqual(next);
   });
 });

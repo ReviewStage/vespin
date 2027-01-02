@@ -291,7 +291,7 @@ const styles = StyleSheet.create({
     position: "absolute",
     left: SPACE.S4,
     right: SPACE.S4,
-    margin: -SPACE.S2,
+    marginHorizontal: -SPACE.S2,
     borderRadius: RADIUS.L,
   },
   row: { paddingHorizontal: SPACE.S4, paddingVertical: SPACE.S1 },
@@ -3246,7 +3246,11 @@ export type TranscriptReveal =
   | { readonly callId: string; readonly serial: number }
   | { readonly messageId: string; readonly serial: number };
 
-type LandedRow = { readonly key: string; readonly serial: number };
+type LandedRow = {
+  readonly key: string;
+  readonly serial: number;
+  readonly below: TranscriptItem | undefined;
+};
 
 const Landed = createContext<LandedRow | undefined>(undefined);
 
@@ -3272,7 +3276,7 @@ const TranscriptCell = memo(function TranscriptCell({
       {landed !== undefined && key === landed.key ? (
         <LandedWash
           key={landed.serial}
-          edges={landedEdges(item, {
+          edges={landedEdges(item, landed.below, {
             channel: drawing.channel !== undefined,
             bubbles: drawing.look === TRANSCRIPT_LOOK.BUBBLES,
           })}
@@ -3768,7 +3772,13 @@ export function AgentTranscript({
     if ("callId" in reveal) {
       sentTo.current = reveal.callId;
       settled.current = false;
-    } else setLanded({ key: itemKey(row), serial: reveal.serial });
+    } else {
+      setLanded({
+        key: itemKey(row),
+        serial: reveal.serial,
+        below: itemsNow.current[index + 1],
+      });
+    }
 
     const frame =
       wholeAtEnd || reveal === openedOn ? undefined : requestAnimationFrame(() => revealRow(index));
