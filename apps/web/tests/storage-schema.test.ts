@@ -107,7 +107,6 @@ const DECLARED_TABLES = [
   "invitation",
   "jwks",
   "later_item",
-  "live_activity",
   "mac_app_icon",
   "machine_command",
   "machine_command_ask",
