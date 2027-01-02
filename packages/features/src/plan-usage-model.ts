@@ -87,12 +87,16 @@ export function countsForPlan(plan: SubscriptionKeySummary, window: PlanUsage): 
     : window.model === undefined;
 }
 
+export function windowAt(window: PlanUsage, now: number): PlanUsage {
+  return window.resetsAt !== undefined && window.resetsAt <= now
+    ? { ...window, usedPercent: 0 }
+    : window;
+}
+
 export function fullestPercent(plan: SubscriptionKeySummary, now: number): number | undefined {
   const used = planWindows(plan)
     .filter((window) => countsForPlan(plan, window))
-    .map(({ resetsAt, usedPercent }) =>
-      resetsAt !== undefined && resetsAt <= now ? 0 : usedPercent,
-    );
+    .map((window) => windowAt(window, now).usedPercent);
 
   return used.length === 0 ? undefined : Math.max(...used);
 }

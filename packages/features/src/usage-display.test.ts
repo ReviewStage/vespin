@@ -85,6 +85,22 @@ describe("usageDisplay", () => {
     ).toEqual(["anthropic:10080"]);
   });
 
+  it("reads a window as unused from its reset on, until a new reading comes", () => {
+    const rowAt = (now: number) =>
+      usageDisplay(
+        {
+          subscriptions: [
+            { ...CLAUDE, usageWindows: [{ usedPercent: 100, windowMins: WEEK, resetsAt: NOW }] },
+          ],
+        },
+        {},
+        now,
+      ).windows[0]?.row;
+
+    expect(rowAt(NOW - 1)).toMatchObject({ usedPercent: 100, full: true });
+    expect(rowAt(NOW)).toMatchObject({ usedPercent: 0, full: false });
+  });
+
   it("puts placed providers first, skips ones it does not know, and keeps the rest in order", () => {
     const { providers, windows } = shown({
       usageProviderOrder: JSON.stringify(["google", "unknown", "google"]),
