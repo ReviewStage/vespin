@@ -206,8 +206,8 @@ const COLLECTED_DATA = {
   OtherUserContent: [DATA_PURPOSE.APP],
   ProductInteraction: [DATA_PURPOSE.ANALYTICS],
   CrashData: [DATA_PURPOSE.APP],
-  PerformanceData: [DATA_PURPOSE.APP],
-  OtherDiagnosticData: [DATA_PURPOSE.APP],
+  PerformanceData: [DATA_PURPOSE.APP, DATA_PURPOSE.ANALYTICS],
+  OtherDiagnosticData: [DATA_PURPOSE.APP, DATA_PURPOSE.ANALYTICS],
 } as const;
 
 type CollectedData = {
