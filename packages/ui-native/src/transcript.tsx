@@ -273,6 +273,8 @@ const BODY_STEP = SPACE.S6;
 
 const CONTENT_EDGE = SPACE.S3;
 
+const CARD_GAP = SPACE_OFF_GRID.S7;
+
 const styles = StyleSheet.create({
   chatWorking: { flexDirection: "row", alignItems: "center", paddingVertical: SPACE_OFF_GRID.S2_5 },
   chatWorkingSeat: {
@@ -288,16 +290,14 @@ const styles = StyleSheet.create({
   emptyHost: { flex: 1 },
   landed: {
     position: "absolute",
-    top: 0,
-    bottom: 0,
-    left: 0,
-    right: 0,
-    marginHorizontal: SPACE.S2,
+    left: SPACE.S4,
+    right: SPACE.S4,
+    margin: -SPACE.S2,
     borderRadius: RADIUS.L,
   },
   row: { paddingHorizontal: SPACE.S4, paddingVertical: SPACE.S1 },
   message: { paddingHorizontal: SPACE.S4 },
-  cardRow: { gap: SPACE_OFF_GRID.S1_5, paddingTop: SPACE_OFF_GRID.S7 },
+  cardRow: { gap: SPACE_OFF_GRID.S1_5, paddingTop: CARD_GAP },
   cardContent: { gap: SPACE_OFF_GRID.S1_5 },
   undelivered: { alignSelf: "flex-start", paddingTop: SPACE.S1 },
   atEnd: { alignSelf: "flex-end" },
@@ -2411,6 +2411,14 @@ function BubbleSaid({ item, drawing }: { readonly item: SaidItem; readonly drawi
   );
 }
 
+function lineName(item: SaidItem): string | undefined {
+  return item.received ? item.sender : SENT_BY_YOU;
+}
+
+function lineOpens(item: SaidItem): boolean {
+  return lineName(item) !== undefined && !item.joinsAbove;
+}
+
 function LineSaid({ item, drawing }: { readonly item: SaidItem; readonly drawing: RowDrawing }) {
   const { writers } = drawing;
   const bleed = item.card === undefined ? MESSAGE_BLEED : rowBleed(inset(0));
@@ -2439,8 +2447,8 @@ function LineSaid({ item, drawing }: { readonly item: SaidItem; readonly drawing
 
   if (drawing.look === TRANSCRIPT_LOOK.BUBBLES) return <BubbleSaid item={item} drawing={drawing} />;
 
-  const name = item.received ? item.sender : SENT_BY_YOU;
-  const opens = name !== undefined && !item.joinsAbove;
+  const name = lineName(item);
+  const opens = lineOpens(item);
   const subject = item.app === true && opens ? item.head : undefined;
   const userId = item.received ? item.by : undefined;
   const width = rowWidth(drawing.column) - MESSAGE_SEAT;
@@ -3271,7 +3279,9 @@ const TranscriptCell = memo(function TranscriptCell({
   return (
     <RecycledRow value={key}>
       {landed !== undefined && key === landed.key ? (
-        <LandedWash key={landed.serial}>{row}</LandedWash>
+        <LandedWash key={landed.serial} edges={landedEdges(item, drawing)}>
+          {row}
+        </LandedWash>
       ) : lift !== undefined ? (
         <Lifted key={key} lift={lift}>
           {row}
@@ -3301,7 +3311,37 @@ const LANDED_MS = { HOLD: 1200, FADE: 460 } as const;
 
 const LANDED_ALPHA = "2e";
 
-function LandedWash({ children }: { readonly children: ReactNode }) {
+type LandedEdges = { readonly top: number; readonly bottom: number };
+
+const ROW_EDGES: LandedEdges = { top: SPACE.S1, bottom: SPACE.S1 };
+
+function landedEdges(item: TranscriptItem, drawing: RowDrawing): LandedEdges {
+  if (item.kind !== TRANSCRIPT_ITEM.SAID) return ROW_EDGES;
+
+  const inChannel = item.channel !== undefined && drawing.channel !== undefined;
+
+  if (item.card !== undefined && !inChannel) {
+    return { top: CARD_GAP, bottom: SPACE.S1 };
+  }
+
+  const opens =
+    inChannel || drawing.look === TRANSCRIPT_LOOK.BUBBLES
+      ? !item.joinsAbove
+      : lineOpens(saidByManager(item, drawing.writers?.managerName));
+
+  return {
+    top: opens ? LAYOUT_SIZE.MESSAGE.WRITER_GAP : LAYOUT_SIZE.MESSAGE.RUN_GAP,
+    bottom: 0,
+  };
+}
+
+function LandedWash({
+  edges,
+  children,
+}: {
+  readonly edges: LandedEdges;
+  readonly children: ReactNode;
+}) {
   const colors = useColors();
   const reduceMotion = useReduceMotion();
   const [light] = useState(() => new Animated.Value(1));
@@ -3326,6 +3366,7 @@ function LandedWash({ children }: { readonly children: ReactNode }) {
         pointerEvents="none"
         style={[
           styles.landed,
+          edges,
           { backgroundColor: `${colors.ACCENT}${LANDED_ALPHA}`, opacity: light },
         ]}
       />
