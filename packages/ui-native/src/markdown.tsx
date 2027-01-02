@@ -62,8 +62,9 @@ import {
   PictureSetProvider,
   useCopyWords,
   useKeptGroups,
+  useMediaView,
   usePicturesView,
-  usePictureView,
+  VIEWED_KIND,
 } from "./held-menu.js";
 import {
   inlineChipDrop,
@@ -178,6 +179,7 @@ const THUMBNAIL_CORNER = RADIUS_OFF_GRID.BADGE;
 const PICTURE_CHIP_HINT = {
   OPENS: "Opens full screen",
   READS_AGAIN: "Reads the picture again",
+  READS_VIDEO_AGAIN: "Reads the video again",
 } as const;
 
 const MARKER_WIDTH = 1.4;
@@ -603,12 +605,30 @@ function PictureChip({ name, drawing }: { readonly name: string; readonly drawin
   const picture = drawing.wordPicture(name);
   const source = usePictureRef(picture?.source);
   const drawn = useRef<ComponentRef<typeof View>>(null);
-  const show = usePictureView(source == null ? source : pictureUri(source), name, drawn);
+  const video = picture?.video === true;
+  const uri = source == null ? undefined : pictureUri(source);
+
+  const headers =
+    video && source != null && !Predicate.isString(source) ? source.headers : undefined;
+
+  const viewed = useMemo(
+    () =>
+      uri === undefined
+        ? undefined
+        : { kind: video ? VIEWED_KIND.VIDEO : VIEWED_KIND.PICTURE, source: uri, headers },
+    [uri, headers, video],
+  );
+
+  const view = useMediaView(viewed, name, drawn);
   const unread = source === null;
-  const onPress = unread ? picture?.onRetry : show;
+  const onPress = unread ? picture?.onRetry : view === undefined ? undefined : () => view();
 
   const groups = useKeptGroups(
-    source == null ? undefined : { kind: KEPT_KIND.PICTURE, source: pictureUri(source), name },
+    uri === undefined
+      ? undefined
+      : video
+        ? { kind: KEPT_KIND.VIDEO, source: headers === undefined ? uri : { uri, headers }, name }
+        : { kind: KEPT_KIND.PICTURE, source: uri, name },
   );
 
   const markSize = ROLE_SIZE.ROW_LINE * fontScale;
@@ -621,13 +641,15 @@ function PictureChip({ name, drawing }: { readonly name: string; readonly drawin
         <Press
           onPress={onPress}
           disabled={onPress === undefined}
-          accessibilityRole="imagebutton"
+          accessibilityRole={video ? "button" : "imagebutton"}
           accessibilityLabel={unread ? unreadWords(name) : name}
           accessibilityHint={
             onPress === undefined
               ? undefined
               : unread
-                ? PICTURE_CHIP_HINT.READS_AGAIN
+                ? video
+                  ? PICTURE_CHIP_HINT.READS_VIDEO_AGAIN
+                  : PICTURE_CHIP_HINT.READS_AGAIN
                 : PICTURE_CHIP_HINT.OPENS
           }
           testID="markdown-picture-chip"
@@ -641,12 +663,12 @@ function PictureChip({ name, drawing }: { readonly name: string; readonly drawin
             },
           ]}
         >
-          {source != null ? (
+          {source != null && !video ? (
             <LoaderImage drawn={drawn} source={source} fit={PICTURE_FIT.COVER} style={thumbnail} />
           ) : (
-            <View style={[thumbnail, styles.pending]}>
+            <View ref={drawn} collapsable={false} style={[thumbnail, styles.pending]}>
               <ChipSymbol
-                glyph={unread ? GLYPH.FAILED : GLYPH.IMAGE}
+                glyph={unread ? GLYPH.FAILED : video ? GLYPH.PLAY : GLYPH.IMAGE}
                 size={markSize}
                 color={colors.TEXT_MUTED}
               />
@@ -857,7 +879,9 @@ function collectOpenings(
         });
       }
     } else if (run.kind === MARKDOWN_RUN.PICTURE) {
-      const ref = drawing.wordPicture(run.name)?.source;
+      const picture = drawing.wordPicture(run.name);
+      const ref = picture?.source;
+      const video = picture?.video === true;
       const view = drawing.viewPictures;
 
       if (ref != null && view !== undefined) {
@@ -871,7 +895,9 @@ function collectOpenings(
               view(
                 [
                   {
+                    kind: video ? VIEWED_KIND.VIDEO : VIEWED_KIND.PICTURE,
                     source: pictureUri(source),
+                    headers: video && !Predicate.isString(source) ? source.headers : undefined,
                     title: run.name,
                     subtitle: undefined,
                     caption: undefined,
@@ -1916,6 +1942,7 @@ type MarkdownProps = {
 
 export interface MarkdownWordPicture {
   readonly source: PictureRef | null | undefined;
+  readonly video?: boolean | undefined;
   readonly onRetry?: (() => void) | undefined;
 }
 

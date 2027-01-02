@@ -188,7 +188,6 @@ import {
   type SaidCard,
   type SaidFile,
   type SaidHead,
-  type SaidPicture,
   SHOWN_MEDIA,
   type ShownMedia,
   type SlackMark,
@@ -791,9 +790,7 @@ function ChannelSaid({
                           width={width}
                           stripBleed={MESSAGE_BLEED}
                           wordPictures={item.wordPictures}
-                          wordPicture={(name) =>
-                            wordPictureOf(drawing, item.wordPictures?.get(name))
-                          }
+                          wordPicture={(name) => wordPictureOf(drawing, item, name)}
                           after={lastWords ? editedAfter(item, sender.name, drawing) : undefined}
                         />
                       </PictureOriginProvider>
@@ -1694,7 +1691,7 @@ function OpeningCard({
             onOpenLink={drawing.onOpenLink}
             width={rowWidth(drawing.column) - SPACE.S6}
             wordPictures={item.wordPictures}
-            wordPicture={(name) => wordPictureOf(drawing, item.wordPictures?.get(name))}
+            wordPicture={(name) => wordPictureOf(drawing, item, name)}
           />
           {item.body === undefined ? null : <OriginBody body={item.body} />}
         </View>
@@ -1964,13 +1961,26 @@ function sentFileRetry(
 
 function wordPictureOf(
   drawing: RowDrawing,
-  picture: SaidPicture | undefined,
+  item: SaidItem,
+  name: string,
 ): MarkdownWordPicture | undefined {
+  const picture = item.wordPictures?.get(name);
+
   if (picture === undefined) return undefined;
+  const { video } = picture;
+
+  if (video?.base64 !== undefined) {
+    return {
+      source: sentFileSource(drawing, item.place.row, video),
+      onRetry: sentFileRetry(drawing, item.place.row, video),
+      video: true,
+    };
+  }
 
   return {
     source: picture.url ?? saidSource(drawing, picture.pictureId),
     onRetry: picture.pictureId === undefined ? undefined : retryOf(drawing, picture.pictureId),
+    video: video !== undefined,
   };
 }
 
@@ -2395,9 +2405,7 @@ function BubbleSaid({ item, drawing }: { readonly item: SaidItem; readonly drawi
                     onOpenLink={drawing.onOpenLink}
                     width={bubbleWordsWidth(drawing.column)}
                     wordPictures={item.wordPictures}
-                    wordPicture={(picture) =>
-                      wordPictureOf(drawing, item.wordPictures?.get(picture))
-                    }
+                    wordPicture={(picture) => wordPictureOf(drawing, item, picture)}
                   />
                 </PictureOriginProvider>
               </MessageWords>
@@ -2511,7 +2519,7 @@ function LineSaid({ item, drawing }: { readonly item: SaidItem; readonly drawing
                   width={width}
                   stripBleed={MESSAGE_BLEED}
                   wordPictures={item.wordPictures}
-                  wordPicture={(picture) => wordPictureOf(drawing, item.wordPictures?.get(picture))}
+                  wordPicture={(picture) => wordPictureOf(drawing, item, picture)}
                 />
               </PictureOriginProvider>
             </MessageWords>
@@ -2928,7 +2936,7 @@ function wordsMedia(item: SaidItem, words: string, drawing: RowDrawing): readonl
   return markdownMedia(
     words,
     { repository: drawing.repository ?? null, typed: true, pictures: item.wordPictures },
-    { wordPicture: (name) => wordPictureOf(drawing, item.wordPictures?.get(name)) },
+    { wordPicture: (name) => wordPictureOf(drawing, item, name) },
   );
 }
 

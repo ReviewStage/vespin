@@ -156,3 +156,15 @@ it("reads the pictures and videos written in a message in the order they stand",
     { kind: "video", name: "Recording", caption: undefined },
   ]);
 });
+
+it("lists a video named in the words as a video", () => {
+  const listed = markdownMedia(
+    "See [File: clip.mp4]",
+    { repository: null, typed: true, pictures: new Set(["clip.mp4"]) },
+    { wordPicture: () => ({ source: "file:///cache/clip.mp4", video: true }) },
+  );
+
+  expect(listed).toEqual([
+    { kind: VIEWED_KIND.VIDEO, source: "file:///cache/clip.mp4", name: "clip.mp4" },
+  ]);
+});

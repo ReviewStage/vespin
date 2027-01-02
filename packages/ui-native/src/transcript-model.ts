@@ -1031,17 +1031,33 @@ export interface SaidPicture {
   readonly url: string | undefined;
   readonly pictureId: string | undefined;
   readonly size?: MediaSize | undefined;
+  readonly video?: SaidFile | undefined;
 }
 
-function saidPictures(chips: readonly MessageFileChip[]): readonly SaidPicture[] {
+function isPictureChip(file: MessageFileChip): boolean {
+  return PICTURE_TYPES.has(file.mediaType);
+}
+
+function isInlineChip(file: MessageFileChip): boolean {
+  return isPictureChip(file) || isVideoType(file.mediaType);
+}
+
+function saidPictures(
+  chips: readonly MessageFileChip[],
+  drawn: (file: MessageFileChip) => boolean,
+): readonly SaidPicture[] {
   return chips.flatMap((file, index): SaidPicture[] =>
-    PICTURE_TYPES.has(file.mediaType)
+    drawn(file)
       ? [
           {
             key: String(index),
             name: file.name,
-            url: file.pictureId === undefined && file.url !== "" ? file.url : undefined,
+            url:
+              isPictureChip(file) && file.pictureId === undefined && file.url !== ""
+                ? file.url
+                : undefined,
             pictureId: file.pictureId,
+            ...(isPictureChip(file) ? undefined : { video: saidFile(file, index) }),
             ...(file.width === undefined || file.height === undefined
               ? undefined
               : { size: { width: file.width, height: file.height } }),
@@ -1101,27 +1117,29 @@ function saidSize(file: FileChip, base64: string): string {
   return words === undefined ? sizeLabel(base64) : linesLabel(words);
 }
 
-function saidFiles(chips: readonly MessageFileChip[]): readonly SaidFile[] {
-  return chips.flatMap((file, index): SaidFile[] => {
-    if (PICTURE_TYPES.has(file.mediaType)) return [];
-    const base64 = chipBase64(file);
-    const kept = base64 === "" ? undefined : base64;
+function saidFile(file: MessageFileChip, index: number): SaidFile {
+  const base64 = chipBase64(file);
+  const kept = base64 === "" ? undefined : base64;
 
-    return [
-      {
-        key: String(index),
-        name: file.name,
-        mediaType: file.mediaType,
-        base64: kept,
-        size: kept === undefined ? undefined : saidSize(file, kept),
-      },
-    ];
-  });
+  return {
+    key: String(index),
+    name: file.name,
+    mediaType: file.mediaType,
+    base64: kept,
+    size: kept === undefined ? undefined : saidSize(file, kept),
+  };
+}
+
+function saidFiles(
+  chips: readonly MessageFileChip[],
+  drawn: (file: MessageFileChip) => boolean,
+): readonly SaidFile[] {
+  return chips.flatMap((file, index) => (drawn(file) ? [] : [saidFile(file, index)]));
 }
 
 const PERSON_FILES: MarkedPicturesOf<MessageFileChip> = {
   nameOf: (file) => file.name,
-  isPicture: (file) => PICTURE_TYPES.has(file.mediaType),
+  isPicture: isInlineChip,
   renamed: (file, name) => ({ ...file, name }),
 };
 
@@ -1133,8 +1151,8 @@ function personSaid(
 
   return {
     drawn: marked.words === words ? undefined : marked.words,
-    ...placedPictures(marked.words, saidPictures(marked.files), true),
-    files: saidFiles(marked.files),
+    ...placedPictures(marked.words, saidPictures(marked.files, isInlineChip), true),
+    files: saidFiles(marked.files, isInlineChip),
   };
 }
 
@@ -1286,7 +1304,10 @@ function saidItem(
   const drawn =
     agentMessageOf(line) === undefined
       ? personSaid(shown, chips)
-      : { ...placedPictures(shown, saidPictures(chips), false), files: saidFiles(chips) };
+      : {
+          ...placedPictures(shown, saidPictures(chips, isPictureChip), false),
+          files: saidFiles(chips, isPictureChip),
+        };
 
   return {
     ...base,
@@ -1326,8 +1347,8 @@ function originItem(
     ...base,
     kind: TRANSCRIPT_ITEM.SAID,
     words,
-    ...placedPictures(words, saidPictures(messageFileChips(line)), false),
-    files: saidFiles(messageFileChips(line)),
+    ...placedPictures(words, saidPictures(messageFileChips(line), isPictureChip), false),
+    files: saidFiles(messageFileChips(line), isPictureChip),
     sender: undefined,
     received: true,
     by: undefined,
@@ -2771,7 +2792,10 @@ function chatSaidFiles(
 ): PlacedPictures & { readonly files: readonly SaidFile[] } {
   const chips = files.map(chatFileChip);
 
-  return { ...placedPictures(words, saidPictures(chips), false), files: saidFiles(chips) };
+  return {
+    ...placedPictures(words, saidPictures(chips, isPictureChip), false),
+    files: saidFiles(chips, isPictureChip),
+  };
 }
 
 interface ChatWork {
@@ -3527,12 +3551,19 @@ export interface ShownFile {
   readonly file: SaidFile;
 }
 
+function allSaidPictures(
+  item: Pick<SaidItem, "pictures" | "wordPictures">,
+): readonly SaidPicture[] {
+  return [...(item.pictures ?? []), ...(item.wordPictures?.values() ?? [])];
+}
+
 export function shownFiles(items: readonly TranscriptItem[]): readonly ShownFile[] {
   return items.flatMap((item) =>
     item.kind === TRANSCRIPT_ITEM.SAID
-      ? (item.files ?? []).flatMap((file) =>
-          file.base64 === undefined ? [] : [{ message: item.place.row, file }],
-        )
+      ? [
+          ...(item.files ?? []),
+          ...allSaidPictures(item).flatMap(({ video }) => (video === undefined ? [] : [video])),
+        ].flatMap((file) => (file.base64 === undefined ? [] : [{ message: item.place.row, file }]))
       : [],
   );
 }
@@ -3564,13 +3595,25 @@ function saidMedia(
   ];
 }
 
-function keptIds(media: readonly ShownMedia[]): readonly string[] {
+type MediaId = Pick<ShownMedia, "id" | "kind">;
+
+function saidMediaIds(item: SaidItem): readonly MediaId[] {
+  return [
+    ...saidMedia(item),
+    ...allSaidPictures(item).map(({ pictureId, video }) => ({
+      id: pictureId,
+      kind: video === undefined ? SHOWN_MEDIA.PICTURE : SHOWN_MEDIA.VIDEO,
+    })),
+  ];
+}
+
+function keptIds(media: readonly MediaId[]): readonly string[] {
   return media.flatMap(({ id }) => (id === undefined ? [] : [id]));
 }
 
 function mediaIds(
   items: readonly TranscriptItem[],
-  idsOf: (media: readonly ShownMedia[]) => readonly string[],
+  idsOf: (media: readonly MediaId[]) => readonly string[],
 ): readonly string[] {
   return items.flatMap((item) => {
     if (item.kind === TRANSCRIPT_ITEM.MEDIA) return idsOf(item.media);
@@ -3579,14 +3622,7 @@ function mediaIds(
       return [...(item.appIcon === undefined ? [] : [item.appIcon]), ...idsOf(item.answered)];
     }
 
-    if (item.kind === TRANSCRIPT_ITEM.SAID) {
-      return [
-        ...idsOf(saidMedia(item)),
-        ...[...(item.pictures ?? []), ...(item.wordPictures?.values() ?? [])].flatMap(
-          ({ pictureId }) => (pictureId === undefined ? [] : [pictureId]),
-        ),
-      ];
-    }
+    if (item.kind === TRANSCRIPT_ITEM.SAID) return idsOf(saidMediaIds(item));
 
     return [];
   });
@@ -3599,13 +3635,13 @@ export function shownPictureIds(items: readonly TranscriptItem[]): readonly stri
 }
 
 export function shownRecordingIds(items: readonly TranscriptItem[]): readonly string[] {
-  const recordings = (media: readonly ShownMedia[]) =>
+  const recordings = (media: readonly MediaId[]) =>
     media.flatMap(({ id, kind }) => (kind === SHOWN_MEDIA.VIDEO && id !== undefined ? [id] : []));
 
   return items.flatMap((item) => {
     if (item.kind === TRANSCRIPT_ITEM.MEDIA) return recordings(item.media);
 
-    if (item.kind === TRANSCRIPT_ITEM.SAID) return recordings(saidMedia(item));
+    if (item.kind === TRANSCRIPT_ITEM.SAID) return recordings(saidMediaIds(item));
 
     return item.kind === TRANSCRIPT_ITEM.CALL ? recordings(item.answered) : [];
   });
@@ -3664,10 +3700,12 @@ export function saidPicturesByName(
 ): ReadonlyMap<string, SaidPicture> {
   const byName = new Map<string, SaidPicture>();
 
-  for (const [name, picture] of item.wordPictures ?? []) byName.set(name, picture);
+  for (const [name, picture] of item.wordPictures ?? []) {
+    if (picture.video === undefined) byName.set(name, picture);
+  }
 
   for (const picture of item.pictures ?? []) {
-    if (!byName.has(picture.name)) byName.set(picture.name, picture);
+    if (picture.video === undefined && !byName.has(picture.name)) byName.set(picture.name, picture);
   }
 
   return byName;

@@ -39,7 +39,10 @@ import {
   saidFileNames,
   saidPicturesByName,
   sentByAgentIds,
+  shownFiles,
   shownMediaIds,
+  shownPictureIds,
+  shownRecordingIds,
   TRANSCRIPT_ITEM,
   TRANSCRIPT_NOTICE,
   type TranscriptItem,
@@ -406,6 +409,41 @@ describe("a member's picture in a Manager's chat", () => {
     const pictures = row?.kind === TRANSCRIPT_ITEM.SAID ? row.wordPictures : undefined;
 
     expect(pictures?.get("screen.png")?.size).toEqual({ width: 1280, height: 800 });
+  });
+
+  it("places a sent video in the words, and leaves a document beside them", () => {
+    const message: ManagerChatLiveMessage = {
+      ...said(13),
+      authorKind: MANAGER_CHAT_AUTHOR.PERSON,
+      authorUserId: TEAMMATE.userId,
+      authorName: TEAMMATE.name,
+      text: "See [File: inline.mp4]",
+      attachments: [
+        { name: "inline.mp4", mediaType: "video/mp4", url: "data:video/mp4;base64,AAAA" },
+        { id: "video-2", mediaType: "video/mp4", name: "kept.mp4" },
+        {
+          name: "notes.pdf",
+          mediaType: "application/pdf",
+          url: "data:application/pdf;base64,AAAA",
+        },
+      ],
+    };
+
+    const items = rowsOf([message]);
+    const [row] = items;
+
+    expect(row?.kind).toBe(TRANSCRIPT_ITEM.SAID);
+
+    if (row?.kind !== TRANSCRIPT_ITEM.SAID) return;
+
+    expect(row.drawn).toBe("[File: kept.mp4] See [File: inline.mp4]");
+    expect([...(row.wordPictures?.keys() ?? [])].toSorted()).toEqual(["inline.mp4", "kept.mp4"]);
+    expect(row.pictures).toEqual([]);
+    expect(row.files?.map((file) => file.name)).toEqual(["notes.pdf"]);
+    expect(shownFiles(items).map(({ file }) => file.name)).toEqual(["notes.pdf", "inline.mp4"]);
+    expect(shownRecordingIds(items)).toEqual(["video-2"]);
+    expect(shownPictureIds(items)).toEqual([]);
+    expect(saidPicturesByName(row).size).toBe(0);
   });
 
   it("keeps an inline picture as a file pill when edited and saves its marker unescaped", () => {

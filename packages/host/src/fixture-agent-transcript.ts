@@ -83,6 +83,13 @@ const EXPIRED_INVITES = {
   url: "data:text/plain;base64,ZW1haWwsZXhwaXJlZAprYXRoZXJpbmVAZXhhbXBsZS5jb20sMjAyNi0xMS0wMgptYXJjb0BleGFtcGxlLmNvbSwyMDI2LTExLTA1Cg==",
 } as const;
 
+const EXPIRED_LINK_RECORDING = {
+  type: "file",
+  mediaType: MP4_TYPE,
+  filename: "expired-link.mp4",
+  url: `data:${MP4_TYPE};base64,${FIXTURE_VIDEO_MP4}`,
+} as const;
+
 const INVITE_PAGE = {
   type: "file",
   mediaType: AGENT_ATTACHMENT_TYPE.PNG,
@@ -470,9 +477,9 @@ function transcriptMessages(
     asked(
       "fixture-invites-resend-ask",
       startedAt + 70 * MINUTE,
-      "Add a way to resend an invite that expired.",
+      "[File: expired-link.mp4] Add a way to resend an invite that expired.",
       reader,
-      [EXPIRED_INVITES],
+      [EXPIRED_INVITES, EXPIRED_LINK_RECORDING],
     ),
     asked(
       "fixture-invites-resend-keep",
