@@ -24,6 +24,7 @@ const LAUNCH_ARGUMENT = {
   HOLD_TASKS_READ: "holdTasksRead",
   RESET_CREDITS: "resetCredits",
   PROVIDER_ACCOUNTS: "providerAccounts",
+  MODEL_FALLBACK: "modelFallback",
   DESCRIPTION_DIAGRAM: "descriptionDiagram",
   PULL_REQUEST_CHIPS: "pullRequestChips",
   MACHINE_CHIPS: "machineChips",
@@ -109,6 +110,7 @@ export interface FixtureScenario {
   readonly holdTasksRead: boolean;
   readonly resetCredits: boolean;
   readonly providerAccounts: boolean;
+  readonly modelFallback: boolean;
   readonly descriptionDiagram: boolean;
   readonly refusesWrites: boolean;
   readonly offline: boolean;
@@ -320,6 +322,7 @@ export function launchFixtureScenario(): FixtureScenario {
     holdTasksRead: launchHoldsTasksRead(),
     resetCredits: launchSaysTrue(LAUNCH_ARGUMENT.RESET_CREDITS),
     providerAccounts: launchSaysTrue(LAUNCH_ARGUMENT.PROVIDER_ACCOUNTS),
+    modelFallback: launchSaysTrue(LAUNCH_ARGUMENT.MODEL_FALLBACK),
     descriptionDiagram: launchSaysTrue(LAUNCH_ARGUMENT.DESCRIPTION_DIAGRAM),
     refusesWrites: launchSaysTrue(LAUNCH_ARGUMENT.REFUSE_WRITES),
     offline: launchSaysTrue(LAUNCH_ARGUMENT.OFFLINE),

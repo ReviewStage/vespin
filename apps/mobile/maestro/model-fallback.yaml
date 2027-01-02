@@ -1,0 +1,72 @@
+appId: dev.vespin.ios
+tags: [agents, managers]
+---
+- launchApp:
+    clearState: true
+    arguments:
+      fixture: inbox
+      providerAccounts: "true"
+      modelFallback: "true"
+- runFlow:
+    file: subflows/tab.yaml
+    env:
+      TAB: Agents
+- extendedWaitUntil:
+    visible: "Chief of Staff"
+    timeout: 30000
+- runFlow:
+    file: subflows/tree-row.yaml
+    env:
+      ROW: "Docs manager"
+- tapOn: "Docs manager"
+- extendedWaitUntil:
+    visible:
+      id: "agent-title-menu"
+    timeout: 15000
+- tapOn:
+    id: "agent-title-menu"
+- extendedWaitUntil:
+    visible: "Settings…"
+    timeout: 10000
+- tapOn: "Settings…"
+- scrollUntilVisible:
+    element: "Effort"
+    direction: DOWN
+    centerElement: true
+- waitForAnimationToEnd
+- takeScreenshot: model-fallback-settings
+- launchApp:
+    clearState: true
+    arguments:
+      fixture: inbox
+      providerAccounts: "true"
+      modelFallback: "true"
+- runFlow:
+    file: subflows/tab.yaml
+    env:
+      TAB: Agents
+- extendedWaitUntil:
+    visible: "Chief of Staff"
+    timeout: 30000
+- runFlow:
+    file: subflows/tree-row.yaml
+    env:
+      ROW: "Alerts manager"
+- tapOn: "Alerts manager"
+- extendedWaitUntil:
+    visible:
+      id: "agent-model-chip"
+    timeout: 15000
+- waitForAnimationToEnd
+- takeScreenshot: model-fallback-chip
+- tapOn:
+    id: "agent-model-chip"
+- extendedWaitUntil:
+    visible: "Search models"
+    timeout: 10000
+- runFlow:
+    when:
+      visible: "Done"
+    file: subflows/raise-sheet.yaml
+- waitForAnimationToEnd
+- takeScreenshot: model-fallback-sheet
