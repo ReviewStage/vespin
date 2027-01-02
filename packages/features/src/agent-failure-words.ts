@@ -121,6 +121,12 @@ function claudePlanRefusedByOrgWords(holder: string | undefined): string {
     : `${holder}'s organization turned off Claude subscription access for Claude Code; an Anthropic admin can turn it back on, or ${holder} can add an API key in Settings`;
 }
 
+function keyRefusedWords(holder: string | undefined, rule: string): string {
+  return holder === undefined
+    ? `your API key was refused or cannot be read; ${rule}, so replace yours in Settings with one from its dashboard`
+    : `${holder}'s API key was refused or cannot be read; ${rule}, so ${holder} can replace it in Settings with one from its dashboard`;
+}
+
 export function agentFailureWords(
   failure: AgentFailure,
   holder: string | undefined,
@@ -136,6 +142,10 @@ export function agentFailureWords(
 
   if (failure === AGENT_FAILURE.MODEL_NOT_IN_PLAN && spec?.modelNotInPlan !== undefined) {
     return spec.modelNotInPlan;
+  }
+
+  if (failure === AGENT_FAILURE.PROVIDER_KEY && spec?.keyRule !== undefined) {
+    return keyRefusedWords(holder, spec.keyRule);
   }
 
   if (holder !== undefined && failure === AGENT_FAILURE.PROVIDER_KEY) {
