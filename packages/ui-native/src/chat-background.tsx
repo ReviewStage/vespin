@@ -4,7 +4,7 @@ import { createContext, type ReactNode, useContext } from "react";
 import { StyleSheet, useColorScheme, View } from "react-native";
 import { useIncreaseContrast, useReduceTransparency } from "./accessibility.js";
 import { CardSurfaceProvider } from "./card.js";
-import { CHAT_BACKGROUND_FILL, photoTreatment } from "./chat-background-model.js";
+import { CHAT_BACKGROUND_FILL, CHAT_PHOTO_BLUR_RADIUS } from "./chat-background-model.js";
 import { pictureUri, usePictureEvents, usePictureRef } from "./picture-source.js";
 import { ReplayPrivate } from "./replay-private.js";
 import { useColors } from "./tokens/colors.js";
@@ -47,7 +47,7 @@ export function ChatBackground({
   readonly photo: { readonly dark: string; readonly light: string };
 }) {
   const theme = useTheme();
-  const treatment = photoTreatment(photo, theme);
+  const { SCRIM } = useBackgroundFill();
 
   const source = usePictureRef({
     pictureId: theme === "DARK" ? photo.dark : photo.light,
@@ -66,14 +66,12 @@ export function ChatBackground({
         cachePolicy="memory"
         recyclingKey={uri}
         contentFit="cover"
-        blurRadius={treatment?.blurRadius ?? 0}
+        blurRadius={CHAT_PHOTO_BLUR_RADIUS}
         style={StyleSheet.absoluteFill}
         onError={() => events?.failed(uri)}
         accessible={false}
       />
-      {treatment === undefined ? null : (
-        <View style={[StyleSheet.absoluteFill, { backgroundColor: treatment.scrim }]} />
-      )}
+      <View style={[StyleSheet.absoluteFill, { backgroundColor: SCRIM }]} />
     </ReplayPrivate>
   );
 }

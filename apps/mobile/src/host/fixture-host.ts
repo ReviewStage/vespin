@@ -162,10 +162,7 @@ import {
   viewChoicesAppState,
   viewChoicesKept,
 } from "@repo/host/fixture-inbox";
-import {
-  FIXTURE_MANAGER_PHOTO,
-  FIXTURE_MANAGER_PHOTO_ORIGINAL,
-} from "@repo/host/fixture-manager-photo";
+import { FIXTURE_MANAGER_PHOTO } from "@repo/host/fixture-manager-photo";
 import { FIXTURE_IDS } from "@repo/host/fixture-stage";
 import { POOL_INDEX, POOL_KIND } from "@repo/host/pool-rows";
 import { SETUP_AUDIENCE, setupPlaceStored } from "@repo/settings";
@@ -1253,8 +1250,6 @@ export function stageFixture(state: FixtureState, scenario: Partial<FixtureScena
   if (scenario.arrangedSidebar) ARRANGED_SIDEBAR.add(state);
 
   if (scenario.managerPhoto) MANAGER_PHOTOS.set(state, FIXTURE_MANAGER_PHOTO);
-
-  if (scenario.managerPhotoOriginal) MANAGER_PHOTOS.set(state, FIXTURE_MANAGER_PHOTO_ORIGINAL);
 
   if (scenario.unsentSends) UNSENT_SENDS.add(state);
 
