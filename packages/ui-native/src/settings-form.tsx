@@ -86,6 +86,7 @@ import {
 import { LoadingGrace } from "./loading-grace.js";
 import { LongPressMenu } from "./long-press-menu.js";
 import {
+  AttentionDot,
   Avatar,
   ConnectAppMark,
   FailedMark,
@@ -1063,6 +1064,7 @@ export type PickOption = {
   readonly label: string;
   readonly hint?: string | undefined;
   readonly lock?: string | undefined;
+  readonly attention?: boolean | undefined;
   readonly symbol?: Glyph | undefined;
   readonly mark?: ReactNode | undefined;
   readonly lead?: ChoiceMark | undefined;
@@ -1131,14 +1133,17 @@ export function PickRows({ options, picked, onPick }: PickRowsProps) {
                   {option.label}
                 </Text>
                 {option.hint === undefined ? null : (
-                  <Text
-                    modifiers={[
-                      font({ textStyle: TYPE_ROLE.ROW_LINE }),
-                      foregroundStyle(colors.TEXT_MUTED),
-                    ]}
-                  >
-                    {option.hint}
-                  </Text>
+                  <HStack alignment="firstTextBaseline" spacing={GLYPH_GAP.COMPACT}>
+                    {option.attention === true ? <AttentionDot /> : null}
+                    <Text
+                      modifiers={[
+                        font({ textStyle: TYPE_ROLE.ROW_LINE }),
+                        foregroundStyle(colors.TEXT_MUTED),
+                      ]}
+                    >
+                      {option.hint}
+                    </Text>
+                  </HStack>
                 )}
               </VStack>
               {option.lock === undefined ? null : <PrivateMark />}

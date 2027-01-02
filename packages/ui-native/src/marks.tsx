@@ -87,6 +87,21 @@ import { tileHue } from "./workspace-tile-model.js";
 
 const FADED_OPACITY = 0.45;
 
+export function AttentionDot() {
+  const colors = useColors();
+  const size = useScaledSize(MARK_SIZE.DOT);
+
+  return (
+    <Circle
+      modifiers={[
+        frame({ width: size, height: size }),
+        foregroundStyle(colors.ATTENTION),
+        accessibilityHidden(),
+      ]}
+    />
+  );
+}
+
 export function UnreadDot({
   unread,
   faded = false,

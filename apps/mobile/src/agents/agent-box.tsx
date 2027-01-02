@@ -156,16 +156,24 @@ export function useAgentBox(id: string, agent: FollowedAgent | undefined): Agent
   const openModels = agent === undefined ? undefined : () => setShown(true);
   const pops = regular && openModels !== undefined && pick.model !== undefined;
 
-  const chosenModel =
+  const shownModel =
     pick.model === undefined
       ? undefined
-      : (pick.models.find((option) => option.id === pick.model)?.label ?? modelLabel(pick.model));
+      : (pick.fallback?.label ??
+        pick.models.find((option) => option.id === pick.model)?.label ??
+        modelLabel(pick.model));
 
   const harness = pick.model === undefined ? undefined : providerOf(pick.model);
 
   const chip =
-    chosenModel === undefined || openModels === undefined ? undefined : (
-      <MenuChip label={chosenModel} harness={harness} onOpen={openModels} testId={MODEL_CHIP_ID} />
+    shownModel === undefined || openModels === undefined ? undefined : (
+      <MenuChip
+        label={shownModel}
+        harness={harness}
+        fallback={pick.fallback?.why}
+        onOpen={openModels}
+        testId={MODEL_CHIP_ID}
+      />
     );
 
   const dismiss = () => setShown(false);
@@ -197,7 +205,7 @@ export function useAgentBox(id: string, agent: FollowedAgent | undefined): Agent
     ),
     openModels,
     modelsShown: shown,
-    modelLabel: chosenModel,
+    modelLabel: shownModel,
     modelHarness: harness,
     submenus:
       agent === undefined

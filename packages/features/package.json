@@ -326,6 +326,7 @@
     "./chatgpt-device-login-model": "./src/chatgpt-device-login-model.js",
     "./gemini-plan-login-model": "./src/gemini-plan-login-model.js",
     "./integration-status-words": "./src/integration-status-words.js",
+    "./model-fallback": "./src/model-fallback.js",
     "./model-label": "./src/model-label.js",
     "./model-search": "./src/model-search.js",
     "./posthog-proxy": "./src/posthog-proxy.js",

@@ -37,6 +37,7 @@ import { GLYPH, glyphImage } from "./glyph.js";
 import { LookIcon, PickOption as PickedOption, PickedValue } from "./glyph-label.js";
 import { useHeldSelection } from "./held-selection.js";
 import { dropPictures, type TakeDroppedPictures } from "./interactions.js";
+import { AttentionDot } from "./marks.js";
 import { replayPrivate } from "./replay-private.js";
 import { type ChoiceLook, MENU_ICON, markLook } from "./row-menu-model.js";
 import type { PickOption } from "./settings-form.js";
@@ -217,6 +218,7 @@ type PickRowProps = {
   readonly label: string;
   readonly options: readonly PickOption[];
   readonly picked: string | undefined;
+  readonly fallback?: string | undefined;
   readonly onPick: (id: string) => void;
   readonly disabled?: boolean | undefined;
 };
@@ -247,6 +249,7 @@ export function MenuPickRow({
   label,
   options,
   picked,
+  fallback,
   onPick,
   disabled: off = false,
 }: PickRowProps) {
@@ -268,12 +271,13 @@ export function MenuPickRow({
           <HStack spacing={GLYPH_GAP.COMPACT}>
             {chosen === undefined ? null : (
               <PickedValue
-                label={chosen.label}
+                label={fallback ?? chosen.label}
                 look={optionLook(chosen)}
                 ink={colors.TEXT_MUTED}
                 toneInk={toneInk}
               />
             )}
+            {fallback === undefined ? null : <AttentionDot />}
             <Image
               {...glyphImage(GLYPH.MENU_OPENS)}
               color={colors.TEXT_MUTED}

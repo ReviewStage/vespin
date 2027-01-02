@@ -10,6 +10,7 @@ import {
   AGENT_KIND,
   type ListedAgent,
   MANAGER_ROLE,
+  MODEL_FALLBACK_REASON,
   PULL_REQUEST_STATE,
 } from "@repo/features/agent-wire";
 import { AUTOMATION_SCOPE, type AutomationWorkspaceRun } from "@repo/features/automation-wire";
@@ -29,6 +30,7 @@ import {
   type GitHubTokenSummary,
   pastedTokenHint,
 } from "@repo/features/github-token-wire";
+import { harnessOfProvider } from "@repo/features/harness-spec";
 import { INBOX_REPLY } from "@repo/features/inbox-wire";
 import { laterRowOn } from "@repo/features/later-words";
 import { LIVE_READ } from "@repo/features/live-wire";
@@ -525,6 +527,37 @@ function withManagerPhoto(lists: TaskListParts, photo: ManagerPhotoBackground): 
     ...lists,
     taskAgents: agents.map((agent) => (plain(agent) ? { ...agent, background: photo } : agent)),
   };
+}
+
+const MODEL_FALLBACKS = new WeakSet<object>();
+
+const FALLBACK_CHOICE = {
+  model: "google/gemini-4-neon",
+  runtime: harnessOfProvider(MODEL_PROVIDER.GOOGLE),
+  modelFallback: {
+    activeModel: "google/gemini-4-hydrogen",
+    reason: MODEL_FALLBACK_REASON.MODEL_NOT_IN_PLAN,
+  },
+} as const;
+
+function withModelFallback(lists: TaskListParts, choices: AgentChoices): TaskListParts {
+  const agents = lists.taskAgents;
+
+  if (agents === undefined) return lists;
+
+  const fallen = agents.map((agent) => {
+    if (agent.kind !== AGENT_KIND.MANAGER) return agent;
+    const { modelFallback, ...rest } = agent;
+
+    if (choices.get(agent.id)?.model !== undefined)
+      return modelFallback === undefined ? agent : rest;
+
+    return modelFallback === undefined ? { ...agent, ...FALLBACK_CHOICE } : agent;
+  });
+
+  return fallen.every((agent, place) => agent === agents[place])
+    ? lists
+    : { ...lists, taskAgents: fallen };
 }
 
 function withLongLists(held: AppStateSnapshot, longLists: boolean): AppStateSnapshot {
@@ -1256,6 +1289,8 @@ export function stageFixture(state: FixtureState, scenario: Partial<FixtureScena
 
   if (scenario.managerPhotoOriginal) MANAGER_PHOTOS.set(state, FIXTURE_MANAGER_PHOTO_ORIGINAL);
 
+  if (scenario.modelFallback) MODEL_FALLBACKS.add(state);
+
   if (scenario.unsentSends) UNSENT_SENDS.add(state);
 
   if (scenario.dueReminder && !THREAD_REMINDERS.has(state)) {
@@ -1411,7 +1446,11 @@ export function stageFixture(state: FixtureState, scenario: Partial<FixtureScena
   const emptied = EMPTY_TASKS.has(state) ? withoutTasks(landed) : landed;
   const chiefed = NO_CHIEF_OF_STAFF.has(state) ? withoutChiefOfStaff(emptied) : emptied;
   const photo = MANAGER_PHOTOS.get(state);
-  const lists = photo === undefined ? chiefed : withManagerPhoto(chiefed, photo);
+  const pictured = photo === undefined ? chiefed : withManagerPhoto(chiefed, photo);
+
+  const lists = MODEL_FALLBACKS.has(state)
+    ? withModelFallback(pictured, CHOICES.get(state) ?? NO_CHOICES)
+    : pictured;
 
   stagedLists.add(lists);
   state.update(

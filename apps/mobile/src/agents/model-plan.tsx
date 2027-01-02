@@ -6,6 +6,7 @@ import {
   planWordsOf,
 } from "@repo/features/agent-payer-model";
 import { harnessNameOf } from "@repo/features/agent-runtime-models";
+import { MODEL_RUNNING_WORD } from "@repo/features/model-fallback";
 import type { ModelProvider } from "@repo/features/models-wire";
 import { planUsageMeters } from "@repo/features/plan-usage-model";
 import { PROVIDER_KEY_KIND, type SubscriptionKeySummary } from "@repo/features/provider-key-wire";
@@ -234,9 +235,16 @@ export function menuModelOptions(
   models: readonly ModelOption[],
   { keys }: ModelPaying,
   now: number,
+  running?: string | undefined,
 ): readonly PickOption[] {
   return models.map((model) => ({
     ...model,
-    act: keys === undefined ? undefined : providerOutOfRoomWords(keys, model.provider, now),
+    act:
+      [
+        model.id === running ? MODEL_RUNNING_WORD : undefined,
+        keys === undefined ? undefined : providerOutOfRoomWords(keys, model.provider, now),
+      ]
+        .filter((words) => words !== undefined)
+        .join(FOOTER_JOINED) || undefined,
   }));
 }
