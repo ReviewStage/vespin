@@ -112,6 +112,26 @@ it.effect("a newer delegation goes straight to the agent, and only its result is
   }),
 );
 
+it.effect("progress is told quietly on its delegation, and never on a superseded one", () =>
+  Effect.gen(function* () {
+    const progressed = (step: string, delegationId: string): VoiceInput => ({
+      from: VOICE_INPUT.AGENT,
+      event: { kind: AGENT_TURN.PROGRESS, step, delegationId },
+    });
+
+    const told = (yield* outputsOf([
+      spoken("input", "Run the tests.", 0),
+      delegated("item_1"),
+      progressed("Ran: pnpm test (running)", "item_1"),
+      spoken("input", "Only the voice ones.", 2_000),
+      delegated("item_2"),
+      progressed("Ran: pnpm test", "item_1"),
+    ])).filter((output) => output.kind === VOICE_OUTPUT.TELL);
+
+    expect(told).toEqual([thinking("item_1", expect.stringContaining("Ran: pnpm test (running)"))]);
+  }),
+);
+
 it.effect("the result of a turn no delegation asked for is told on no delegation", () =>
   Effect.gen(function* () {
     const outputs = yield* outputsOf([

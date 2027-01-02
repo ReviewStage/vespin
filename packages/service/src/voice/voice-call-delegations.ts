@@ -18,11 +18,13 @@ import { hostMintedId } from "@repo/wire/host-ids";
 import { type Cause, Deferred, Effect, Fiber, Option, Queue, Result, Stream } from "effect";
 import { CODER } from "../agents/coder-host/bounds.js";
 import { spokenLineChat } from "../agents/coder-host/manager-chat-line.js";
+import { callEntry } from "../agents/coder-host/replay.js";
 import { spokenLineMetadata } from "../agents/coder-host/spoken-line.js";
 import { steerMemberWords } from "../agents/coder-host/steer.js";
 import { CODER_TOOL_SET } from "../agents/coder-host/tool-set.js";
 import { titleNativeAgent } from "../agents/native-events/native-title.js";
 import {
+  isStoredToolPart,
   MESSAGE_CHANNEL,
   TURN_STATUS,
   TURN_UNFINISHED,
@@ -106,6 +108,38 @@ const turnReply = Effect.fnUntraced(function* (target: AgentTarget, turnId: stri
   return journal === undefined ? "" : replyOf(journal);
 });
 
+const latestStep = Effect.fnUntraced(function* (target: AgentTarget, turnId: string) {
+  const read = yield* readMessageByClientId(
+    target.userId,
+    target.conversationId,
+    CODER_TOOL_SET,
+    turnId,
+  );
+
+  const call = read.ok ? read.value[0]?.message.parts.findLast(isStoredToolPart) : undefined;
+
+  return call === undefined ? undefined : callEntry(call);
+});
+
+const steppedTurn = Effect.fnUntraced(function* (
+  target: AgentTarget,
+  callId: string,
+  turnId: string,
+  seen: Map<string, string | undefined>,
+): Effect.fn.Return<AgentTurnEvent | undefined, StoreFailure, DatabaseServices> {
+  const delegationId = Option.getOrUndefined(yield* turnDelegationOf(target, turnId, callId));
+
+  if (delegationId === undefined) return undefined;
+  const step = yield* latestStep(target, turnId);
+
+  const changed = seen.has(turnId) && seen.get(turnId) !== step;
+  seen.set(turnId, step);
+
+  return changed && step !== undefined
+    ? { kind: AGENT_TURN.PROGRESS, step, delegationId }
+    : undefined;
+});
+
 const endedTurn = Effect.fnUntraced(function* (
   target: AgentTarget,
   callId: string,
@@ -144,9 +178,16 @@ const followed = Effect.fnUntraced(function* (
   );
 
   const told = new Set<string>();
+  const steps = new Map<string, string | undefined>();
 
   while (true) {
     for (const turn of yield* turnsFollowedFrom(target, from)) {
+      if (turn.status === TURN_STATUS.RUNNING) {
+        const progress = yield* steppedTurn(target, callId, turn.id, steps);
+
+        if (progress !== undefined) yield* offer(progress);
+      }
+
       if (!turnEnded(turn.status) || told.has(turn.id)) continue;
       told.add(turn.id);
       const event = yield* endedTurn(target, callId, turn);

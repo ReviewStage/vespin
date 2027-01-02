@@ -38,6 +38,7 @@ export const VOICE_INPUT = {
 } as const;
 
 export const AGENT_TURN = {
+  PROGRESS: "progress",
   REPLY: "reply",
   REFUSED: "refused",
   FAILED: "failed",
@@ -54,7 +55,14 @@ const UNANSWERED = {
     "The agent finished its turn on this request, but there is no reply to read out. Tell the developer.",
 } as const;
 
+const PROGRESS_LEAD = "The agent is still working on this request. Latest step:";
+
 export type AgentTurnEvent =
+  | {
+      readonly kind: typeof AGENT_TURN.PROGRESS;
+      readonly step: string;
+      readonly delegationId: string;
+    }
   | {
       readonly kind: typeof AGENT_TURN.REPLY;
       readonly text: string;
@@ -339,6 +347,19 @@ function superseded(state: VoiceState, delegationId: string | undefined): boolea
 
 function followedAgent(state: VoiceState, event: AgentTurnEvent): Step {
   switch (event.kind) {
+    case AGENT_TURN.PROGRESS:
+      return [
+        state,
+        superseded(state, event.delegationId)
+          ? []
+          : [
+              tell(
+                LIVE_CLIENT_EVENT.THINKING_APPEND,
+                event.delegationId,
+                `${PROGRESS_LEAD} ${event.step}`,
+              ),
+            ],
+      ];
     case AGENT_TURN.REPLY:
       return [
         state,
