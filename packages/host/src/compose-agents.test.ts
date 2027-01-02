@@ -3892,6 +3892,28 @@ it.effect(
 );
 
 it.effect(
+  "a read mark says it waits only when the outbox keeps it, not when the service took it and wrote nothing new",
+  () =>
+    Effect.gen(function* () {
+      const root = yield* temporaryDirectoryScoped("compose-agents-mark-waits-");
+      const unread = { ...DEMO_ITEM, unread: true };
+      const launch = yield* keptLaunch(root);
+      launch.sealItems(LIVE_ANSWERED);
+      deliverItems(launch.live, [stampOf(unread, TASK_ID)], [unread]);
+      yield* launch.open;
+      yield* settled;
+
+      const read = { itemId: unread.id, unread: false };
+      const took = yield* launch.acts.AGENTS_INBOX_READ_STATE(read);
+      launch.answerMarks(false);
+      const kept = yield* launch.acts.AGENTS_INBOX_READ_STATE(read);
+
+      assert.deepEqual(took, { id: unread.id, unread: false });
+      assert.deepEqual(kept, { id: unread.id, unread: false, waiting: true });
+    }).pipe(Effect.provide(keptPlatform)),
+);
+
+it.effect(
   "an item of a whole answer's first page marked read while its later pages are read stays read on disk once the last lands",
   () =>
     Effect.gen(function* () {

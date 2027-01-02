@@ -1885,6 +1885,7 @@ function composed(
         readonly name: string;
         readonly input: Schema.Codec<Input, unknown>;
         readonly queued: (input: Input) => Answer;
+        readonly written?: (input: Input) => Answer;
         readonly holds?: (input: Input) => boolean;
       },
     ): WriteDeclaration<Row, InboxChange, Input, Answer> => ({
@@ -1895,7 +1896,10 @@ function composed(
         Effect.map(send(input, key, waited), (answer) =>
           queue === undefined || !("failure" in answer)
             ? inboxSent(answer, writtenOf(answer))
-            : untaken(writeUntakenOf(answer.cause), { kept: queue.queued(input), refused: answer }),
+            : untaken(writeUntakenOf(answer.cause), {
+                kept: (queue.written ?? queue.queued)(input),
+                refused: answer,
+              }),
         ),
       ...(queue === undefined ? undefined : { queue }),
     });
@@ -2050,7 +2054,8 @@ function composed(
       {
         name: INBOX_QUEUED_WRITE.READ_STATE,
         input: agentInboxReadStateParamsSchema,
-        queued: ({ itemId, unread }) => ({ id: itemId, unread }),
+        queued: ({ itemId, unread }) => ({ id: itemId, unread, waiting: true }),
+        written: ({ itemId, unread }) => ({ id: itemId, unread }),
       },
     );
 

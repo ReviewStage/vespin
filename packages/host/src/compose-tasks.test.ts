@@ -919,7 +919,7 @@ it.effect.each(PLATFORMS)(
       yield* relaunched.listed();
       yield* relaunched.settled;
 
-      assert.deepEqual(answered, { taskId: INVITES });
+      assert.deepEqual(answered, { taskId: INVITES, waiting: true });
       assert.equal(waiting?.activeTaskId, INVITES, "the task stands open while it waits");
       assert.equal(
         waiting?.tasks.some((row) => row.id === INVITES),
@@ -943,10 +943,7 @@ it.effect(
       const service = fakeService([]);
       const { call } = yield* subject(service);
       yield* call("TASKS_REFRESH", undefined);
-      service.createAnswer = {
-        ok: true,
-        answer: { task: task(INVITES, "Rate limit", "", 10), txid: "7" },
-      };
+      service.createAnswer = { ok: true, answer: { task: task(INVITES, "Rate limit", "", 10) } };
 
       const asked = {
         name: "Rate limit",
@@ -962,7 +959,7 @@ it.effect(
 
       const answered = yield* call("TASKS_START", { ...asked, quiet: true });
 
-      assert.deepEqual(answered, { taskId: INVITES, txid: "7" });
+      assert.deepEqual(answered, { taskId: INVITES });
       assert.deepEqual(service.createRequests, [{ ...asked, id: INVITES }]);
     }),
 );

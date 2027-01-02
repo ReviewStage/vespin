@@ -70,11 +70,9 @@ export function rowWriteOutcome<Answer>(answer: Answer): ProductSendOutcome {
       : PRODUCT_SEND_OUTCOME.REFUSED;
   }
 
-  if (Predicate.hasProperty(answer, "taken") && answer.taken !== true) {
-    return PRODUCT_SEND_OUTCOME.REFUSED;
+  if (Predicate.hasProperty(answer, "waiting") && answer.waiting === true) {
+    return PRODUCT_SEND_OUTCOME.OFFLINE_QUEUED;
   }
 
-  const answeredByOutbox = !Predicate.hasProperty(answer, "txid") || answer.txid === undefined;
-
-  return answeredByOutbox ? PRODUCT_SEND_OUTCOME.OFFLINE_QUEUED : PRODUCT_SEND_OUTCOME.OK;
+  return answeredOutcome(answer);
 }

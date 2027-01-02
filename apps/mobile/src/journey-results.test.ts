@@ -14,8 +14,9 @@ const READ = { itemId: ID, unread: false };
 const RESOLVE = { itemId: ID, revision: 1, clientKey: ID };
 const CREATE = { name: SECRET, workspaceId: ID };
 
-const WROTE = { id: ID, taskId: ID, item: { title: SECRET }, taken: true };
-const LANDED = { ...WROTE, txid: "1" };
+const MARKED = { id: ID, unread: false };
+const CLOSED = { item: { title: SECRET }, taken: true };
+const STARTED = { taskId: ID };
 
 let captured: ProductEvent[] = [];
 let online = true;
@@ -57,18 +58,33 @@ function ended(journey: string, outcome: string, ms = 0) {
 }
 
 const JOURNEYS = [
-  ["item_read", ACT_KIND.AGENTS_INBOX_READ_STATE, READ],
-  ["item_resolve", ACT_KIND.AGENTS_INBOX_CLOSE, RESOLVE],
-  ["task_create", ACT_KIND.TASKS_START, CREATE],
+  [
+    "item_read",
+    ACT_KIND.AGENTS_INBOX_READ_STATE,
+    READ,
+    { landed: MARKED, kept: { ...MARKED, waiting: true } },
+  ],
+  [
+    "item_resolve",
+    ACT_KIND.AGENTS_INBOX_CLOSE,
+    RESOLVE,
+    { landed: { ...CLOSED, txid: "1" }, kept: CLOSED },
+  ],
+  [
+    "task_create",
+    ACT_KIND.TASKS_START,
+    CREATE,
+    { landed: STARTED, kept: { ...STARTED, waiting: true } },
+  ],
 ] as const;
 
 it.each(JOURNEYS)(
   "counts %s by what the host answered, on a rung",
-  async (journey, kind, input) => {
+  async (journey, kind, input, { landed, kept }) => {
     vi.spyOn(performance, "now").mockReturnValueOnce(0).mockReturnValueOnce(1_340);
 
-    expect(await act(kind, input, async () => LANDED)).toBe(LANDED);
-    await act(kind, input, async () => WROTE);
+    expect(await act(kind, input, async () => landed)).toBe(landed);
+    await act(kind, input, async () => kept);
     await act(kind, input, async () => ({ failure: "unanswered", cause: UNANSWERED }));
     await act(kind, input, async () => ({
       failure: "unanswered",
@@ -89,21 +105,21 @@ it.each(JOURNEYS)(
 );
 
 it("counts a resolve another answer beat as refused", async () => {
-  await act(ACT_KIND.AGENTS_INBOX_CLOSE, RESOLVE, async () => ({ ...WROTE, taken: false }));
+  await act(ACT_KIND.AGENTS_INBOX_CLOSE, RESOLVE, async () => ({ ...CLOSED, taken: false }));
 
   expect(told()).toEqual([ended("item_resolve", "refused")]);
 });
 
 it.each(JOURNEYS)(
   "counts %s pressed offline once, while it still waits",
-  async (journey, kind, input) => {
+  async (journey, kind, input, { landed }) => {
     online = false;
-    let deliver: (answer: typeof LANDED) => void = () => undefined;
+    let deliver: (answer: typeof landed) => void = () => undefined;
 
     const waiting = act(kind, input, () => new Promise((resolve) => (deliver = resolve)));
     expect(told()).toEqual([ended(journey, "offline_queued")]);
 
-    deliver(LANDED);
+    deliver(landed);
     await waiting;
     expect(told()).toHaveLength(1);
   },
@@ -151,8 +167,8 @@ it("counts each send as send:result, a failed one too", async () => {
 });
 
 it("counts nothing for a mark as unread or an act that is no journey", async () => {
-  await act(ACT_KIND.AGENTS_INBOX_READ_STATE, { ...READ, unread: true }, async () => WROTE);
-  await act(ACT_KIND.AGENTS_STOP, { agentId: ID }, async () => WROTE);
+  await act(ACT_KIND.AGENTS_INBOX_READ_STATE, { ...READ, unread: true }, async () => MARKED);
+  await act(ACT_KIND.AGENTS_STOP, { agentId: ID }, async () => MARKED);
 
   expect(captured).toEqual([]);
 });

@@ -3153,7 +3153,6 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
                   answer: {
                     taskId: task.id,
                     ...(agent === undefined ? undefined : { agentStart: agent }),
-                    ...(txid === undefined ? undefined : { txid }),
                   },
                   txid,
                   ...(row === undefined ? undefined : { taken: { made: row } }),
@@ -3167,7 +3166,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
     queue: {
       name: TASK_QUEUED_WRITE.START,
       input: startKeptSchema,
-      queued: ({ request }) => ({ taskId: request.id }),
+      queued: ({ request }) => ({ taskId: request.id, waiting: true }),
       holds: ({ request }) => request.agent !== undefined,
     },
   };
