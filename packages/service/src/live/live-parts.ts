@@ -3,6 +3,7 @@ import type { AnyLiveRead, LiveReadParams } from "@repo/features/live-read";
 import { LIVE_POLL_URL, type SealedLiveQueryWire } from "@repo/features/live-wire";
 import { Clock, Duration, Effect, Record as EffectRecord, Option } from "effect";
 import { SqlClient } from "effect/sql";
+import { lanedUnheld } from "../http/held-read.js";
 import {
   HOSTED_REFUSAL,
   type HostedRefusal,
@@ -138,13 +139,16 @@ export function emptyParts<Read extends AnyLiveRead>({
   }));
 }
 
-export function topicsNamed(named: LiveTopics) {
-  return Effect.isEffect(named) ? hostedStoreOrUnavailable(named) : Effect.succeed(named);
+export function topicsNamed(named: LiveTopics, unheld: boolean) {
+  return Effect.isEffect(named)
+    ? lanedUnheld(unheld, hostedStoreOrUnavailable(named))
+    : Effect.succeed(named);
 }
 
 export function topicsOf<Read extends AnyLiveRead>(
   query: BoundLiveRead<Read>,
   params: LiveReadParams<Read>,
+  unheld: boolean,
 ) {
-  return topicsNamed(query.topics(params));
+  return topicsNamed(query.topics(params), unheld);
 }

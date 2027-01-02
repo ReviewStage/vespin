@@ -7,8 +7,14 @@ import { taskSection } from "@repo/database/schemas/task-section";
 import { SyncListener } from "@repo/database/sync/listener";
 import { TOPIC } from "@repo/database/sync/notification";
 import { taskSectionSync } from "@repo/database/sync/tables";
-import { getTestDB, openWorkspace } from "@repo/database/testing";
-import { LIVE_POLL } from "@repo/features/live-wire";
+import {
+  fakeWorkspaceSeams,
+  getTestDB,
+  openManagerAgent,
+  openWorkspace,
+  startTask,
+} from "@repo/database/testing";
+import { INBOX_RECENT, LIVE_POLL } from "@repo/features/live-wire";
 import { eq } from "drizzle-orm";
 import {
   type Cause,
@@ -23,17 +29,20 @@ import {
   Ref,
   Stream,
 } from "effect";
-import { SqlClient } from "effect/sql";
+import { SqlClient, Statement } from "effect/sql";
 import { TestClock } from "effect/testing";
+import { HOSTED_HTTP_STATUS } from "../http/http.js";
 import { syncHub } from "../sync/hub.js";
 import { LookLane, type LookLaneService, lookLane } from "../sync/lane.js";
 import { SyncTail, syncTail } from "../sync/tail.js";
 import { Sync } from "../sync/watch.js";
-import { idsOf, openUser } from "../testing/live-asks.js";
+import { hostedAnswer } from "../testing/hosted-route.js";
+import { idsOf, openUser, readOf } from "../testing/live-asks.js";
 import { sentMetrics } from "../testing/sent-metrics.js";
 import { recordingSentry } from "../testing/sentry-transport.js";
 import { answerMeasured, MEASURED_READ } from "./answer-span.js";
 import { liveDeltaParts } from "./live-delta-parts.js";
+import { liveProcedures } from "./live-procedures.js";
 import { liveQueryParts } from "./live-query-parts.js";
 import { WithheldHealedAt } from "./live-read-binding.js";
 import { sidebarRead } from "./reads/sidebar.js";
@@ -604,10 +613,46 @@ it.layer(getTestDB())("a delta read asked not to hold while an older transaction
 
 const LANE_PERMITS = 6;
 
+const askUnheld = Effect.fnUntraced(function* (
+  userId: string,
+  read: string,
+  query: Readonly<Record<string, string>> = {},
+) {
+  const services = Layer.mergeAll(
+    Layer.succeed(SqlClient.SqlClient, yield* SqlClient.SqlClient),
+    Layer.succeed(Database, yield* Database),
+    Layer.succeed(SyncTail, yield* SyncTail),
+    Layer.succeed(LookLane, yield* LookLane),
+    Layer.succeed(Statement.CurrentTransformer, yield* Statement.CurrentTransformer),
+  );
+
+  const procedures = liveProcedures({
+    resolveUserId: () => Effect.succeed(Option.some(userId)),
+    workspaces: yield* fakeWorkspaceSeams,
+  });
+
+  const url = readOf(`/api/live/${read}`, userId);
+  url.searchParams.set(LIVE_POLL.HOLD, LIVE_POLL.UNHELD);
+
+  for (const [key, value] of Object.entries(query)) url.searchParams.set(key, value);
+
+  const response = yield* hostedAnswer({ live: procedures }, services, new Request(url));
+  assert.equal(
+    response.status,
+    HOSTED_HTTP_STATUS.OK,
+    yield* Effect.promise(() => response.text()),
+  );
+});
+
 const BURSTS: readonly {
   readonly of: string;
   readonly pastLook?: true;
-  readonly ask: (userId: string, past: string) => Effect.Effect<unknown, unknown, DatabaseServices>;
+  readonly permitsEach?: number;
+  readonly ask: (
+    userId: string,
+    past: string,
+    on: { readonly taskId: string; readonly managerId: string },
+  ) => Effect.Effect<unknown, unknown, DatabaseServices>;
 }[] = [
   {
     of: "delta reads",
@@ -639,15 +684,51 @@ const BURSTS: readonly {
     ask: (userId) =>
       liveQueryParts(sidebarRead, { userId }, { [LIVE_POLL.HOLD]: LIVE_POLL.UNHELD }),
   },
+  {
+    of: "reads' served params",
+    ask: (userId) => askUnheld(userId, "inbox-items"),
+  },
+  {
+    of: "reads' admissions",
+    ask: (userId, _past, { taskId }) => askUnheld(userId, "task-record", { id: taskId }),
+  },
+  {
+    of: "reads' admissions that name their topics",
+    ask: (userId, past, { managerId }) =>
+      askUnheld(userId, "agent-suggestion", { id: managerId, [LIVE_POLL.SYNC]: past }),
+  },
+  {
+    of: "reads' admissions beside their first answers",
+    permitsEach: 2,
+    ask: (userId, _past, { managerId }) => askUnheld(userId, "agent-suggestion", { id: managerId }),
+  },
+  {
+    of: "reads' topics",
+    ask: (userId, past) => askUnheld(userId, "later", { [LIVE_POLL.SYNC]: past }),
+  },
+  {
+    of: "reads' reaches",
+    ask: (userId, past) =>
+      askUnheld(userId, "inbox-items", {
+        [LIVE_POLL.SYNC]: past,
+        [INBOX_RECENT.SETTLED_FROM]: "0",
+      }),
+  },
+  {
+    of: "first delta reads' standings",
+    ask: (userId) => askUnheld(userId, "sidebar"),
+  },
 ];
 
 it.layer(getTestDB())("a burst of reads asked not to hold", (it) => {
-  for (const { of, pastLook, ask: asks } of BURSTS) {
+  for (const { of, pastLook, permitsEach = 1, ask: asks } of BURSTS) {
     it.effect(`reads the store for no more ${of} at once than the look lane admits`, () =>
       Effect.scoped(
         Effect.gen(function* () {
           const { ask, transactions } = yield* instance;
           const reader = yield* openReader;
+          const { id: taskId, workspaceId } = yield* startTask(reader, { name: "Launch" });
+          const { id: managerId } = yield* openManagerAgent(reader, workspaceId);
           const { next: past } = yield* ask(reader, "");
           const sql = yield* SqlClient.SqlClient;
           const lane = Context.get(yield* Layer.build(lookLane), LookLane);
@@ -669,17 +750,14 @@ it.layer(getTestDB())("a burst of reads asked not to hold", (it) => {
               const gate = gatedAs(asker);
 
               const gated = new Proxy(sql, {
-                get: (client, key: keyof SqlClient.SqlClient) => {
-                  if (key === "reserve") return Effect.andThen(gate, client.reserve);
-
-                  return key === "unsafe"
-                    ? (statement: string, params?: readonly unknown[]) =>
-                        Effect.andThen(gate, client.unsafe(statement, params))
-                    : client[key];
-                },
+                get: (client, key: keyof SqlClient.SqlClient) =>
+                  key === "reserve" ? Effect.andThen(gate, client.reserve) : client[key],
               });
 
-              return asks(reader, past).pipe(
+              return asks(reader, past, { taskId, managerId }).pipe(
+                Effect.provideService(Statement.CurrentTransformer, (statement) =>
+                  Effect.as(gate, statement),
+                ),
                 Effect.provideService(SqlClient.SqlClient, gated),
                 Effect.provideService(SyncTail, {
                   fresh: pastLook ? Effect.succeedNone : Effect.as(gate, Option.none()),
@@ -691,9 +769,9 @@ it.layer(getTestDB())("a burst of reads asked not to hold", (it) => {
             },
           );
 
-          yield* Effect.repeat(Queue.take(arrived), { times: LANE_PERMITS - 1 });
+          yield* Effect.repeat(Queue.take(arrived), { times: LANE_PERMITS / permitsEach - 1 });
           yield* transactions(5);
-          assert.equal(reading.size, LANE_PERMITS);
+          assert.ok(reading.size <= LANE_PERMITS, `${reading.size} read at once`);
 
           yield* Deferred.succeed(release, undefined);
           yield* Fiber.joinAll(burst);

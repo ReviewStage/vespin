@@ -174,6 +174,13 @@ export function inLookLane<A, E, R>(look: Effect.Effect<A, E, R>): Effect.Effect
   return Effect.flatMap(LookLane, (lane) => lane.woken(look, NO_TXIDS, Option.none()));
 }
 
+export function lanedUnheld<A, E, R>(
+  unheld: boolean,
+  look: Effect.Effect<A, E, R>,
+): Effect.Effect<A, E, R> {
+  return unheld ? inLookLane(look) : look;
+}
+
 export const unheldLook = /* @__PURE__ */ Effect.fnUntraced(function* <A, E, R>(
   look: Effect.Effect<A, E, R>,
   topics: readonly SyncTopic[],

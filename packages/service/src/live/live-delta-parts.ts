@@ -201,8 +201,11 @@ const deltaParts = /* @__PURE__ */ Effect.fnUntraced(function* <Read extends Any
 
   if (delta === undefined) return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
   const past = yield* syncIdOf(sync);
-  const topics = yield* topicsOf(query, params);
-  const reached = delta.reach === undefined ? topics : yield* topicsNamed(delta.reach(params));
+  const topics = yield* topicsOf(query, params, unheld);
+
+  const reached =
+    delta.reach === undefined ? topics : yield* topicsNamed(delta.reach(params), unheld);
+
   const accounts = new Set(reached.flatMap(([kind, id]) => (kind === TOPIC.ACCOUNT ? [id] : [])));
   const whole = new Set(delta.whole.map((table) => table.name));
   const withheldHealedAt = delta.withheld === undefined ? undefined : yield* WithheldHealedAt;
