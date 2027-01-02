@@ -19,7 +19,8 @@ import {
   refusalPasses,
 } from "./file-tab-model.js";
 import { repositoryReadPlace } from "./repository-read-place.js";
-import { useMentionDrop, useTaskMentions } from "./task-mentions.js";
+import { useMentionDrop } from "./task-mentions.js";
+import { useTaskMentions } from "./task-mentions-context.js";
 import type { OpenFile, RepositoryFilePlace } from "./use-side-panel.js";
 import {
   WholeFile,

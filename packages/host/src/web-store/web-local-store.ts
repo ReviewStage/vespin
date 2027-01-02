@@ -1,6 +1,6 @@
 import { PRODUCT_KEPT_OPEN_FAILURE } from "@repo/features/analytics";
 import { failureKind, reportUnexpected } from "@repo/runtime/effect";
-import type { KeptAnswer, KeptLoad, KeptName, QueuedEntry, RowsStore } from "@repo/sync";
+import type { KeptAnswer, KeptLoad, KeptName, RowsStore } from "@repo/sync";
 import { Clock, Effect, Option, Schema } from "effect";
 import { accountCollections, openAccountDatabase, queuesLeftBy } from "../account-database.js";
 import {
@@ -13,7 +13,7 @@ import { keptInMemoryCounted, keptOpenFailureOf, keptUnopenedCounted } from "../
 import {
   KEEPS_INBOX,
   keepsInboxOf,
-  type LocalQueues,
+  type LocalDrafts,
   type LocalStoreBackendSeam,
 } from "../local-copy.js";
 import {
@@ -27,7 +27,7 @@ import {
   LocalDatabaseFailed,
   META_KEY,
 } from "../local-database.js";
-import { LOCAL_QUEUE, type LocalQueue, LocalQueueReadFailed } from "../local-queues.js";
+import { draftWritten, LocalDraftsReadFailed } from "../local-drafts.js";
 import { metaIn } from "../local-tables.js";
 import {
   HELD_STORE,
@@ -54,22 +54,19 @@ import {
   inTransaction,
   isStoreName,
   type MetaRecord,
-  OUTBOX_KEY_INDEX,
-  type OutboxRecord,
   opened,
   QUEUE_STORE,
   QUEUE_STORES,
   QUEUES_DATABASE_VERSION,
   queuesStoreName,
   queuesUpgraded,
-  type RefusedRecord,
   requested,
   STORE,
   storeName,
   type TabDatabase,
   upgraded,
 } from "./tab-databases.js";
-import { queuesTaken, tabStoresLeft } from "./tab-stores-left.js";
+import { outboxEmptied, queuesTaken, tabStoresLeft } from "./tab-stores-left.js";
 import {
   type AccountFiles,
   accountFilesOn,
@@ -407,7 +404,6 @@ async function queuesGenerationKept(database: TabDatabase, generation: string): 
 
   return inTransaction(database, QUEUE_STORES, "readwrite", async (transaction) => {
     transaction.objectStore(QUEUE_STORE.OUTBOX).clear();
-    transaction.objectStore(QUEUE_STORE.REFUSED).clear();
     transaction.objectStore(QUEUE_STORE.DRAFT).clear();
     const record: MetaRecord = { key: GENERATION_KEY, value: generation };
     transaction.objectStore(QUEUE_STORE.META).put(record);
@@ -635,121 +631,6 @@ function tabHeld(
   };
 }
 
-const decodeOutbox = Schema.decodeUnknownOption(
-  Schema.Struct({
-    name: Schema.String,
-    key: Schema.String,
-    input: Schema.fromJsonString(Schema.Unknown),
-    at: Schema.Number,
-  }),
-);
-
-const decodeRefused = Schema.decodeUnknownOption(
-  Schema.Struct({ entry: Schema.fromJsonString(Schema.Unknown) }),
-);
-
-const decodeRefusedText = Schema.decodeUnknownOption(Schema.Struct({ entry: Schema.String }));
-
-async function recordsOf(
-  store: IDBObjectStore,
-): Promise<readonly { readonly seq: IDBValidKey; readonly record: unknown }[]> {
-  const [seqs, records] = await Promise.all([
-    requested(store.getAllKeys()),
-    requested(store.getAll()),
-  ]);
-
-  return seqs.flatMap((seq, at) => (at < records.length ? [{ seq, record: records[at] }] : []));
-}
-
-async function outboxAdded(database: TabDatabase, entry: QueuedEntry): Promise<void> {
-  const record: OutboxRecord = {
-    name: entry.name,
-    key: entry.key,
-    input: JSON.stringify(entry.input),
-    at: entry.laidAt,
-  };
-
-  return inTransaction(database, [QUEUE_STORE.OUTBOX], "readwrite", async (transaction) => {
-    const outbox = transaction.objectStore(QUEUE_STORE.OUTBOX);
-    const kept = await requested(outbox.index(OUTBOX_KEY_INDEX).count(entry.key));
-
-    if (kept === 0) outbox.add(record);
-  });
-}
-
-function outboxRemoved(database: TabDatabase, key: string): Promise<void> {
-  return inTransaction(database, [QUEUE_STORE.OUTBOX], "readwrite", async (transaction) => {
-    const outbox = transaction.objectStore(QUEUE_STORE.OUTBOX);
-    const seq = await requested(outbox.index(OUTBOX_KEY_INDEX).getKey(key));
-
-    if (seq !== undefined) outbox.delete(seq);
-  });
-}
-
-function outboxReplaced(database: TabDatabase, entry: QueuedEntry): Promise<void> {
-  return inTransaction(database, [QUEUE_STORE.OUTBOX], "readwrite", async (transaction) => {
-    const outbox = transaction.objectStore(QUEUE_STORE.OUTBOX);
-    const seq = await requested(outbox.index(OUTBOX_KEY_INDEX).getKey(entry.key));
-
-    if (seq === undefined) return;
-    const record = await requested(outbox.get(seq));
-
-    if (record !== undefined) outbox.put({ ...record, input: JSON.stringify(entry.input) });
-  });
-}
-
-function outboxRestored(database: TabDatabase): Promise<readonly QueuedEntry[]> {
-  return inTransaction(database, [QUEUE_STORE.OUTBOX], "readwrite", async (transaction) => {
-    const outbox = transaction.objectStore(QUEUE_STORE.OUTBOX);
-
-    return (await recordsOf(outbox)).flatMap(({ seq, record }) => {
-      const entry = decodeOutbox(record);
-
-      if (Option.isNone(entry)) outbox.delete(seq);
-
-      return Option.match(entry, {
-        onNone: () => [],
-        onSome: ({ name, key, input, at }) => [{ name, key, input, laidAt: at }],
-      });
-    });
-  });
-}
-
-async function refusedWritten(database: TabDatabase, entries: readonly unknown[]): Promise<void> {
-  const now = new Set(entries.map((entry) => JSON.stringify(entry)));
-
-  return inTransaction(database, [QUEUE_STORE.REFUSED], "readwrite", async (transaction) => {
-    const refused = transaction.objectStore(QUEUE_STORE.REFUSED);
-    const stored = new Set<string>();
-
-    for (const { seq, record } of await recordsOf(refused)) {
-      const text = Option.match(decodeRefusedText(record), {
-        onNone: () => undefined,
-        onSome: ({ entry }) => entry,
-      });
-
-      if (text !== undefined && now.has(text)) stored.add(text);
-      else refused.delete(seq);
-    }
-
-    for (const entry of now) {
-      const record: RefusedRecord = { entry };
-
-      if (!stored.has(entry)) refused.add(record);
-    }
-  });
-}
-
-function refusedRestored(database: TabDatabase): Promise<readonly unknown[]> {
-  return inTransaction(database, [QUEUE_STORE.REFUSED], "readonly", async (transaction) => {
-    const records = await requested(transaction.objectStore(QUEUE_STORE.REFUSED).getAll());
-
-    return records.flatMap((record) =>
-      Option.match(decodeRefused(record), { onNone: () => [], onSome: ({ entry }) => [entry] }),
-    );
-  });
-}
-
 const decodeDraft = Schema.decodeUnknownOption(
   Schema.Struct({ draft: Schema.fromJsonString(Schema.Unknown) }),
 );
@@ -777,62 +658,24 @@ function draftsRestored(database: TabDatabase): Promise<readonly unknown[]> {
   });
 }
 
-function tabQueues(standing: Standing, rows: Standing): LocalQueues {
+function tabDrafts(standing: Standing, rows: Standing): LocalDrafts {
   const writes = () => standing.writes && standing.open && rows.open;
   const { database } = standing;
 
-  const written = (queue: LocalQueue, step: () => Promise<void>) =>
-    Effect.suspend(() => {
-      if (!writes()) return Effect.void;
-
-      return Effect.tryPromise(step).pipe(
-        Effect.catch((failure) =>
-          Effect.logWarning(`the local ${queue} was not written: ${failure._tag}`),
-        ),
-      );
-    });
-
-  const draftWritten = (step: () => Promise<void>) =>
-    Effect.suspend(() => {
-      if (!writes()) return Effect.succeed(true);
-
-      return Effect.tryPromise(step).pipe(
-        Effect.as(true),
-        Effect.catch((failure) =>
-          Effect.as(
-            Effect.logWarning(`the local ${LOCAL_QUEUE.DRAFT} was not written: ${failure._tag}`),
-            false,
-          ),
-        ),
-      );
-    });
-
-  const read = <A>(queue: LocalQueue, step: () => Promise<readonly A[]>) =>
-    Effect.suspend(() => {
-      if (!writes()) return Effect.succeed<readonly A[]>([]);
-
-      return Effect.tryPromise({
-        try: step,
-        catch: (cause) => new LocalQueueReadFailed({ queue, cause }),
-      });
-    });
+  const written = (step: () => Promise<void>) =>
+    Effect.suspend(() => (writes() ? draftWritten(Effect.tryPromise(step)) : Effect.succeed(true)));
 
   return {
-    outbox: {
-      added: (entry) => written(LOCAL_QUEUE.OUTBOX, () => outboxAdded(database, entry)),
-      removed: (entry) => written(LOCAL_QUEUE.OUTBOX, () => outboxRemoved(database, entry.key)),
-      replaced: (entry) => written(LOCAL_QUEUE.OUTBOX, () => outboxReplaced(database, entry)),
-      restored: read(LOCAL_QUEUE.OUTBOX, () => outboxRestored(database)),
-    },
-    refused: {
-      keep: (entries) => written(LOCAL_QUEUE.REFUSED, () => refusedWritten(database, entries)),
-      kept: read(LOCAL_QUEUE.REFUSED, () => refusedRestored(database)),
-    },
-    drafts: {
-      kept: (task, draft) => draftWritten(() => draftKept(database, task, draft)),
-      settled: (task) => draftWritten(() => draftSettled(database, task)),
-      restored: read(LOCAL_QUEUE.DRAFT, () => draftsRestored(database)),
-    },
+    kept: (task, draft) => written(() => draftKept(database, task, draft)),
+    settled: (task) => written(() => draftSettled(database, task)),
+    restored: Effect.suspend(() =>
+      writes()
+        ? Effect.tryPromise({
+            try: () => draftsRestored(database),
+            catch: (cause) => new LocalDraftsReadFailed({ cause }),
+          })
+        : Effect.succeed([]),
+    ),
   };
 }
 
@@ -1027,9 +870,7 @@ const queuesTakenBack = Effect.fnUntraced(function* (
         ),
       );
 
-  const now = yield* Clock.currentTimeMillis;
-
-  yield* Effect.tryPromise(() => queuesTaken(database, left, now));
+  yield* Effect.tryPromise(() => queuesTaken(database, left));
 });
 
 export function webLocalStore({
@@ -1160,6 +1001,9 @@ export function webLocalStore({
                         queuesGenerationKept(queuesStanding.database, generation),
                       ),
                     ),
+                    Effect.tap((queuesStanding) =>
+                      Effect.tryPromise(() => outboxEmptied(queuesStanding.database)),
+                    ),
                     Effect.tap(({ database: kept }) =>
                       files === undefined
                         ? Effect.void
@@ -1167,7 +1011,7 @@ export function webLocalStore({
                     ),
                   ),
                 ),
-                Effect.map((queuesStanding) => tabQueues(queuesStanding, standing)),
+                Effect.map((queuesStanding) => tabDrafts(queuesStanding, standing)),
                 Effect.catch((failure) =>
                   Effect.as(
                     Effect.logWarning(`the queues' store did not open: ${failure._tag}`),
@@ -1176,14 +1020,14 @@ export function webLocalStore({
                 ),
               );
 
-        const [, held, queues] = yield* Effect.all([rowsHashed, heldOpened, queuesOpened], {
+        const [, held, drafts] = yield* Effect.all([rowsHashed, heldOpened, queuesOpened], {
           concurrency: "unbounded",
         });
 
         return {
           rows: tabRows(standing, keyRange, hash),
           held,
-          queues,
+          drafts,
           collections: lock.granted
             ? webKeptCollections(disk, kept, accountId)
             : keepsNoKind(kept)

@@ -87,7 +87,7 @@ import {
   sectionName,
   sourceLabel,
 } from "../tasks/description-history-model.js";
-import type { MentionedTask } from "../tasks/task-mentions.js";
+import type { MentionedTask } from "../tasks/task-mentions-context.js";
 import { useTaskAgents } from "../tasks/use-agents.js";
 import type {
   DescriptionHistoryControl,

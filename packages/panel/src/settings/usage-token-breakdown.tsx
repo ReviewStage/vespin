@@ -47,7 +47,7 @@ import { EntityGlyph } from "../entities/entity-glyph.js";
 import { HarnessMark } from "../harness-mark.js";
 import { useRepositoryPictures } from "../repository-pictures.js";
 import { linkChip } from "../tasks/mention-chip.js";
-import { useMentionDoors } from "../tasks/task-mentions.js";
+import { useMentionDoors } from "../tasks/task-mentions-context.js";
 import { ChoiceRow } from "./choice-row.js";
 import { IncludeAgentsRow, USAGE_OF } from "./include-agents-row.js";
 import { ReadFailed } from "./marks.js";

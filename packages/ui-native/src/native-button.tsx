@@ -73,6 +73,10 @@ const SIZE_STYLES = {
   [BUTTON_SIZE.REGULAR]: regular,
 } as const satisfies Record<NativeButtonSize, typeof regular | typeof small>;
 
+export function borderedFill(colors: BrandColors, scheme: BarScheme): string {
+  return `${colors.TEXT}${BORDERED_FILL_ALPHA[scheme]}`;
+}
+
 function buttonFace(
   look: NativeButtonLook,
   colors: BrandColors,
@@ -88,7 +92,7 @@ function buttonFace(
     case BUTTON_LOOK.BORDERED:
       return {
         ink: colors.TEXT,
-        box: { backgroundColor: `${colors.TEXT}${BORDERED_FILL_ALPHA[scheme]}` },
+        box: { backgroundColor: borderedFill(colors, scheme) },
       };
     case BUTTON_LOOK.OUTLINED:
       return {

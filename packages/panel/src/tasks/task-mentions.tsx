@@ -11,8 +11,6 @@ import {
   holderWorkspaceId,
   type InboxAnyHolder,
 } from "@repo/features/inbox-list-model";
-import type { MentionHolder } from "@repo/features/mention-holder";
-import type { MentionPlace } from "@repo/features/mention-link";
 import type { CatalogModel } from "@repo/features/models-wire";
 import type { PagePlace } from "@repo/features/page-wire";
 import { sectionAnchors } from "@repo/features/section-anchor";
@@ -42,12 +40,10 @@ import {
 } from "react";
 import { askAct } from "../act.js";
 import { actMutation } from "../act-mutations.js";
-import { useLinkWorkspace } from "../copy-link-item.js";
 import type { MentionNode } from "../description-editor/contract.js";
 import type { LinkDrawer } from "../markdown-message.js";
 import { QUERY_ROOT } from "../query-keys.js";
 import {
-  useAgentPending,
   useTaskListCollections,
   useTaskListRow,
   useTaskListRowAs,
@@ -60,28 +56,17 @@ import type {
   MentionableAgent,
   MentionablePullRequest,
 } from "./mention-picker.js";
+import {
+  type MentionedTask,
+  NO_ANCHORS,
+  TaskMentionsContext,
+  type TaskMentionsValue,
+  useMentionDoors,
+} from "./task-mentions-context.js";
 import { type AgentsControl, agentsNow, type HeldAgents } from "./use-agents.js";
-import { useOpenTask } from "./use-open-link.js";
 import type { FileReads } from "./use-side-panel.js";
 import { useAgentsListed, workspaceAgentsNow } from "./use-workspace-agents.js";
 import { workspaceAgentSearchQueryOptions } from "./workspace-agent-search.js";
-
-export interface TaskMentionsValue {
-  readonly holder: MentionHolder | undefined;
-  readonly taskName: string;
-  readonly workspace: string;
-  readonly repository: string | null;
-  readonly everyRepository?: boolean | undefined;
-  readonly workspaceId?: string | undefined;
-  readonly text: () => string;
-  readonly askText?: (() => void) | undefined;
-  readonly agents?: readonly MentionableAgent[] | undefined;
-  readonly readAgents?: MentionAgentsReader | undefined;
-  readonly pullRequests?: readonly MentionablePullRequest[] | undefined;
-  readonly doors: MentionDoors;
-}
-
-const TaskMentionsContext = createContext<TaskMentionsValue | undefined>(undefined);
 
 type MentionBox = (mention: MentionNode) => void;
 
@@ -109,14 +94,6 @@ export function TaskMentions({
     </TaskMentionsContext>
   );
 }
-
-export function useTaskMentions(): TaskMentionsValue | undefined {
-  return useContext(TaskMentionsContext);
-}
-
-const NO_ANCHORS: ReadonlySet<string> = new Set();
-
-const OPEN_NOTHING = (): void => undefined;
 
 const SAVED_TEXT_FRESH_MS = 60_000;
 
@@ -416,7 +393,6 @@ export function PagePlaceMentions({
   const task = useTaskListRow(tasks, shared && "taskId" in place ? place.taskId : undefined);
   const agentId = shared && "agentId" in place ? place.agentId : undefined;
   const agent = useTaskListRow(agents, agentId);
-  useAgentPending(agentId);
 
   if (task !== undefined) return <TaskPlaceMentions task={task}>{children}</TaskPlaceMentions>;
 
@@ -640,31 +616,6 @@ function useMentionAgentsReader(
   );
 
   return workspaceId === undefined ? undefined : read;
-}
-
-export interface MentionedTask {
-  readonly taskId: string;
-  readonly place: MentionPlace;
-  readonly anchors: ReadonlySet<string>;
-}
-
-export function useMentionDoors(task?: MentionedTask): MentionDoors {
-  const page = useContext(TaskMentionsContext)?.doors;
-  const openTask = useOpenTask();
-  const workspace = useLinkWorkspace() ?? "";
-
-  const windowDoors = useMemo<MentionDoors>(
-    () => ({
-      holder: task === undefined ? undefined : { taskId: task.taskId },
-      place: task?.place ?? { workspace, repository: null },
-      anchors: task?.anchors ?? NO_ANCHORS,
-      onOpenTask: openTask ?? OPEN_NOTHING,
-      onOpenFile: undefined,
-    }),
-    [openTask, task, workspace],
-  );
-
-  return page ?? windowDoors;
 }
 
 export function useMentionLink(task?: MentionedTask): LinkDrawer {

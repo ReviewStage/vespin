@@ -27,8 +27,6 @@ function page(answers: Partial<WindowLineAnswers> = {}) {
     { asked: asked.port2, openings: openings.port2 },
     {
       requestAppState: () => Promise.reject(new Error("unread")),
-      pageTaskList: () => undefined,
-      wantTaskListRows: () => undefined,
       ...answers,
     },
   );
@@ -46,11 +44,12 @@ function page(answers: Partial<WindowLineAnswers> = {}) {
 
 it("refuses arguments the bridge's guards do not admit", async () => {
   vi.spyOn(console, "error").mockImplementation(() => undefined);
-  const pageTaskList = vi.fn();
-  const { host, leave } = page({ pageTaskList });
-  await host.pageTaskList([1]);
-  await expect(host.pageTaskList([-1])).rejects.toThrow();
-  expect(pageTaskList.mock.calls).toEqual([[[1]]]);
+  const requestAppState = vi.fn();
+  const { host, leave } = page({ requestAppState });
+  await host.requestAppState([]);
+  // SAFETY: a page may send what the types refuse, which the guard is there for.
+  await expect(host.requestAppState([1] as never)).rejects.toThrow();
+  expect(requestAppState.mock.calls).toEqual([[[]]]);
   leave();
 });
 

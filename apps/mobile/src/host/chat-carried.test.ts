@@ -1,6 +1,6 @@
 import { NodeFileSystem } from "@effect/platform-node";
 import { it } from "@effect/vitest";
-import type { SqlStatement } from "@repo/host/account-sql";
+import type { AccountSql, SqlStatement } from "@repo/host/account-sql";
 import { CHAT_KEPT_READ, DEVICE_STORED } from "@repo/host/device-stored";
 import { messageRow } from "@repo/host/testing/message-row";
 import { poolOn } from "@repo/host/testing/pool-on-disk";
@@ -21,10 +21,18 @@ import {
 } from "@repo/sync/store-contract";
 import { Effect } from "effect";
 import { describe, expect } from "vitest";
-import { chatCarriedOver } from "./chat-carried.js";
 import { nodeOpenDatabaseAsync } from "./node-sqlite-stand-in.js";
 import { sqliteQueryEngine, sqliteRowStore } from "./sqlite-row-store.js";
 import { syncedAccountOpened } from "./synced-account.js";
+import { tablesCarriedOver } from "./tables-carried.js";
+
+const chatCarriedOver = (sql: AccountSql, other?: string) =>
+  tablesCarriedOver(
+    sql,
+    other,
+    (_migration, step) => step(),
+    (cause) => Promise.reject(cause),
+  );
 
 const said = (id: string, seq: number, change: Partial<MessageColumns> = {}) => ({
   ...messageRow(id, seq),
@@ -220,7 +228,7 @@ describe.each(PLACES)("chat rows kept in $place", ({ file, beside }) => {
           {
             ...sql,
             batch: async (statements, other) => {
-              steps = statements.length;
+              steps = Math.max(steps, statements.length);
               await sql.batch(statements, other);
             },
           },

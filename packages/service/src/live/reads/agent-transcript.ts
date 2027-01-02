@@ -254,7 +254,7 @@ function windowOf(
         turnFailure: turns.failure,
         turnFastRefused: outerJoined(turns.fastRefused),
         turnSnapshotCommit: sql<string | null>`null::text`,
-        turnFiles: turns.files,
+        turnFiles: sql<unknown>`null::jsonb`,
         seq: asNumber(sql`${messages.seq}`),
         partCount: sql<number>`(
         select count(*)::int from ${heldParts(messages)}
@@ -700,6 +700,7 @@ export const agentTranscriptRead = bindLiveRead(AGENT_TRANSCRIPT_READ, {
           );
         }),
   look: WATCHED_LOOK,
+  oneJsonStatement: true,
   woken: (heardAt) => Effect.andThen(countAnswerWait(heardAt), measured.woken(heardAt)),
   answered: (queries) =>
     Effect.flatMap(measured.answered(queries), ({ bytes }) => countAnswerBytes(bytes)),

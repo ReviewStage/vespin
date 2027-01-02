@@ -5,6 +5,7 @@ import { Settings } from "react-native";
 import { beforeEach, describe, expect, it } from "vitest";
 import { flagKeptOn, keepFlags } from "./kept-flags.js";
 import { type NetworkContext, NO_NETWORK_CONTEXT } from "./network-context.js";
+import { NO_POWER_CONTEXT, type PowerContext } from "./power-context.js";
 import {
   type FollowedAccount,
   type ReplayClient,
@@ -31,6 +32,10 @@ const ON_WIFI: NetworkContext = {
   connection_expensive: false,
 };
 
+const HOT: PowerContext = { thermal_state: "serious", low_power_mode: true };
+
+const COOL: PowerContext = { thermal_state: "nominal", low_power_mode: false };
+
 const SHARES = () => true;
 
 const KEPT_EVENTS = "waitingProductEvents";
@@ -51,6 +56,7 @@ interface Device {
   flushes: number;
   readonly builds: unknown[];
   readonly networks: unknown[];
+  readonly powers: unknown[];
   readonly identifiesSent: string[];
   readonly screensSent: string[];
   readonly captured: { name: string; distinctId: string; workspace: string | undefined }[];
@@ -68,6 +74,7 @@ function lateLoadingClient(stored: { distinctId: string; optedOut: boolean }) {
     flushes: 0,
     builds: [],
     networks: [],
+    powers: [],
     superProperties: {},
     sessionProperties: {},
     flagProperties: {},
@@ -132,6 +139,7 @@ function lateLoadingClient(stored: { distinctId: string; optedOut: boolean }) {
       device.builds.push([properties?.app_version, properties?.ota_update_id]);
       const sent = { ...device.sessionProperties, ...properties };
       device.networks.push([sent["network_type"], sent["cellular_generation"]]);
+      device.powers.push([sent["thermal_state"], sent["low_power_mode"]]);
       const { distinctId, workspace } = device;
       device.captured.push({ name, distinctId, workspace });
     },
@@ -331,30 +339,58 @@ describe("product events", () => {
     showNetwork(ON_5G);
     load();
     await follow(sharing("account-1"));
-    expect(device.sessionProperties).toEqual(ON_5G);
+    expect(device.sessionProperties).toMatchObject(ON_5G);
 
     await follow(sharing("account-2"));
-    expect(device.sessionProperties).toEqual(ON_5G);
+    expect(device.sessionProperties).toMatchObject(ON_5G);
 
     showNetwork(ON_WIFI);
-    expect(device.sessionProperties).toEqual(ON_WIFI);
+    expect(device.sessionProperties).toMatchObject(ON_WIFI);
   });
 
-  it("names no network once the member stops sharing usage data", async () => {
+  it("names the power state, again after a switch of account, and follows it", async () => {
     const { opening, device, load } = lateLoadingClient({
       distinctId: "account-1",
       optedOut: false,
     });
 
-    const { follow, showNetwork } = replayFollower(opening, "1.2.3", BUNDLE, () => {}, SHARES);
+    const { follow, showPower } = replayFollower(opening, "1.2.3", BUNDLE, () => {}, SHARES);
+
+    showPower(HOT);
+    load();
+    await follow(sharing("account-1"));
+    expect(device.sessionProperties).toMatchObject(HOT);
+
+    await follow(sharing("account-2"));
+    expect(device.sessionProperties).toMatchObject(HOT);
+
+    showPower(COOL);
+    expect(device.sessionProperties).toMatchObject(COOL);
+  });
+
+  it("names no network or power state once the member stops sharing usage data", async () => {
+    const { opening, device, load } = lateLoadingClient({
+      distinctId: "account-1",
+      optedOut: false,
+    });
+
+    const { follow, showNetwork, showPower } = replayFollower(
+      opening,
+      "1.2.3",
+      BUNDLE,
+      () => {},
+      SHARES,
+    );
 
     load();
     showNetwork(ON_5G);
+    showPower(HOT);
     await follow(sharing("account-1"));
     await follow({ accountId: "account-1", sharing: false });
     showNetwork(ON_WIFI);
+    showPower(COOL);
 
-    expect(device.sessionProperties).toEqual(NO_NETWORK_CONTEXT);
+    expect(device.sessionProperties).toEqual({ ...NO_NETWORK_CONTEXT, ...NO_POWER_CONTEXT });
   });
 
   it("never files an event held under one member under the next", async () => {
@@ -468,6 +504,24 @@ describe("events of a launch that ended before PostHog opened", () => {
       [null, null],
       ["cellular", "5g"],
       ["wifi", null],
+    ]);
+  });
+
+  it("name the power state they were counted in, not the next launch's", async () => {
+    const ended = endedEarly(sharing("account-1"));
+    ended.capture(SIGNED_IN);
+    ended.showPower(HOT);
+    ended.capture(SIGNED_IN);
+
+    const { capture, device, follow, showPower } = nextLaunch();
+    showPower(COOL);
+    await follow(sharing("account-1"));
+    capture(SIGNED_IN);
+
+    expect(device.powers).toEqual([
+      [null, null],
+      ["serious", true],
+      ["nominal", false],
     ]);
   });
 
@@ -725,7 +779,7 @@ describe("recordsReplay", () => {
 });
 
 describe("replayClientOptions", () => {
-  it("counts app opens, and records no log and no network request, whose whole address PostHog would keep", () => {
+  it("counts app opens and records no session replay", () => {
     expect(replayClientOptions(SHARES)).toEqual({
       host: "https://vespin.dev/k7x2",
       defaultOptIn: false,
@@ -733,7 +787,7 @@ describe("replayClientOptions", () => {
       before_send: expect.any(Function),
       disableSurveys: true,
       personProfiles: "always",
-      enableSessionReplay: true,
+      enableSessionReplay: false,
       sessionReplayConfig: {
         maskAllTextInputs: true,
         maskAllImages: true,

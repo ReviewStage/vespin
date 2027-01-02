@@ -1,25 +1,49 @@
+import type { PlacedInboxRow } from "@repo/host/inbox-collections";
+import type { ThreadMessage } from "@repo/host/inbox-messages";
 import { collectionKeptOn, type PersistenceAdapter } from "@repo/host/kept-sqlite";
+import { messageSaid } from "@repo/host/kept-words";
 import type { KeptInTables, KeptReadNow } from "@repo/host/local-database";
-import type { KeepCollection, StoredKind } from "@repo/sync";
-import type { EntityRows, EntityWriteBatch } from "@repo/sync/store-contract";
+import {
+  type InvalidationBus,
+  invalidationBus,
+  type KeepCollection,
+  type StoredKind,
+} from "@repo/sync";
+import {
+  ENTITY_KIND,
+  type EntityRows,
+  type EntityWriteBatch,
+  INBOX_SEARCH_SCOPE_ID,
+  INBOX_THREAD_VIEWPORT,
+} from "@repo/sync/store-contract";
 import { Effect, Schema } from "effect";
 import type { SyncedTables } from "./account-sqlite.js";
-import { CHAT_KINDS, type ChatKind } from "./chat-carried.js";
-import { type StoredRow, storedRow, subsetRows, windowRead } from "./chat-reads.js";
-import { type SqliteRowStore, sqliteRowStore } from "./sqlite-row-store.js";
+import { type StoredRow, storedRow, subsetRows, windowRead } from "./kept-reads.js";
+import { type SqliteRowStore, sqliteQueryEngine, sqliteRowStore } from "./sqlite-row-store.js";
+import { CHAT_KINDS, INBOX_MESSAGES, INBOX_THREADS, type TableKind } from "./table-kinds.js";
 
 type CommittedTx = Parameters<PersistenceAdapter["applyCommittedTx"]>[1];
 
-type ChatRow = EntityRows[ChatKind["kind"]];
+type KeptRow = TableRows[TableKind["kind"]];
+
+interface TableRows extends EntityRows {
+  readonly inbox_thread: PlacedInboxRow;
+  readonly inbox_message: ThreadMessage;
+}
+
+const INBOX_WORDS = {};
 
 const NO_COLUMNS = () => ({});
 
 const CURSORS = "SELECT workspace, cursor FROM sync_cursors WHERE read = ?";
 
-function chatStore(database: SyncedTables): SqliteRowStore<EntityRows> {
-  return sqliteRowStore<EntityRows>({
+function tableStore(
+  database: SyncedTables,
+  bus: Pick<InvalidationBus, "emit">,
+): SqliteRowStore<TableRows> {
+  return sqliteRowStore<TableRows>({
     database,
-    bus: { emit: () => undefined },
+    bus,
     kinds: {
       turn: {},
       message: {},
@@ -28,7 +52,7 @@ function chatStore(database: SyncedTables): SqliteRowStore<EntityRows> {
       manager_thread: {},
       transcript_head: {},
       inbox_thread: {},
-      inbox_message: {},
+      inbox_message: INBOX_WORDS,
       task_record: {},
       comment_thread: {},
       page: {},
@@ -42,7 +66,7 @@ function chatStore(database: SyncedTables): SqliteRowStore<EntityRows> {
       manager_thread: NO_COLUMNS,
       transcript_head: NO_COLUMNS,
       inbox_thread: NO_COLUMNS,
-      inbox_message: () => ({ words: "" }),
+      inbox_message: (message) => ({ words: messageSaid(message) }),
       task_record: NO_COLUMNS,
       comment_thread: NO_COLUMNS,
       page: NO_COLUMNS,
@@ -52,7 +76,7 @@ function chatStore(database: SyncedTables): SqliteRowStore<EntityRows> {
 }
 
 function changedIn({ mutations }: CommittedTx) {
-  const upserts = new Map<string, ChatRow>();
+  const upserts = new Map<string, KeptRow>();
   const deletes = new Set<string>();
 
   for (const mutation of mutations) {
@@ -62,8 +86,8 @@ function changedIn({ mutations }: CommittedTx) {
       upserts.delete(id);
       deletes.add(id);
     } else {
-      // SAFETY: the pool decodes a chat kind's rows before it writes them to that kind's collection.
-      upserts.set(id, mutation.value as StoredRow & ChatRow);
+      // SAFETY: the pool decodes a kept kind's rows before it writes them to that kind's collection.
+      upserts.set(id, mutation.value as StoredRow & KeptRow);
       deletes.delete(id);
     }
   }
@@ -85,10 +109,10 @@ function cursorsIn({ collectionMetadataMutations = [] }: CommittedTx) {
   );
 }
 
-function chatAdapter(
-  chat: ChatKind,
+function tableAdapter(
+  kind: TableKind,
   { read }: SyncedTables,
-  store: SqliteRowStore<EntityRows>,
+  store: SqliteRowStore<TableRows>,
 ): PersistenceAdapter {
   let last: Promise<unknown> = Promise.resolve();
   let position = { latestTerm: 0, latestSeq: 0, latestRowVersion: 0 };
@@ -104,7 +128,8 @@ function chatAdapter(
     rows.map((value) => ({ key: String(value.id), value }));
 
   const marks = async () => {
-    const cursors = await read(CURSORS, [chat.read]);
+    if (kind.read === undefined) return [];
+    const cursors = await read(CURSORS, [kind.read]);
 
     if (cursors.length === 0) return [];
 
@@ -112,7 +137,7 @@ function chatAdapter(
       cursors.map(({ workspace, cursor }) => [String(workspace), JSON.parse(String(cursor))]),
     );
 
-    return [{ key: chat.read, value }];
+    return [{ key: kind.read, value }];
   };
 
   const rowsAt = async (keys: readonly (string | number)[] | undefined) => {
@@ -121,7 +146,7 @@ function chatAdapter(
     const among = keys === undefined ? "" : " WHERE id IN (SELECT value FROM json_each(?))";
 
     const rows = await read(
-      `SELECT payload FROM ${chat.table}${among}`,
+      `SELECT payload FROM ${kind.table}${among}`,
       keys === undefined ? [] : [JSON.stringify(keys)],
     );
 
@@ -129,15 +154,15 @@ function chatAdapter(
   };
 
   const batch = (change: {
-    readonly upserts: readonly ChatRow[];
+    readonly upserts: readonly KeptRow[];
     readonly deletes: readonly string[];
     readonly cursor?: ReturnType<typeof cursorsIn>[number];
   }) =>
-    // SAFETY: the pool keeps each kind's own rows in its own collection, which `chat` names.
-    ({ kind: chat.kind, ...change }) as EntityWriteBatch<EntityRows>;
+    // SAFETY: the pool keeps each kind's own rows in its own collection, which `kind` names.
+    ({ kind: kind.kind, ...change }) as EntityWriteBatch<TableRows>;
 
   return {
-    loadSubset: (_, options) => inTurn(async () => keyed(await subsetRows(chat, options, read))),
+    loadSubset: (_, options) => inTurn(async () => keyed(await subsetRows(kind, options, read))),
     loadResumeSnapshot: (_, { includeRows = true, rowKeys } = {}) =>
       inTurn(async () => ({
         rows: includeRows ? keyed(await rowsAt(rowKeys)) : [],
@@ -151,7 +176,7 @@ function chatAdapter(
         const { upserts, deletes } = changedIn(tx);
 
         if (tx.truncate === true) {
-          for (const { id } of await read(`SELECT id FROM ${chat.table}`, [])) {
+          for (const { id } of await read(`SELECT id FROM ${kind.table}`, [])) {
             if (!upserts.has(String(id))) deletes.add(String(id));
           }
         }
@@ -169,23 +194,41 @@ function chatAdapter(
   };
 }
 
-export function chatInTables(tables: SyncedTables, readNow: KeptReadNow): KeptInTables {
-  const store = chatStore(tables);
+export function keptInTables(tables: SyncedTables, readNow: KeptReadNow): KeptInTables {
+  const bus = invalidationBus();
+  const store = tableStore(tables, bus);
+  const engine = sqliteQueryEngine<TableRows>(tables);
 
-  const kept = new Map<string, { readonly chat: ChatKind; readonly keep: KeepCollection }>(
-    CHAT_KINDS.map((chat) => [
-      chat.stored.name,
-      { chat, keep: collectionKeptOn(chat.stored, chatAdapter(chat, tables, store)) },
+  const kept = new Map<string, { readonly kind: TableKind; readonly keep: KeepCollection }>(
+    [...CHAT_KINDS, INBOX_THREADS, INBOX_MESSAGES].map((kind) => [
+      kind.stored.name,
+      { kind, keep: collectionKeptOn(kind.stored, tableAdapter(kind, tables, store)) },
     ]),
   );
 
   return {
     keep: ({ name }: StoredKind) => kept.get(name)?.keep,
     rowsNow: ({ name }, window) => {
-      const chat = kept.get(name)?.chat;
-      const asked = chat && windowRead(chat, window);
+      const kind = kept.get(name)?.kind;
+      const asked = kind && windowRead(kind, window);
 
       return asked && readNow(asked.sql, asked.params)?.map(storedRow);
     },
+    words: {
+      replaced: () => Promise.resolve(),
+      rewritten: () => Promise.resolve(),
+      threadsSaying: (tokens) => Effect.runPromise(engine.threadsSaying(tokens)),
+      movedWithRows: (listener) =>
+        bus.subscribe([{ kind: INBOX_WORDS, scopeId: INBOX_SEARCH_SCOPE_ID }], listener),
+    },
+    inboxThreads: (after, limit) =>
+      Effect.runPromise(
+        engine.viewport({
+          kind: ENTITY_KIND.INBOX_THREAD,
+          where: { by: INBOX_THREAD_VIEWPORT.WHOLE },
+          limit,
+          after,
+        }),
+      ),
   };
 }

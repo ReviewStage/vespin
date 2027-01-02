@@ -47,7 +47,7 @@ import {
 } from "./manager-chat-thread-read.js";
 import type { ManagerThreadView } from "./manager-threads-live.js";
 import { cardNewLineOf, newLineBelowWrote, splittingReadThrough } from "./new-line-model.js";
-import { UNSENT_SEND_KIND, type UnsentSendsSummary } from "./unsent-sends.js";
+import { UNSENT_SEND_KIND, type UnsentSend } from "./unsent-sends.js";
 import { countWords } from "./words.js";
 
 export const CATCH_UP_WORDS = {
@@ -533,31 +533,18 @@ export function catchUpLeftWords(remaining: number): string {
 }
 
 export interface CatchUpDelivery {
-  readonly queued: number;
   readonly failed: number;
   readonly inRunUnresolved?: number | undefined;
 }
 
 export function catchUpDelivery(
   sent: ReadonlySet<string>,
-  unsent: Pick<UnsentSendsSummary, "queued" | "failed">,
+  unsent: readonly UnsentSend[],
 ): CatchUpDelivery {
-  let queued = 0;
   let failed = 0;
   let inRunUnresolved = 0;
 
-  for (const entry of unsent.queued) {
-    if (entry.kind !== UNSENT_SEND_KIND.INBOX_MESSAGE) continue;
-    const inRun = sent.has(entry.itemId);
-
-    if (inRun || entry.answers !== undefined) {
-      queued += 1;
-
-      if (inRun) inRunUnresolved += 1;
-    }
-  }
-
-  for (const entry of unsent.failed) {
+  for (const entry of unsent) {
     if (entry.kind !== UNSENT_SEND_KIND.INBOX_MESSAGE) continue;
     const inRun = sent.has(entry.itemId);
 
@@ -568,35 +555,22 @@ export function catchUpDelivery(
     }
   }
 
-  return { queued, failed, inRunUnresolved };
+  return { failed, inRunUnresolved };
 }
 
 export function catchUpDeliveryWords(delivery: CatchUpDelivery | undefined): string | undefined {
-  if (delivery === undefined || (delivery.queued === 0 && delivery.failed === 0)) {
+  if (delivery === undefined || delivery.failed === 0) {
     return undefined;
   }
 
-  const lines = [
-    ...(delivery.queued > 0
-      ? [
-          `${countWords(delivery.queued, { one: "answer", many: "answers" })} will send when you're online.`,
-        ]
-      : []),
-    ...(delivery.failed > 0
-      ? [
-          `${countWords(delivery.failed, { one: "answer", many: "answers" })} couldn't be sent. Check ${DRAFTS_AND_SENT_WORDS}.`,
-        ]
-      : []),
-  ];
-
-  return lines.join("\n");
+  return `${countWords(delivery.failed, { one: "answer", many: "answers" })} couldn't be sent. Check ${DRAFTS_AND_SENT_WORDS}.`;
 }
 
 export function catchUpTally(
   { sent, skipped, later }: Pick<CatchUpDeck, "sent" | "skipped" | "later">,
   delivery?: CatchUpDelivery,
 ): string {
-  const unresolved = delivery?.inRunUnresolved ?? (delivery?.queued ?? 0) + (delivery?.failed ?? 0);
+  const unresolved = delivery?.inRunUnresolved ?? delivery?.failed ?? 0;
   const delivered = Math.max(0, sent - unresolved);
 
   const parts = [

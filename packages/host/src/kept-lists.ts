@@ -8,6 +8,7 @@ import {
 import { WORKSPACE_INVITATIONS_READ, WORKSPACE_MEMBERS_READ } from "@repo/features/workspace-live";
 import { workspaceSchema } from "@repo/features/workspace-wire";
 import { Schema } from "effect";
+import { INBOX_KEPT_READ } from "./device-stored.js";
 import { placedInboxItemSchema } from "./inbox-collections.js";
 
 export const KEPT_KIND = {
@@ -79,5 +80,5 @@ export const KEPT_LIST = {
     kind: KEPT_KIND.AUTOMATION,
     row: KEPT_ROW[KEPT_KIND.AUTOMATION],
   },
-  INBOX: { name: "inbox", kind: KEPT_KIND.INBOX_ITEM, row: KEPT_ROW[KEPT_KIND.INBOX_ITEM] },
+  INBOX: { name: INBOX_KEPT_READ, kind: KEPT_KIND.INBOX_ITEM, row: KEPT_ROW[KEPT_KIND.INBOX_ITEM] },
 } as const;

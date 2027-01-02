@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { Clock, Duration, Effect, Option, Queue } from "effect";
-import type { LaunchEnd, LaunchOutcome, QuietEnd } from "./launch.js";
+import type { LaunchEnd, QuietEnd } from "./launch.js";
 import {
   type ContentBlock,
   type LaunchFailure,
@@ -20,7 +20,7 @@ interface ControlLoop<Signal, E, R> {
   readonly signals: Queue.Dequeue<Signal>;
   readonly config: { readonly warmForMs?: number | undefined };
   readonly warm: () => boolean;
-  readonly take: (signal: Signal) => Effect.Effect<LaunchOutcome | undefined, E, R>;
+  readonly take: (signal: Signal) => Effect.Effect<LaunchEnd | undefined, E, R>;
 }
 
 export interface Outgoing {

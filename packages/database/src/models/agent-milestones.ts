@@ -133,7 +133,7 @@ function milestoneSelect(step: {
   return sql`select ${step.kind}::text as "kind", ${step.at} as "at", ${step.seq ?? sql`0`}::bigint as "seq", ${step.number ?? none}::int as "number", ${step.failedChecks ?? none}::text[] as "failed_checks", ${step.by ?? none}::text as "by", ${step.review ?? none}::text as "review"`;
 }
 
-const TURNS_OF_AGENT = sql`(select ${turns.status} as "status", ${turns.queuedAt} as "queued_at", ${turns.settledAt} as "settled_at", lag(${turns.status}) over (order by ${turns.queuedAt}, ${turns.id}) as "before" from ${turns} where ${turns.conversationId} = ${agentTable.conversationId}) as "agent_turn"`;
+const TURN_STEPS_OF_AGENT = sql`(select ${turns.status} as "status", ${turns.settledAt} as "settled_at", lead(${turns.queuedAt}) over (order by ${turns.queuedAt}, ${turns.id}) as "continued_at" from ${turns} where ${turns.conversationId} = ${agentTable.conversationId}) as "agent_turn" cross join lateral (values (${AGENT_MILESTONE.FAILED}, "agent_turn"."settled_at"), (${AGENT_MILESTONE.CONTINUED}, "agent_turn"."continued_at")) as "turn_step" ("kind", "at")`;
 
 const STEPS_OF_AGENT = sql.join(
   [
@@ -142,13 +142,9 @@ const STEPS_OF_AGENT = sql.join(
       at: sql`${agentTable.createdAt}`,
     }),
     sql`${milestoneSelect({
-      kind: sql`${AGENT_MILESTONE.FAILED}`,
-      at: sql`"agent_turn"."settled_at"`,
-    })} from ${TURNS_OF_AGENT} where "agent_turn"."status" = ${TURN_STATUS.FAILED} and "agent_turn"."settled_at" is not null`,
-    sql`${milestoneSelect({
-      kind: sql`${AGENT_MILESTONE.CONTINUED}`,
-      at: sql`"agent_turn"."queued_at"`,
-    })} from ${TURNS_OF_AGENT} where "agent_turn"."before" = ${TURN_STATUS.FAILED}`,
+      kind: sql`"turn_step"."kind"`,
+      at: sql`"turn_step"."at"`,
+    })} from ${TURN_STEPS_OF_AGENT} where "agent_turn"."status" = ${TURN_STATUS.FAILED} and "turn_step"."at" is not null`,
     sql`${milestoneSelect({
       kind: sql`${agentMilestone.kind}`,
       at: sql`${agentMilestone.at}`,

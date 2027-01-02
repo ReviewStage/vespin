@@ -4,21 +4,13 @@ import {
   LIVE_SOCKET,
   type LiveSocketAnswer,
   type LiveSocketAsk,
-  liveSocketAskSchema,
+  type LiveSocketClientFrame,
+  liveSocketClientFrameSchema,
 } from "@repo/features/live-wire";
 import { sendTraceHeaders } from "@repo/features/sentry-tracing";
 import { failureKind, reportUnexpected } from "@repo/runtime/effect";
 import { readEither } from "@repo/wire/effect";
-import {
-  type Cause,
-  Clock,
-  type Context,
-  Effect,
-  FiberSet,
-  Option,
-  Result,
-  type Scope,
-} from "effect";
+import { type Cause, Clock, Context, Effect, FiberSet, Option, Result, type Scope } from "effect";
 import { Headers as EffectHeaders } from "effect/http";
 import { CREDENTIAL_HEADER } from "../auth/session-credential.js";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
@@ -36,6 +28,7 @@ import { SOCKET_CLOSE_CODE, type VoiceFrame, type VoiceSocket } from "../http/so
 import { callerTrace } from "../observability/caller-trace.js";
 import type { HostedFetch } from "../orpc/handler.js";
 import type { WebServices } from "../runtime.js";
+import { Sync } from "../sync/watch.js";
 import {
   askAnswered,
   connectionMetrics,
@@ -46,6 +39,7 @@ import {
   sendDropped,
   warnedOfBacklog,
 } from "./live-socket-metrics.js";
+import { AdmittedTopics, liveWatches } from "./live-watches.js";
 
 const MAXIMUM_FRAME_BYTES = 64 * 1024;
 
@@ -53,11 +47,11 @@ const MAXIMUM_OPEN_ASKS = 128;
 
 const ASK_SPAN = "live.socket.ask";
 
-const readAsk = readEither(liveSocketAskSchema);
+const readFrame = readEither(liveSocketClientFrameSchema);
 
-function askOf(frame: VoiceFrame): LiveSocketAsk | undefined {
+function clientFrameOf(frame: VoiceFrame): LiveSocketClientFrame | undefined {
   if (!("text" in frame)) return undefined;
-  const read = readAsk(jsonOf(frame.text));
+  const read = readFrame(jsonOf(frame.text));
 
   return Result.isSuccess(read) ? read.success : undefined;
 }
@@ -152,6 +146,10 @@ export function answerLiveSocket(
     const asks = yield* FiberSet.make<void>();
     const headers = upgradeHeaders(credential, named);
 
+    const watches = yield* liveWatches(Context.get(answerer.services, Sync), (wake) =>
+      socket.send({ text: JSON.stringify(wake) }),
+    );
+
     const closedFor = (breach: PolicyBreach) =>
       Effect.andThen(policyBroken(breach), socket.close(SOCKET_CLOSE_CODE.POLICY_VIOLATION));
 
@@ -159,19 +157,41 @@ export function answerLiveSocket(
       const frame = yield* socket.next;
 
       if (Option.isNone(frame)) return;
-      const ask = askOf(frame.value);
+      const ask = clientFrameOf(frame.value);
 
       if (ask === undefined) return yield* closedFor(POLICY_BREACH.INVALID_ASK);
+
+      if ("unwatch" in ask) {
+        yield* watches.unwatch(ask.unwatch);
+        continue;
+      }
 
       if ((yield* FiberSet.size(asks)) >= MAXIMUM_OPEN_ASKS) {
         return yield* closedFor(POLICY_BREACH.TOO_MANY_ASKS);
       }
 
+      const watch = ask.watch === undefined ? undefined : yield* watches.open(ask.watch);
+
+      if (ask.watch !== undefined && watch === undefined) {
+        return yield* closedFor(POLICY_BREACH.TOO_MANY_WATCHES);
+      }
+
+      const asked =
+        watch === undefined
+          ? answerer
+          : {
+              ...answerer,
+              services: Context.add(answerer.services, AdmittedTopics, watch.admitted),
+            };
+
       yield* FiberSet.run(
         asks,
-        Effect.flatMap(tracedAnswer(ask, headers, answerer), (answer) =>
-          socket.send({ text: JSON.stringify(answer) }),
-        ),
+        Effect.gen(function* () {
+          const answer = yield* tracedAnswer(ask, headers, asked);
+          yield* socket.send({ text: JSON.stringify(answer) });
+
+          if (watch !== undefined) yield* watch.answered(answer.status);
+        }),
       );
     }
   });

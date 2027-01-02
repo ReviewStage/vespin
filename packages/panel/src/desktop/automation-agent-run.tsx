@@ -31,7 +31,7 @@ import type { AutomationsDoor } from "../places/routed-doors.js";
 import { useTaskListCollections } from "../task-list-collections.js";
 import { AUTOMATIONS_PAGE } from "../tasks/automations-place.js";
 import { linkChip } from "../tasks/mention-chip.js";
-import { useMentionDoors } from "../tasks/task-mentions.js";
+import { useMentionDoors } from "../tasks/task-mentions-context.js";
 import { type TaskAgentsControl, useTaskAgent } from "../tasks/use-agents.js";
 import type { TasksControl } from "../tasks/use-tasks-tab.js";
 import { useAutomationRuns } from "./use-automation-runs.js";
@@ -96,7 +96,7 @@ export function automationTrail(
 
 export function openRunAgent(
   tasks: Pick<TasksControl, "agentsCarried" | "onShowAgent" | "agentView">,
-  collections: Pick<TaskListCollections, "agents" | "paging">,
+  collections: Pick<TaskListCollections, "agents" | "standing">,
   agentId: string,
 ): void {
   const open = (): void => {
@@ -108,7 +108,7 @@ export function openRunAgent(
   };
 
   if (!tasks.agentsCarried || collections.agents.get(agentId) !== undefined) open();
-  else collections.paging.landed({ agentIds: [agentId], agentsOfTasks: [] }, open);
+  else collections.standing.whenLoaded(open);
 }
 
 function runAgentOf<Agent extends RunStarted>(agents: readonly Agent[]): Agent | undefined {

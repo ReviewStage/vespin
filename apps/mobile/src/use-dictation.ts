@@ -7,7 +7,6 @@ import { DICTATION_AUDIO, DICTATION_BOUNDS } from "@repo/features/dictation-wire
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { ACT_KIND } from "@repo/host/acts";
 import {
-  BUZZ,
   buzz,
   type ComposerDictation,
   combinedDictationWords,
@@ -30,10 +29,8 @@ import {
   createDictationAudioCoordinator,
   createDictationPermissionCache,
   createDictationSession,
-  DICTATION_BUZZ,
   DICTATION_SESSION_PHASE,
   type DictationAudioSeam,
-  type DictationBuzz,
   type DictationSession,
   type DictationSessionPhase,
 } from "./dictation-audio.js";
@@ -113,13 +110,6 @@ const PHASE_MAP: Record<DictationSessionPhase, DictationPhase> = {
   [DICTATION_SESSION_PHASE.SENDING]: DICTATION_PHASE.SENDING,
 };
 
-const BUZZ_MAP: Record<DictationBuzz, (typeof BUZZ)[keyof typeof BUZZ]> = {
-  [DICTATION_BUZZ.MEDIUM]: BUZZ.MEDIUM,
-  [DICTATION_BUZZ.LIGHT]: BUZZ.LIGHT,
-  [DICTATION_BUZZ.SUCCESS]: BUZZ.SUCCESS,
-  [DICTATION_BUZZ.ERROR]: BUZZ.ERROR,
-};
-
 export interface Dictation {
   readonly dictation: ComposerDictation | undefined;
   readonly note: string | undefined;
@@ -183,7 +173,7 @@ export function useDictation(words: string, onWords: (words: string) => void): D
       onPhase: (next) => setPhase(PHASE_MAP[next]),
       onWords: (heard) => onWordsRef.current(combinedDictationWords(held.current, heard)),
       onNote: setNote,
-      onBuzz: (kind) => buzz(BUZZ_MAP[kind]),
+      onBuzz: buzz,
       onEnd: countEnd,
       onError: reportFailure,
     });

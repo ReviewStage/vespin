@@ -14,6 +14,7 @@ import {
   PRODUCT_EXPERIMENT_SCOPE,
   PRODUCT_FILE_PROTECTION,
   PRODUCT_HEADING_FROM,
+  PRODUCT_JOURNEY,
   PRODUCT_KEPT_FALLBACK,
   PRODUCT_KEPT_OPEN_FAILURE,
   PRODUCT_KEPT_OPENED,
@@ -1071,6 +1072,63 @@ test("a send's result travels as its kind, outcome, and rung, never its words, i
     { send_ms: 10_412 },
   ]) {
     assert.equal(productEventFromWire(sent(changed)), undefined);
+  }
+});
+
+test("a journey's end travels as its name, outcome, rung, and build, never its words or ids", () => {
+  const ended = (changed: Readonly<Record<string, string | number>> = {}) => ({
+    name: PRODUCT_EVENT.JOURNEY_END,
+    at: AT,
+    properties: {
+      [PRODUCT_EVENT_PROPERTY.JOURNEY]: PRODUCT_JOURNEY.ITEM_READ,
+      [PRODUCT_EVENT_PROPERTY.JOURNEY_OUTCOME]: PRODUCT_SEND_OUTCOME.OK,
+      [PRODUCT_EVENT_PROPERTY.JOURNEY_MS]: productLoadMilliseconds(612),
+      [PRODUCT_EVENT_PROPERTY.APP_BUILD]: "412",
+      ...changed,
+    },
+  });
+
+  for (const journey of ["item_read", "item_resolve", "task_create"]) {
+    for (const outcome of ["ok", "network", "timeout", "refused", "offline_queued"]) {
+      const event = ended({ journey, journey_outcome: outcome });
+      assert.deepEqual(productEventFromWire(event), event);
+    }
+  }
+
+  assert.deepEqual(productEventFromWire(ended({ title: "ship it", item_id: "4b1c6f0e" })), ended());
+
+  for (const changed of [
+    { journey: "ship it" },
+    { journey_outcome: "ECONNRESET" },
+    { journey_ms: 612 },
+    { app_build: "Ada's phone" },
+  ]) {
+    assert.equal(productEventFromWire(ended(changed)), undefined);
+  }
+});
+
+test("repeated taps travel as a rung and a route template, never the point touched or an id", () => {
+  const repeated = (changed: Readonly<Record<string, string | number>> = {}) => ({
+    name: PRODUCT_EVENT.TAP_REPEAT,
+    at: AT,
+    properties: {
+      [PRODUCT_EVENT_PROPERTY.TAPS]: productLoadCount(4),
+      [PRODUCT_EVENT_PROPERTY.SCREEN]: "/inbox/[id]",
+      [PRODUCT_EVENT_PROPERTY.SURFACE]: PRODUCT_SURFACE.THREAD,
+      [PRODUCT_EVENT_PROPERTY.CONTROL]: PRODUCT_CONTROL.ROW,
+      ...changed,
+    },
+  });
+
+  assert.equal(repeated().properties.taps, 3);
+  assert.deepEqual(productEventFromWire(repeated({ x: 120, y: 340, label: "Ada" })), repeated());
+
+  for (const changed of [
+    { taps: 4 },
+    { screen: "/inbox/4b1c6f0e-2f0a-4c1e-9d1a-0c2b9e1f7a3d" },
+    { control: "ship it" },
+  ]) {
+    assert.equal(productEventFromWire(repeated(changed)), undefined);
   }
 });
 

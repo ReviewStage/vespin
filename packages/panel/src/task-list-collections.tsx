@@ -7,7 +7,6 @@ import {
   sidebarTasks,
   type TaskNames,
 } from "@repo/features/tasks-model";
-import type { TaskListRowsWanted } from "@repo/host/app-state";
 import { useTaskListCollections, useTaskListRow } from "@repo/host/react";
 import {
   type AskedRows,
@@ -34,15 +33,7 @@ import {
   type Ref,
   useLiveQuery,
 } from "@tanstack/react-db";
-import {
-  useCallback,
-  useEffect,
-  useMemo,
-  useReducer,
-  useRef,
-  useState,
-  useSyncExternalStore,
-} from "react";
+import { useCallback, useEffect, useMemo, useReducer, useRef, useSyncExternalStore } from "react";
 
 export { useTaskListCollections, useTaskListRow } from "@repo/host/react";
 
@@ -69,48 +60,17 @@ const RELEASED_QUERY_GC_MS = 1;
 
 const SETTLED_STATUSES: ReadonlySet<string | undefined> = new Set(TASK_SETTLED);
 
-const NO_IDS: readonly string[] = [];
+export function useTaskListLoaded(): boolean {
+  const { standing } = useTaskListCollections();
 
-interface RowsAsked {
-  readonly wanted: TaskListRowsWanted;
-  readonly ask: number;
-}
-
-function useRowsPending(wanted: TaskListRowsWanted, needed: boolean): boolean {
-  const { paging } = useTaskListCollections();
-  const [asked, setAsked] = useState<RowsAsked | undefined>(undefined);
-
-  useEffect(() => {
-    if (!needed || paging.complete()) return;
-    setAsked({ wanted, ask: paging.want(wanted) });
-  }, [paging, wanted, needed]);
-
-  const ask = asked !== undefined && asked.wanted === wanted ? asked.ask : undefined;
-
-  const read = (): boolean =>
-    needed && !paging.complete() && (ask === undefined || paging.answered() < ask);
-
-  return useSyncExternalStore(paging.listen, read, read);
-}
-
-export function useTaskListComplete(): boolean {
-  const { paging } = useTaskListCollections();
-
-  return useSyncExternalStore(paging.listen, paging.complete, paging.complete);
-}
-
-export function useAgentsPending(agentIds: readonly string[]): boolean {
-  const wanted = useMemo(() => ({ agentIds, agentsOfTasks: NO_IDS }), [agentIds]);
-
-  return useRowsPending(wanted, agentIds.length > 0);
+  return useSyncExternalStore(standing.listen, standing.loaded, standing.loaded);
 }
 
 export function useAgentPending(agentId: string | undefined): boolean {
   const listed = useTaskListRow(useTaskListCollections().agents, agentId);
-  const agentIds = useMemo(() => (agentId === undefined ? NO_IDS : [agentId]), [agentId]);
-  const wanted = useMemo(() => ({ agentIds, agentsOfTasks: NO_IDS }), [agentIds]);
+  const loaded = useTaskListLoaded();
 
-  return useRowsPending(wanted, agentId !== undefined && listed === undefined);
+  return agentId !== undefined && listed === undefined && !loaded;
 }
 
 export function useTaskAgentsPending(taskId: string | undefined): boolean {
@@ -118,12 +78,9 @@ export function useTaskAgentsPending(taskId: string | undefined): boolean {
     SETTLED_STATUSES.has(task?.status),
   );
 
-  const wanted = useMemo(
-    () => ({ agentIds: NO_IDS, agentsOfTasks: taskId === undefined ? NO_IDS : [taskId] }),
-    [taskId],
-  );
+  const loaded = useTaskListLoaded();
 
-  return useRowsPending(wanted, settled);
+  return settled && !loaded;
 }
 
 export function useTaskListRowAs<Row extends object, Picked>(

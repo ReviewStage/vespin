@@ -617,6 +617,16 @@ export function keyLineWords(
   }
 }
 
+export function iosKeyLineWords(
+  provider: CredentialProvider,
+  key: ProviderKeySummary,
+  now: number,
+): string | undefined {
+  return provider === PROVIDER_KEY_PROVIDER.GOOGLE && key.status === PROVIDER_KEY_STATUS.INELIGIBLE
+    ? "This key's Google Cloud project is on the free tier, which can't run this model."
+    : keyLineWords(provider, key, now);
+}
+
 export function workspaceKeysShown(
   workspace: Workspace,
   keys: readonly ProviderKeySummary[],
@@ -668,6 +678,22 @@ export function keyRejectionWords(
       return "Google blocked this key as leaked. Create a new key in AI Studio and paste that.";
     case PROVIDER_KEY_REJECTION.NEEDS_VERIFICATION:
       return "Google needs this key's project verified, or its billing paid. Fix it in AI Studio, then try again.";
+  }
+}
+
+export function iosKeyRejectionWords(
+  provider: CredentialProvider,
+  rejection: ProviderKeyRejection,
+): string {
+  switch (rejection) {
+    case PROVIDER_KEY_REJECTION.NEEDS_BILLING:
+      return "This key's Google Cloud project is on the free tier, which can't run Gemini 4 Neon.";
+    case PROVIDER_KEY_REJECTION.OUT_OF_CREDIT:
+      return "This key's Google billing account is out of Prepay credit.";
+    case PROVIDER_KEY_REJECTION.NEEDS_VERIFICATION:
+      return "This key's Google project isn't verified, or its billing is unpaid.";
+    default:
+      return keyRejectionWords(provider, rejection);
   }
 }
 
@@ -790,7 +816,7 @@ function connectedLine(
 
   const problems = [
     ...(keepsPlan(provider) ? plans.map((plan) => planProblemWords(provider, plan, now)) : []),
-    ...keys.map((key) => keyLineWords(provider, key, now)),
+    ...keys.map((key) => iosKeyLineWords(provider, key, now)),
   ];
 
   return problems.find((words) => words !== undefined) ?? credentialsLine(provider, plans, keys);

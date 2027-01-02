@@ -17,16 +17,18 @@ interface SharedFollow {
   readonly stop: () => void;
 }
 
-export function sharedFollows(follow: HostFollow, latest?: Map<string, unknown>): HoldFollow {
+export function sharedFollows(
+  follow: HostFollow,
+  latest?: Map<string, unknown>,
+  letGo?: (key: string) => void,
+): HoldFollow {
   const held = new Map<string, SharedFollow>();
 
   const opened = (key: string, open: () => Promise<OpenedStream<unknown>>): SharedFollow => {
     const holders: SharedFollow["holders"] = new Set();
 
     const stop = follow(open, (view) => {
-      const letGo = holders.size === 0;
-
-      if (latest === undefined || letGo) return;
+      if (latest === undefined || holders.size === 0) return;
       latest.set(key, keepIdentity(latest.get(key), view));
 
       for (const { hear } of holders) hear?.();
@@ -44,6 +46,8 @@ export function sharedFollows(follow: HostFollow, latest?: Map<string, unknown>)
     return () => {
       if (!shared.holders.delete(holder) || shared.holders.size > 0) return;
       held.delete(key);
+
+      letGo?.(key);
       latest?.delete(key);
       shared.stop();
     };

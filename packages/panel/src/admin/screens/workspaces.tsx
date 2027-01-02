@@ -3,7 +3,6 @@ import type {
   AdminWorkspaceList,
   AdminWorkspaceRow,
 } from "@repo/features/admin-answer-wire";
-import { ADMIN_USERS_SEARCH_MAX_LENGTH } from "@repo/features/admin-wire";
 import { formatCount, formatPercent } from "@repo/features/number-format";
 import { matchesTokens, searchTokens } from "@repo/features/search-tokens";
 import { githubAccountPageUrl } from "@repo/features/tasks-model";
@@ -38,22 +37,21 @@ import {
   type DataTableColumns,
   DataTableSkeleton,
 } from "@repo/ui/data-table";
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { AccountCell, AccountCellSkeleton } from "../accounts-table/accounts-table.js";
-import { useAdminDoors } from "../admin-doors.js";
 import { adminWorkspacesQuery, useAdminRead, useAdminSignOut } from "../admin-queries.js";
 import {
   type AdminRosterChoice,
   type AdminScreenShell,
   adminReadView,
 } from "../admin-read-view.js";
+import { useAdminSearch } from "../admin-search.js";
 import { AdminSection, STAT_LAYOUT, StatCards, type StatSpec } from "../charts/stat-card.js";
 import { AdminViewOptions, PageSections } from "../chrome/controls.js";
 import { ExternalLink } from "../chrome/external-links.js";
 import { AdminCollectionPage, CollectionCountSkeleton } from "../chrome/page-header.js";
 import { WORKSPACES_SHARED_ONLY } from "../prefs.js";
-import { searchTerm, workspacesReadQuery } from "../routing.js";
-import { useSettledSearch } from "../settled-search.js";
+import { workspacesReadQuery } from "../routing.js";
 import { INSTALLATION_LABEL, installationMark } from "../status-words.js";
 import { WorkspaceCell } from "../workspace-cell.js";
 
@@ -279,16 +277,7 @@ export function WorkspacesScreen({
     onOpenAccount: (id: string) => void;
     onOpenWorkspace: (id: string) => void;
   }): React.JSX.Element {
-  const { address } = useAdminDoors();
-  const [query, setQuery] = useState(() => address?.search() ?? "");
-
-  const changeQuery = (typed: string) => {
-    const next = typed.slice(0, ADMIN_USERS_SEARCH_MAX_LENGTH);
-    setQuery(next);
-    address?.keepSearch(next.trim());
-  };
-
-  useEffect(() => address?.onSearchMoved(() => setQuery(address.search())), [address]);
+  const { query, changeQuery, settled } = useAdminSearch();
 
   const [sharedOnly, setSharedOnly] = useState(WORKSPACES_SHARED_ONLY.read);
 
@@ -297,7 +286,7 @@ export function WorkspacesScreen({
     setSharedOnly(next);
   };
 
-  const asked = workspacesReadQuery(hideAdmins, sharedOnly, useSettledSearch(searchTerm(query)));
+  const asked = workspacesReadQuery(hideAdmins, sharedOnly, settled);
   const { read, gate } = useAdminRead((reads) => adminWorkspacesQuery(reads, asked));
   const withdraw = useAdminSignOut(onSignOut);
   const signOut = () => withdraw.mutate();

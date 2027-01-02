@@ -40,9 +40,9 @@ describe("taskListFollowing with a large delivery", () => {
     vi.useRealTimers();
   });
 
-  it("commits it over several turns, ready and paged only once every row is in", async () => {
+  it("commits it over several turns, ready and loaded only once every row is in", async () => {
     const following = taskListFollowing();
-    const { tasks, paging } = following.collections;
+    const { tasks, standing } = following.collections;
 
     const live = createLiveQueryCollection({
       query: (q) => q.from({ task: tasks }),
@@ -55,7 +55,7 @@ describe("taskListFollowing with a large delivery", () => {
     expect(tasks.size).toBeLessThan(250);
     expect(tasks.isReady()).toBe(false);
     expect(live.isReady()).toBe(false);
-    expect(paging.complete()).toBe(false);
+    expect(standing.loaded()).toBe(false);
 
     vi.runAllTimers();
 
@@ -63,7 +63,7 @@ describe("taskListFollowing with a large delivery", () => {
     expect(tasks.isReady()).toBe(true);
     expect(live.isReady()).toBe(true);
     expect(live.size).toBe(250);
-    expect(paging.complete()).toBe(true);
+    expect(standing.loaded()).toBe(true);
 
     await live.cleanup();
     following.stop();
@@ -129,10 +129,10 @@ describe("taskListFollowing with a large delivery", () => {
 
   it("goes on to what is queued after a listener throws", () => {
     const following = taskListFollowing();
-    const { tasks, paging } = following.collections;
+    const { tasks, standing } = following.collections;
     const first = tasksNamed(250, "first");
 
-    const heard = paging.listen(() => {
+    const heard = standing.listen(() => {
       heard();
       throw new Error("listener failed");
     });
@@ -157,7 +157,7 @@ describe("taskListFollowing with a large delivery", () => {
     following.write(2, { tasks: [] });
     vi.runAllTimers();
 
-    expect(following.collections.paging.complete()).toBe(true);
+    expect(following.collections.standing.loaded()).toBe(true);
   });
 
   it("commits no more once stopped", () => {

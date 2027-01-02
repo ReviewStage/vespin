@@ -64,7 +64,7 @@ export interface DevicePlacement {
 
 export type SandboxPlacement = CloudPlacement | DevicePlacement;
 
-export interface SandboxProviderDeclared {
+interface SandboxProviderDeclared {
   readonly ports: readonly number[];
   readonly portAuth: SandboxPortAuth;
   readonly billed: boolean;

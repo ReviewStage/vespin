@@ -85,8 +85,6 @@ function opened(file: string, reads?: ReadsThrough) {
 function poolOver(store: PoolStore) {
   return entityPool({
     mintKey: () => "key",
-    replayedForMs: Number.POSITIVE_INFINITY,
-    replayRefused: Effect.void,
     store,
   });
 }
@@ -488,7 +486,7 @@ it.effect(
           yield* standing(pool, {
             owns: true,
             kept: KEPT,
-            confirmation: () => () => Deferred.await(confirmed),
+            confirmation: () => () => Effect.as(Deferred.await(confirmed), true),
           });
 
           yield* keptRows(pool);

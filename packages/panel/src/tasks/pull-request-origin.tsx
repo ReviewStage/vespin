@@ -26,29 +26,23 @@ import { TIME_LOOK } from "@repo/features/time-look";
 import { listenToGroups, rowKeysInGroup } from "@repo/host/task-list-row-readers";
 import { FACTS_LOOK, Fact, Facts, MessageQuoteCard, useMinute } from "@repo/ui";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
-import { type ReactNode, useCallback, useMemo, useRef, useSyncExternalStore } from "react";
+import { type ReactNode, useCallback, useRef, useSyncExternalStore } from "react";
 import { ACTOR_SIZE, ActorRef } from "../actor-ref.js";
 import { useCreator } from "../member-directory.js";
 import { SlackThreadMark } from "../slack-thread.js";
-import {
-  useAgentsPending,
-  useTaskListCollections,
-  useTaskListRow,
-} from "../task-list-collections.js";
+import { useTaskListCollections, useTaskListRow } from "../task-list-collections.js";
 import { Time } from "../time.js";
 import { chatFileChips } from "./chat-file-chips.js";
 import { linkChip, type MentionDoors } from "./mention-chip.js";
 import { usePersonDoor, usePreviewPerson } from "./message-author.js";
 import { Section } from "./pull-request-section.js";
 import { SentMessageWords } from "./skill-chip.js";
-import { useMentionDoors } from "./task-mentions.js";
+import { useMentionDoors } from "./task-mentions-context.js";
 import { useChatMessage } from "./thread-from-message.js";
 import { AgentFace } from "./transcript-blocks.js";
 import { useOpenLink } from "./use-open-link.js";
 import { useTaskCreatorAgent } from "./use-task-origin.js";
 import { useWorkspaceStepOf } from "./workspace-step.js";
-
-const NO_IDS: readonly string[] = [];
 
 const ORIGIN_ARROW = "→";
 
@@ -99,12 +93,7 @@ function useOriginTrail(openerId: string): HeldTrail | undefined {
     return held.current;
   };
 
-  const shown = useSyncExternalStore(subscribe, read, read);
-  const missing = shown?.trail.missing;
-  const pendingIds = useMemo(() => (missing === undefined ? NO_IDS : [missing]), [missing]);
-  useAgentsPending(pendingIds);
-
-  return shown;
+  return useSyncExternalStore(subscribe, read, read);
 }
 
 function agentPlace(agentId: string): LinkDestination {
@@ -212,12 +201,7 @@ function useTaskOriginTrail(
     return held.current;
   };
 
-  const shown = useSyncExternalStore(subscribe, read, read);
-  const missing = shown?.trail.missing;
-  const pendingIds = useMemo(() => (missing === undefined ? NO_IDS : [missing]), [missing]);
-  useAgentsPending(pendingIds);
-
-  return shown;
+  return useSyncExternalStore(subscribe, read, read);
 }
 
 export function PullRequestOrigin({

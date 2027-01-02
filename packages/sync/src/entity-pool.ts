@@ -6,7 +6,6 @@ import {
   type VirtualRowProps,
 } from "@tanstack/db";
 import {
-  Data,
   Deferred,
   Duration,
   Effect,
@@ -17,7 +16,6 @@ import {
   Predicate,
   Schema,
   Scope,
-  Stream,
   Struct,
 } from "effect";
 import { DELIVERY_PHASE, deliveryTimed, deliveryTimedEffect } from "./delivery-phase.js";
@@ -32,18 +30,15 @@ import {
 import {
   drawnOver,
   type Holder,
-  letGoQueued,
   type MovedRow,
-  madeQueue,
   movedBy,
   type OptimisticRows,
   pendingOf,
+  poolWrites,
   ROW_GONE,
-  requeued,
-  resent,
   standingOver,
   written,
-} from "./optimistic-outbox.js";
+} from "./optimistic-writes.js";
 import {
   diskLookedUp,
   EVICTION_OUTCOME,
@@ -55,7 +50,6 @@ import {
 } from "./pool-metrics.js";
 import { type Ephemeral, ephemeral, keptOf, NOT_KEPT } from "./read-keeping.js";
 import { countedRowKind } from "./row-kind-name.js";
-import type { SendTrace } from "./send-trace.js";
 import {
   type CollectionMark,
   type KeepCollection,
@@ -67,7 +61,7 @@ import {
 } from "./synced-collection.js";
 import type { SyncTelemetrySink } from "./telemetry.js";
 
-export { QUEUE_BOUND, ROW_GONE } from "./optimistic-outbox.js";
+export { ROW_GONE } from "./optimistic-writes.js";
 
 const INDEXED_LATER = Duration.seconds(5);
 
@@ -161,7 +155,7 @@ export function fieldKind<Row extends object>(
   };
 }
 
-export type Confirmation = (txid: string) => Effect.Effect<void>;
+export type Confirmation = (txid: string) => Effect.Effect<boolean>;
 
 export const ROWS_IN_COLLECTION = "collection";
 
@@ -271,34 +265,11 @@ export interface Written<Change, Answer> {
 
 export interface Refused<Answer, Change = never> {
   readonly refused: Answer;
-  readonly unanswered?: true;
   readonly taken?: Change;
-}
-
-export interface QueuedWrite<Input, Answer> {
-  readonly name: string;
-  readonly input: Schema.Codec<Input, unknown>;
-  readonly queued: (input: Input) => Answer;
-  readonly holds?: (input: Input) => boolean;
-  readonly coalesced?: (
-    queued: Input,
-    next: Input,
-    joining: { readonly sent: boolean },
-  ) => Input | undefined;
 }
 
 export interface Sent {
   readonly key: string;
-  readonly waited: boolean;
-  readonly resending: Effect.Effect<void>;
-}
-
-export interface QueuedEntry {
-  readonly name: string;
-  readonly key: string;
-  readonly input: unknown;
-  readonly laidAt: number;
-  readonly trace?: SendTrace | undefined;
 }
 
 export interface BesideChange<Row extends object, Change, Input, Answer> {
@@ -327,26 +298,7 @@ export interface WriteDeclaration<Row extends object, Change, Input, Answer> {
     input: Input,
     sent: Sent,
   ) => Effect.Effect<Written<Change, Answer> | Refused<Answer, Change>>;
-  readonly queue?: QueuedWrite<Input, Answer>;
   readonly beside?: (input: Input) => readonly AnyBeside<Input, Answer>[];
-}
-
-export type AnyWrite = <Result>(
-  use: <Row extends object, Change, Input, Answer>(
-    declaration: WriteDeclaration<Row, Change, Input, Answer>,
-  ) => Result,
-) => Result;
-
-export function anyWrite<Row extends object, Change, Input, Answer>(
-  declaration: WriteDeclaration<Row, Change, Input, Answer>,
-): AnyWrite {
-  return (use) => use(declaration);
-}
-
-export interface OutboxStore {
-  readonly added: (entry: QueuedEntry) => Effect.Effect<void>;
-  readonly removed: (entry: QueuedEntry) => Effect.Effect<void>;
-  readonly replaced: (entry: QueuedEntry) => Effect.Effect<void>;
 }
 
 export interface NewestRows<Field extends string = string> {
@@ -368,28 +320,15 @@ export interface CollectionsStore {
   readonly heldRows: number | undefined;
 }
 
-export const QUEUED_ON_RESET = {
-  SENT_FIRST: "sent-first",
-  DISCARDED: "discarded",
-} as const;
-
-export type QueuedOnReset = (typeof QUEUED_ON_RESET)[keyof typeof QUEUED_ON_RESET];
-
-export class ReplicaWritesWaiting extends Data.TaggedError("ReplicaWritesWaiting") {}
-
 export interface PoolStore {
-  readonly outbox?: OutboxStore | undefined;
   readonly rows?: RowsStore | undefined;
   readonly collections?: (() => CollectionsStore | undefined) | undefined;
   readonly settled?: Effect.Effect<void> | undefined;
-  readonly stood?: Effect.Effect<void> | undefined;
   readonly forget?: Effect.Effect<void> | undefined;
 }
 
 export interface PoolOptions {
   readonly mintKey?: () => string;
-  readonly replayedForMs?: number;
-  readonly replayRefused: Effect.Effect<void>;
   readonly holder?: (() => string | undefined) | undefined;
   readonly store?: PoolStore | undefined;
   readonly drawn?: Effect.Effect<void> | undefined;
@@ -430,18 +369,15 @@ export interface EntityPool {
     kind: RowKind<Row, Change>,
     key: string,
   ) => Row | undefined;
+  readonly adopt: <Row extends object, Change>(
+    kind: RowKind<Row, Change>,
+    rows: readonly Row[],
+  ) => void;
   readonly rowsNow: <Row extends object, Change>(
     kind: RowKind<Row, Change>,
     window: RowWindow<keyof Row & string>,
   ) => readonly Row[] | undefined;
-  readonly queued: () => readonly QueuedEntry[];
-  readonly queueMoves: Stream.Stream<void>;
-  readonly requeue: (
-    entries: readonly QueuedEntry[],
-    writes: readonly AnyWrite[],
-  ) => Effect.Effect<void>;
-  readonly resend: Effect.Effect<void>;
-  readonly resetReplica: (queued: QueuedOnReset) => Effect.Effect<void, ReplicaWritesWaiting>;
+  readonly resetReplica: Effect.Effect<void>;
 }
 
 interface Holding<Row, Change = unknown> {
@@ -1575,10 +1511,6 @@ function stood<Row extends object, Change>(
       };
 
       rows.reads.add(holding);
-      adopted(
-        rows,
-        rows.standing.flatMap((write) => (write.laidBack ? write.keys : [])),
-      );
 
       return holding;
     }),
@@ -1861,8 +1793,8 @@ export function entityPool(options?: PoolOptions): Effect.Effect<EntityPool, nev
   return Effect.gen(function* () {
     const scope = yield* Effect.scope;
 
-    const queue = yield* madeQueue(options);
-    const { telemetry } = queue;
+    const writes = yield* poolWrites(options);
+    const { telemetry } = writes;
     const invalidations = invalidationBus();
     const watchers = new Set<() => void>();
 
@@ -2273,24 +2205,13 @@ export function entityPool(options?: PoolOptions): Effect.Effect<EntityPool, nev
       });
 
     const departs = Effect.sync(() => {
-      const left = queue.reset;
-      queue.reset = Deferred.makeUnsafe<void>();
+      const left = writes.reset;
+      writes.reset = Deferred.makeUnsafe<void>();
       Deferred.doneUnsafe(left, Exit.void);
-    });
-
-    const departsOnceSent = Effect.suspend(() => {
-      const writing = [memoryKinds, openKinds() ?? new Map<object, unknown>()].some((kinds) =>
-        kindsIn(kinds).some((rows) => rows.busy > 0),
-      );
-
-      return writing || queue.waiting.length > 0
-        ? Effect.fail(new ReplicaWritesWaiting())
-        : departs;
     });
 
     const emptiedAll = Effect.gen(function* () {
       const stored = openKinds();
-      yield* letGoQueued(queue);
       yield* options?.store?.forget ?? Effect.void;
 
       for (const kinds of stored === undefined ? [memoryKinds] : [stored, memoryKinds]) {
@@ -2300,15 +2221,13 @@ export function entityPool(options?: PoolOptions): Effect.Effect<EntityPool, nev
 
     return {
       stand: (kind, read) =>
-        Effect.flatMap(rowsOf(kind), (rows) =>
-          stood(rows, read, options?.store?.rows, queue.telemetry),
-        ),
+        Effect.flatMap(rowsOf(kind), (rows) => stood(rows, read, options?.store?.rows, telemetry)),
       write: (declaration, input) =>
         Effect.flatMap(rowsOf(declaration.kind), (rows) =>
           Effect.suspend(() => {
             rows.busy += 1;
 
-            return written(rows, queue, declaration, input, rowsOf);
+            return written(rows, writes, declaration, input, rowsOf);
           }).pipe(
             Effect.ensuring(
               Effect.sync(() => {
@@ -2360,6 +2279,11 @@ export function entityPool(options?: PoolOptions): Effect.Effect<EntityPool, nev
 
         return rows === undefined ? undefined : drawnRow(rows, key);
       },
+      adopt: <Row extends object, Change>(kind: RowKind<Row, Change>, read: readonly Row[]) => {
+        // SAFETY: the map is keyed by the kind itself, so what it holds for `kind` is of `kind`'s row and change.
+        const rows = placeOf(kind.stored).kinds.get(kind) as KindRows<Row, Change> | undefined;
+        rows?.synced.adopt(read);
+      },
       rowsNow: <Row extends object, Change>(
         kind: RowKind<Row, Change>,
         window: RowWindow<keyof Row & string>,
@@ -2374,21 +2298,11 @@ export function entityPool(options?: PoolOptions): Effect.Effect<EntityPool, nev
         if (rows === undefined || rowsNow === undefined) return undefined;
         // SAFETY: a kind's table holds the rows its own collection wrote, at the version the read names.
         const read = () => rowsNow(stored, window) as readonly Row[] | undefined;
-        const found = deliveryTimed(queue.telemetry, DELIVERY_PHASE.READ_NOW, read);
+        const found = deliveryTimed(telemetry, DELIVERY_PHASE.READ_NOW, read);
 
         return found === undefined ? undefined : windowOver(rows.synced, found, window);
       },
-      queued: () => queue.waiting.map((each) => each.entry),
-      queueMoves: Stream.fromPubSub(queue.moves),
-      requeue: (entries, writes) => requeued(queue, entries, writes, rowsOf),
-      resend: Effect.suspend(() => resent(queue)),
-      resetReplica: (queued) =>
-        queued === QUEUED_ON_RESET.DISCARDED
-          ? Effect.uninterruptible(Effect.andThen(departs, emptiedAll))
-          : Effect.andThen(
-              resent(queue),
-              Effect.uninterruptible(Effect.andThen(departsOnceSent, emptiedAll)),
-            ),
+      resetReplica: Effect.uninterruptible(Effect.andThen(departs, emptiedAll)),
     };
   });
 }

@@ -4,7 +4,7 @@ import { appPlatform } from "../app-platform.js";
 import { SkillFiles } from "./skill-chip.js";
 import type { SkillSource } from "./skill-picker.js";
 import type { SkillWithFile } from "./skill-ref.js";
-import { useTaskMentions } from "./task-mentions.js";
+import { useTaskMentions } from "./task-mentions-context.js";
 
 export function PlaceSkillFiles({
   source,

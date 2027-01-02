@@ -1,4 +1,5 @@
 import { syncStanding } from "@repo/database/models/sync-log";
+import { TOPIC } from "@repo/database/sync/notification";
 import { presentedClient } from "@repo/features/client-identity";
 import {
   type AnyLiveRead,
@@ -13,8 +14,10 @@ import { HOSTED_REFUSAL, pathUuid } from "../http/http-effect.js";
 import { logStoreFailure } from "../http/store-failure.js";
 import { LIVE_ANSWER_ATTRIBUTE, WHOLE_REASON } from "./answer-span.js";
 import { liveDeltaParts } from "./live-delta-parts.js";
+import { topicsOf } from "./live-parts.js";
 import { liveCursorParts, liveQueryParts } from "./live-query-parts.js";
 import type { BoundLiveRead, PartOf } from "./live-read-binding.js";
+import { AdmittedTopics } from "./live-watches.js";
 
 export const sameUser = (
   input: { readonly [LIVE_USER_QUERY]?: string | undefined },
@@ -37,11 +40,10 @@ function boundParts<Read extends AnyLiveRead>(
   const sync = asked[LIVE_POLL.SYNC];
   const page = read.delta?.page === undefined ? undefined : asked[LIVE_POLL.PAGE];
 
+  const unheld = asked[LIVE_POLL.HOLD] === LIVE_POLL.UNHELD;
   const client = presentedClient(request.headers)?.platform ?? UNNAMED_CLIENT;
 
   if (read.delta !== undefined && (sync !== undefined || page !== undefined)) {
-    const unheld = asked[LIVE_POLL.HOLD] === LIVE_POLL.UNHELD;
-
     return liveDeltaParts(read, bound, { sync, page, unheld }, client);
   }
 
@@ -59,7 +61,7 @@ function boundParts<Read extends AnyLiveRead>(
       Effect.annotateSpans(parts, {
         [LIVE_ANSWER_ATTRIBUTE.WHOLE_BECAUSE]: WHOLE_REASON.ASKED_WITHOUT_SYNC,
         [LIVE_ANSWER_ATTRIBUTE.CLIENT]: client,
-        [LIVE_ANSWER_ATTRIBUTE.HELD]: asked[LIVE_POLL.AFTER] !== undefined,
+        [LIVE_ANSWER_ATTRIBUTE.HELD]: asked[LIVE_POLL.AFTER] !== undefined && !unheld,
         ...Option.match(standing, {
           onNone: () => undefined,
           onSome: ({ behind }) => ({ [LIVE_ANSWER_ATTRIBUTE.SETTLED_BEHIND]: behind }),
@@ -129,12 +131,20 @@ export function answerBoundRead<Read extends AnyLiveRead>(read: BoundLiveRead<Re
 
     if (read.admit !== undefined) yield* read.admit(bound, asked);
 
+    const watch = yield* AdmittedTopics;
+
     const admitted =
-      read.admitTopics !== undefined && namesTopics(read, asked)
+      read.admitTopics !== undefined && (watch !== undefined || namesTopics(read, asked))
         ? yield* read.admitTopics(bound, asked)
         : undefined;
 
-    const looked = admitted === undefined ? read : { ...read, topics: () => admitted };
+    const topics = admitted ?? (watch === undefined ? undefined : yield* topicsOf(read, bound));
+
+    if (watch !== undefined && topics !== undefined) {
+      yield* watch([...topics, [TOPIC.ACCOUNT, context.userId]]);
+    }
+
+    const looked = topics === undefined ? read : { ...read, topics: () => topics };
 
     const parts = boundParts(looked, bound, asked, context.request).pipe(Effect.result);
 

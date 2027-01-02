@@ -4,6 +4,8 @@ import QuartzCore
 
 private let sharesUsageDataKey = "VespinSharesUsageData"
 
+private let powerStateChangedEvent = "onPowerStateChanged"
+
 public enum CrashReportsLaunch {
   public static func sharesUsageData() -> Bool {
     UserDefaults.standard.object(forKey: sharesUsageDataKey) as? Bool ?? true
@@ -37,6 +39,46 @@ private func physFootprintMegabytes() -> Double? {
   return Double(info.phys_footprint) / 1_048_576
 }
 
+private func thermalStateName(_ state: ProcessInfo.ThermalState) -> String? {
+  switch state {
+  case .nominal: "nominal"
+  case .fair: "fair"
+  case .serious: "serious"
+  case .critical: "critical"
+  @unknown default: nil
+  }
+}
+
+private func powerState() -> [String: Any] {
+  let process = ProcessInfo.processInfo
+  var state: [String: Any] = ["lowPowerMode": process.isLowPowerModeEnabled]
+  if let thermal = thermalStateName(process.thermalState) { state["thermalState"] = thermal }
+
+  return state
+}
+
+private func readThermalStateSoItsChangesArePosted() {
+  _ = ProcessInfo.processInfo.thermalState
+}
+
+private final class PowerStateWatch {
+  private let observers: [NSObjectProtocol]
+
+  init(changed: @escaping () -> Void) {
+    readThermalStateSoItsChangesArePosted()
+    observers = [
+      ProcessInfo.thermalStateDidChangeNotification,
+      Notification.Name.NSProcessInfoPowerStateDidChange,
+    ].map { name in
+      NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { _ in changed() }
+    }
+  }
+
+  deinit {
+    for observer in observers { NotificationCenter.default.removeObserver(observer) }
+  }
+}
+
 private final class NextFrame: NSObject {
   private let presented: (Double) -> Void
 
@@ -57,8 +99,31 @@ private final class NextFrame: NSObject {
 }
 
 public final class CrashReportsModule: Module {
+  private var powerStateWatch: PowerStateWatch?
+
   public func definition() -> ModuleDefinition {
     Name("CrashReports")
+
+    Events(powerStateChangedEvent)
+
+    OnStartObserving(powerStateChangedEvent) {
+      DispatchQueue.main.async {
+        self.powerStateWatch = PowerStateWatch { [weak self] in self?.tellPowerState() }
+        self.tellPowerState()
+      }
+    }
+
+    OnStopObserving(powerStateChangedEvent) {
+      DispatchQueue.main.async { self.powerStateWatch = nil }
+    }
+
+    OnDestroy {
+      DispatchQueue.main.async { self.powerStateWatch = nil }
+    }
+
+    Function("powerState") { () -> [String: Any] in
+      powerState()
+    }
 
     Function("sharesUsageData") { () -> Bool in
       CrashReportsLaunch.sharesUsageData()
@@ -97,5 +162,9 @@ public final class CrashReportsModule: Module {
     AsyncFunction("nextFrameShownAt") { (promise: Promise) in
       NextFrame { promise.resolve($0) }.start()
     }.runOnQueue(.main)
+  }
+
+  private func tellPowerState() {
+    sendEvent(powerStateChangedEvent, powerState())
   }
 }

@@ -19,7 +19,7 @@ tags: [tasks, navigation]
           text: "More"
           index: -1
       - tapOn: "Open task"
-      - assertVisible: "Agents"
+      - assertVisible: "Agents(, [0-9]+)?"
       - waitForAnimationToEnd
       - takeScreenshot: related-task
       - tapOn:

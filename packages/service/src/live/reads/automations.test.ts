@@ -17,6 +17,7 @@ import { agentTable } from "@repo/database/schemas/agent";
 import { member, organization } from "@repo/database/schemas/auth";
 import { messages, turns } from "@repo/database/schemas/storage";
 import { MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
+import { TOPIC } from "@repo/database/sync/notification";
 import {
   getTestDB,
   openAccount,
@@ -541,6 +542,25 @@ it.layer(getTestDB())("the automations' live reads", (it) => {
         expect(teammateView.listAgent).toBeNull();
         expect(teammateView.workspaceRunAgent).toBeNull();
         expect(teammateView.runAgent).toBeNull();
+      }),
+  );
+
+  it.effect(
+    "wake on a workspace's automations for a member, and on their own account for others",
+    () =>
+      Effect.gen(function* () {
+        const insider = yield* openAccount;
+        const outsider = yield* openAccount;
+        const workspaceId = yield* openWorkspace(insider);
+
+        for (const read of [automationsRead, automationWorkspaceRunsRead]) {
+          expect(yield* read.topics({ userId: insider, workspaceId })).toEqual([
+            [TOPIC.WORKSPACE_AUTOMATIONS, workspaceId],
+          ]);
+          expect(yield* read.topics({ userId: outsider, workspaceId })).toEqual([
+            [TOPIC.ACCOUNT, outsider],
+          ]);
+        }
       }),
   );
 

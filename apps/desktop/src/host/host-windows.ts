@@ -38,8 +38,6 @@ interface HostWindowsDependencies {
   readonly services: Context.Context<never>;
 }
 
-const MORE_PAGES = { taskListMore: true } as const;
-
 export class HostWindows {
   readonly #dependencies: HostWindowsDependencies;
   readonly #windows = new Map<number, HostWindow>();
@@ -49,7 +47,7 @@ export class HostWindows {
   }
 
   connect(facts: HostWindowFacts, ports: WindowPorts): void {
-    const { pushes, acts, services } = this.#dependencies;
+    const { acts, services } = this.#dependencies;
 
     const window = this.#windows.get(facts.id) ?? {
       id: facts.id,
@@ -64,8 +62,6 @@ export class HostWindows {
     this.moved(facts);
     window.line = serveWindowLine(ports, {
       requestAppState: () => this.#read(window),
-      pageTaskList: ([ask]) => pushes.askPage(window, ask),
-      wantTaskListRows: ([ask, wanted]) => pushes.wantRows(window, ask, wanted),
     });
     window.platform = actPortClient(ports.platform);
     ports.acts.on("close", () => ports.platform.close());
@@ -133,15 +129,12 @@ export class HostWindows {
 
   async #read(window: HostWindow): Promise<AppStateRead> {
     await this.#dependencies.bootstrapped();
-    const document = this.#document(window);
-    const shown = this.#dependencies.pushes.readWhole(window, document, this.#taskList(window));
 
-    return {
-      ...document,
-      taskList: shown.parts,
-      ...(shown.more ? MORE_PAGES : undefined),
-      ...(shown.answered > 0 ? { taskListAnswered: shown.answered } : undefined),
-    };
+    return this.#dependencies.pushes.readWhole(
+      window,
+      this.#document(window),
+      this.#taskList(window),
+    );
   }
 }
 

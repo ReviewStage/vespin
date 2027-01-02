@@ -21,11 +21,10 @@ import {
   SingleProcessCoordinator,
   type SQLiteDriver,
 } from "@tanstack/db-sqlite-persistence-core";
-import { Effect, Exit, Fiber, Layer, Path, Scope, Stream } from "effect";
+import { Effect, Exit, Fiber, Layer, Path, Scope } from "effect";
 import * as FileSystem from "effect/FileSystem";
 import { TestClock } from "effect/testing";
 import { INBOX_THREAD, type PlacedInboxRow, placedRow } from "./inbox-collections.js";
-import { inboxKeptSlices } from "./inbox-rows.js";
 import { type Parked, parked } from "./kept-parking.js";
 import { localCopy } from "./local-copy.js";
 import { type KeptCollectionsDatabase, LocalDatabaseDriver } from "./local-database.js";
@@ -238,8 +237,6 @@ const turned = Effect.promise(() => new Promise<void>((resolve) => setImmediate(
 
 const words = async (file: string) => nodeSqlitePrimitives(file);
 
-const unrefused = { kept: () => [], moves: Stream.empty, restored: () => Effect.void };
-
 function deviceOpened(root: string, rows: readonly PlacedInboxRow[], now: () => number = Date.now) {
   return Effect.gen(function* () {
     const path = yield* Path.Path;
@@ -277,12 +274,11 @@ function deviceOpened(root: string, rows: readonly PlacedInboxRow[], now: () => 
       Effect.flatMap(sqliteBackend(root), localCopy).pipe(Effect.provide(driver)),
     );
 
-    yield* local.open(ACCOUNT, unrefused);
+    yield* local.open(ACCOUNT);
     yield* local.store.settled ?? Effect.void;
 
     const pool = yield* entityPool({
       mintKey: () => "key",
-      replayRefused: Effect.void,
       store: local.store,
     });
 
@@ -326,80 +322,6 @@ it.effect(
       assert.deepEqual(
         { openedAway, whileAway, front, read },
         { openedAway: 1, whileAway: 0, front: 1, read: ids(everyThread) },
-      );
-    }).pipe(Effect.scoped, Effect.provide(device)),
-);
-
-it.effect(
-  "the account closing while the kept Inbox's read waits on a store closed in the background lets the read finish, and leaves no read on a closed store",
-  () =>
-    Effect.gen(function* () {
-      const root = yield* temporaryDirectoryScoped();
-      const opened = yield* deviceOpened(root, everyThread);
-      const collection = yield* opened.pool.collection(INBOX_THREAD);
-      yield* opened.away(true);
-      const slices = inboxKeptSlices(collection, NOW);
-      const published: NonNullable<ReturnType<typeof slices.read>>[] = [];
-
-      slices.watch(() => {
-        const read = slices.read();
-
-        if (read !== undefined) published.push(read);
-      });
-
-      yield* turned;
-      yield* opened.close;
-      yield* turned;
-
-      assert.deepEqual(
-        {
-          slicesKept: inboxKeptSlices(collection, NOW) === slices,
-          shortWhole: published.filter(
-            ({ whole, rows }) => whole && rows.length < everyThread.length,
-          ),
-        },
-        { slicesKept: false, shortWhole: [] },
-      );
-    }).pipe(Effect.scoped, Effect.provide(device)),
-);
-
-it.effect(
-  "a close while the kept Inbox reads its older slices never publishes a whole Inbox short of the threads it keeps",
-  () =>
-    Effect.gen(function* () {
-      const opened = yield* deviceOpened(yield* temporaryDirectoryScoped(), everyThread);
-      const slices = inboxKeptSlices(yield* opened.pool.collection(INBOX_THREAD), NOW);
-      const published: NonNullable<ReturnType<typeof slices.read>>[] = [];
-      const moves: Promise<void>[] = [];
-
-      yield* Effect.promise(
-        () =>
-          new Promise<void>((done) => {
-            slices.watch(() => {
-              const read = slices.read();
-
-              if (read === undefined) return;
-              published.push(read);
-
-              if (moves.length === 0)
-                moves.push(
-                  opened
-                    .moved(true)
-                    .then(() => new Promise((next) => setImmediate(next)))
-                    .then(() => opened.moved(false)),
-                );
-
-              if (read.whole) done();
-            });
-          }),
-      );
-
-      yield* Effect.promise(() => Promise.all(moves));
-      yield* opened.close;
-
-      assert.deepEqual(
-        published.flatMap(({ whole, rows }) => (whole ? [ids(rows)] : [])),
-        [ids(everyThread)],
       );
     }).pipe(Effect.scoped, Effect.provide(device)),
 );

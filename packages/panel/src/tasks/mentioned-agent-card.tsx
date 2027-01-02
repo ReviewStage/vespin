@@ -11,7 +11,7 @@ import { linkChip } from "./mention-chip.js";
 import { type MentionedAgentsPlace, useMentionedPlace } from "./mentioned-place.js";
 import { listedPullRequestOf } from "./pull-request-link.js";
 import { TAB_KIND } from "./tab-look.js";
-import { useMentionDoors } from "./task-mentions.js";
+import { useMentionDoors } from "./task-mentions-context.js";
 import { useListedPullRequest } from "./use-agent-pull-request.js";
 import type { AgentsControl } from "./use-agents.js";
 import { useKnownNames } from "./use-known-names.js";

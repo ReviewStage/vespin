@@ -101,7 +101,7 @@ it.layer(getTestDB())("a picture's comments followed live", (it) => {
 
         const { value: threadId } = yield* expectTopicsFire(
           startedOn(teammate, picture, "Why is this blurry?"),
-          [onPicture, [TOPIC.ACCOUNT, teammate], [TOPIC.ACCOUNT_INBOX, teammate]],
+          [onPicture, [TOPIC.ACCOUNT_COMMENT_READ, teammate]],
         );
 
         yield* expectTopicsFire(
@@ -110,7 +110,7 @@ it.layer(getTestDB())("a picture's comments followed live", (it) => {
             clientKey: randomUUID(),
             words: "Retaken.",
           }),
-          [onPicture, [TOPIC.ACCOUNT, owner], [TOPIC.ACCOUNT_INBOX, owner]],
+          [onPicture, [TOPIC.ACCOUNT_COMMENT_READ, owner]],
         );
         yield* startedOn(owner, hidden, "Only mine.");
 

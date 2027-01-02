@@ -586,9 +586,7 @@ export class UpdateService {
     if (QUIET_EVENTS.has(event.kind) || readyUnchanged(previous, next)) return true;
     this.#snapshot = snapshotOf(next);
 
-    try {
-      this.#onChange(this.#snapshot);
-    } catch {}
+    this.#onChange(this.#snapshot);
 
     return true;
   }

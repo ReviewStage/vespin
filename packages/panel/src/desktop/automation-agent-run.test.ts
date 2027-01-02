@@ -30,16 +30,9 @@ const RUN: ListedAgent = {
   archivedAt: 2,
 };
 
-test("a run's agent still paging in opens on its task once its row lands", () => {
-  const asked: number[] = [];
-
-  const following = taskListFollowing({
-    page: () => undefined,
-    want: (ask) => asked.push(ask),
-    afterPaint: () => () => undefined,
-  });
-
-  following.write(1, { tasks: [DONE], taskAgents: [] }, { more: true, answered: 0 });
+test("a run's agent not listed yet opens on its task once the list has loaded", () => {
+  const following = taskListFollowing();
+  following.write(1, { tasks: [DONE], taskAgents: [] }, false);
   const opened: (readonly string[])[] = [];
 
   const tasks = tasksControl({
@@ -55,7 +48,7 @@ test("a run's agent still paging in opens on its task once its row lands", () =>
 
   assert.deepEqual(opened, []);
 
-  following.write(2, { tasks: [DONE], taskAgents: [RUN] }, { more: true, answered: asked[0] ?? 0 });
+  following.write(2, { tasks: [DONE], taskAgents: [RUN] });
 
   assert.deepEqual(opened, [[DONE.id, RUN.id]]);
 });

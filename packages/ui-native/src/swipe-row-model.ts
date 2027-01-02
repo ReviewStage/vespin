@@ -21,9 +21,15 @@ export interface SwipePanes {
   readonly snaps: readonly number[];
 }
 
+interface SwipeRelease {
+  readonly from: number;
+  readonly offset: number;
+  readonly velocity: number;
+}
+
 function pane(actions: readonly RowSwipe[], width: number): SwipePane {
   const open = Math.min(actions.length * SWIPE_ACTION_WIDTH, width);
-  const full = swipesInFull(actions);
+  const full = swipesInFull(actions) && open < width;
 
   return { open, full, width: full ? width : open };
 }
@@ -60,15 +66,45 @@ export function swipedInFull(
   const edge = swipeShown(panes, offset);
 
   if (edge === undefined || !panes[edge].full) return undefined;
+  const { open } = panes[edge];
+  const half = width * FULL_SHARE;
+  const reach = open < half ? half : (open + width) / 2;
 
-  return Math.abs(offset - panes.rest) >= width * FULL_SHARE ? edge : undefined;
+  return Math.abs(offset - panes.rest) >= reach ? edge : undefined;
 }
 
-export function swipeSettlesAt(panes: SwipePanes, offset: number): number | undefined {
+function stillDragSettlesAt(
+  { snaps }: SwipePanes,
+  from: number,
+  offset: number,
+): number | undefined {
+  const start = snaps.reduce((near, snap) =>
+    Math.abs(snap - from) < Math.abs(near - from) ? snap : near,
+  );
+
+  const moved = offset - start;
+
+  if ((offset - from) * moved < 0) return undefined;
+  const ahead = snaps.filter((snap) => (snap - start) * moved > 0);
+
+  if (ahead.length === 0) return undefined;
+  const next = moved > 0 ? Math.min(...ahead) : Math.max(...ahead);
+  const half = Math.abs(next - start) / 2;
+  const past = Math.abs(moved);
+
+  return past >= SWIPE_ACTION_WIDTH && past < half ? next : undefined;
+}
+
+export function swipeSettlesAt(
+  panes: SwipePanes,
+  { from, offset, velocity }: SwipeRelease,
+): number | undefined {
   const least = Math.min(...panes.snaps);
   const most = Math.max(...panes.snaps);
 
   if (offset < least) return least;
 
-  return offset > most ? most : undefined;
+  if (offset > most) return most;
+
+  return velocity === 0 ? stillDragSettlesAt(panes, from, offset) : undefined;
 }

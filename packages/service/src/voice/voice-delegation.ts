@@ -38,22 +38,38 @@ export const VOICE_INPUT = {
 } as const;
 
 export const AGENT_TURN = {
-  STARTED: "started",
   PROGRESS: "progress",
   REPLY: "reply",
-  ENDED: "ended",
   REFUSED: "refused",
+  FAILED: "failed",
+  STOPPED: "stopped",
+  EMPTY: "empty",
 } as const;
+
+const UNANSWERED = {
+  [AGENT_TURN.FAILED]:
+    "The agent's turn failed before it answered this request, so there is no result yet. Tell the developer.",
+  [AGENT_TURN.STOPPED]:
+    "The agent's turn was stopped before it answered this request, so there is no result. Tell the developer.",
+  [AGENT_TURN.EMPTY]:
+    "The agent finished its turn on this request, but there is no reply to read out. Tell the developer.",
+} as const;
+
+const PROGRESS_LEAD = "The agent is still working on this request. Latest step:";
 
 export type AgentTurnEvent =
   | {
-      readonly kind: typeof AGENT_TURN.STARTED;
-      readonly delegationId?: string;
+      readonly kind: typeof AGENT_TURN.PROGRESS;
+      readonly step: string;
+      readonly delegationId: string;
     }
-  | { readonly kind: typeof AGENT_TURN.PROGRESS; readonly step: string }
-  | { readonly kind: typeof AGENT_TURN.REPLY; readonly text: string }
-  | { readonly kind: typeof AGENT_TURN.ENDED }
-  | { readonly kind: typeof AGENT_TURN.REFUSED; readonly delegationId: string };
+  | {
+      readonly kind: typeof AGENT_TURN.REPLY;
+      readonly text: string;
+      readonly delegationId: string | undefined;
+    }
+  | { readonly kind: typeof AGENT_TURN.REFUSED; readonly delegationId: string }
+  | { readonly kind: keyof typeof UNANSWERED; readonly delegationId: string };
 
 export type VoiceInput =
   | { readonly from: typeof VOICE_INPUT.LIVE; readonly body: WireValue }
@@ -62,7 +78,6 @@ export type VoiceInput =
 export const VOICE_OUTPUT = {
   RECORD: "record",
   SEND: "send",
-  QUEUE: "queue",
   TELL: "tell",
 } as const;
 
@@ -78,7 +93,7 @@ export type VoiceOutput =
       readonly toMs: number | undefined;
     }
   | {
-      readonly kind: typeof VOICE_OUTPUT.SEND | typeof VOICE_OUTPUT.QUEUE;
+      readonly kind: typeof VOICE_OUTPUT.SEND;
       readonly text: string;
       readonly delegationId: string;
       readonly lines: readonly string[];
@@ -86,7 +101,6 @@ export type VoiceOutput =
   | { readonly kind: typeof VOICE_OUTPUT.TELL; readonly event: LiveAppend };
 
 export interface VoiceCallStart {
-  readonly agentWorking: boolean;
   readonly lineId: (eventId: string) => string;
 }
 
@@ -147,9 +161,7 @@ interface VoiceState {
   readonly described: readonly Line[];
   readonly open: EachSpeaker;
   readonly sealed: EachSpeaker;
-  readonly working: boolean;
   readonly answering: string | null;
-  readonly step: string | null;
 }
 
 type ReadInput =
@@ -168,12 +180,6 @@ function tell(type: LiveAppend["type"], delegationId: string | null, content: st
 }
 
 type Step = readonly [VoiceState, readonly VoiceOutput[]];
-
-function workingLine(step: string | null): string {
-  return step === null
-    ? "The agent is still working on the earlier request. Your request is queued for when it finishes."
-    : `The agent is still working on the earlier request; its latest step: ${step}. Your request is queued for when it finishes.`;
-}
 
 const SPEAKER_OF_DELTA = {
   [LIVE_SERVER_EVENT.INPUT_TRANSCRIPT_DELTA]: VOICE_SPEAKER.CALLER,
@@ -302,31 +308,22 @@ function delegated(state: VoiceState, delegationId: string): Step {
   const lines = closed.heard.filter((line) => line.recorded !== "");
   const said = lines.map((line) => line.recorded).join(" ");
 
-  const acknowledged = (content: string) =>
-    tell(LIVE_CLIENT_EVENT.THINKING_APPEND, delegationId, content);
-
-  if (said === "") return [closed, [acknowledged(NOTHING_HEARD)]];
+  if (said === "") {
+    return [closed, [tell(LIVE_CLIENT_EVENT.THINKING_APPEND, delegationId, NOTHING_HEARD)]];
+  }
 
   const described = closed.described.map((line) => line.recorded).join(" ");
 
-  const message = {
-    text: handoffText(said, described.trim()),
-    delegationId,
-    lines: lines.map((line) => line.id),
-  };
-
-  const taken = { ...closed, heard: [], described: [] };
-
-  if (state.working) {
-    return [
-      taken,
-      [acknowledged(workingLine(state.step)), { kind: VOICE_OUTPUT.QUEUE, ...message }],
-    ];
-  }
-
   return [
-    { ...taken, working: true, answering: delegationId },
-    [{ kind: VOICE_OUTPUT.SEND, ...message }],
+    { ...closed, heard: [], described: [], answering: delegationId },
+    [
+      {
+        kind: VOICE_OUTPUT.SEND,
+        text: handoffText(said, described.trim()),
+        delegationId,
+        lines: lines.map((line) => line.id),
+      },
+    ],
   ];
 }
 
@@ -344,22 +341,45 @@ function heardLive(state: VoiceState, event: LiveServerEvent): Step {
   }
 }
 
+function superseded(state: VoiceState, delegationId: string | undefined): boolean {
+  return delegationId !== undefined && state.answering !== null && delegationId !== state.answering;
+}
+
 function followedAgent(state: VoiceState, event: AgentTurnEvent): Step {
   switch (event.kind) {
-    case AGENT_TURN.STARTED:
-      return [{ ...state, working: true, answering: event.delegationId ?? state.answering }, []];
     case AGENT_TURN.PROGRESS:
-      return [{ ...state, step: event.step }, []];
+      return [
+        state,
+        superseded(state, event.delegationId)
+          ? []
+          : [
+              tell(
+                LIVE_CLIENT_EVENT.THINKING_APPEND,
+                event.delegationId,
+                `${PROGRESS_LEAD} ${event.step}`,
+              ),
+            ],
+      ];
     case AGENT_TURN.REPLY:
-      return [state, [tell(LIVE_CLIENT_EVENT.COMMENTARY_APPEND, state.answering, event.text)]];
-    case AGENT_TURN.ENDED:
-      return [{ ...state, working: false, answering: null, step: null }, []];
+      return [
+        state,
+        superseded(state, event.delegationId)
+          ? []
+          : [tell(LIVE_CLIENT_EVENT.COMMENTARY_APPEND, event.delegationId ?? null, event.text)],
+      ];
     case AGENT_TURN.REFUSED:
       return [
-        state.answering === event.delegationId
-          ? { ...state, working: false, answering: null, step: null }
-          : state,
+        state.answering === event.delegationId ? { ...state, answering: null } : state,
         [tell(LIVE_CLIENT_EVENT.COMMENTARY_APPEND, event.delegationId, REFUSED)],
+      ];
+    case AGENT_TURN.FAILED:
+    case AGENT_TURN.STOPPED:
+    case AGENT_TURN.EMPTY:
+      return [
+        state,
+        superseded(state, event.delegationId)
+          ? []
+          : [tell(LIVE_CLIENT_EVENT.COMMENTARY_APPEND, event.delegationId, UNANSWERED[event.kind])],
       ];
   }
 }
@@ -388,9 +408,7 @@ function startedVoiceLoop(start: VoiceCallStart): VoiceState {
     described: [],
     open: NO_SPEAKER,
     sealed: NO_SPEAKER,
-    working: start.agentWorking,
     answering: null,
-    step: null,
   };
 }
 

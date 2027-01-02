@@ -52,6 +52,7 @@ import {
   Clock,
   ConfigProvider,
   Deferred,
+  Duration,
   Effect,
   Fiber,
   Layer,
@@ -284,7 +285,11 @@ const openAccounts = (
           agy,
           starts,
           { pauses: true, fixedLifetime: true },
-          { name: SANDBOX_PROVIDER.INSTABOX, ids: SANDBOX_IDS.OPAQUE },
+          {
+            name: SANDBOX_PROVIDER.INSTABOX,
+            ids: SANDBOX_IDS.OPAQUE,
+            pausedSavedAfter: Duration.minutes(30),
+          },
         )
       : agySandbox(agy, starts);
 

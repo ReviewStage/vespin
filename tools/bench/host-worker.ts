@@ -97,8 +97,6 @@ const program = Effect.gen(function* () {
 
   const pool = yield* sync.entityPool({
     mintKey: () => "key",
-    replayedForMs: Number.POSITIVE_INFINITY,
-    replayRefused: Effect.void,
     store: {
       rows: {
         answered: () => Effect.void,

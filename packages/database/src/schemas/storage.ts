@@ -1,5 +1,4 @@
 import type { AgentPayer } from "@repo/features/agent-wire";
-import type { TurnFilesSummaryView } from "@repo/features/turn-files-wire";
 import type { RunModelUsage, RunUsage } from "@repo/features/turn-run";
 import {
   MESSAGE_ROLE,
@@ -9,6 +8,7 @@ import {
   type TurnOrigin,
   type TurnStatus,
 } from "@repo/wire";
+import type { TurnFilesSummaryView } from "@repo/wire/messages";
 import type { StoredUIMessage } from "@repo/wire/ui-messages";
 import { type SQL, type SQLWrapper, sql } from "drizzle-orm";
 import {

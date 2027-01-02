@@ -1,5 +1,6 @@
 import { PRODUCT_DICTATION_OUTCOME, type ProductDictationOutcome } from "@repo/features/analytics";
 import type { FailureFacts } from "@repo/features/failure-facts";
+import { BUZZ, type Buzz } from "@repo/ui-native/haptics-model";
 import type { AudioMode } from "expo-audio";
 import { DICTATION_STEP, type DictationStep } from "./dictation-failure.js";
 
@@ -91,15 +92,6 @@ export const DICTATION_SESSION_PHASE = {
 export type DictationSessionPhase =
   (typeof DICTATION_SESSION_PHASE)[keyof typeof DICTATION_SESSION_PHASE];
 
-export const DICTATION_BUZZ = {
-  MEDIUM: "medium",
-  LIGHT: "light",
-  SUCCESS: "success",
-  ERROR: "error",
-} as const;
-
-export type DictationBuzz = (typeof DICTATION_BUZZ)[keyof typeof DICTATION_BUZZ];
-
 type DictationSendAfter = (words: string) => boolean | Promise<boolean>;
 
 export interface DictationRecorderSeam {
@@ -140,7 +132,7 @@ export interface DictationSessionSeam {
   readonly onPhase: (phase: DictationSessionPhase) => void;
   readonly onWords: (heard: string) => void;
   readonly onNote: (note: string | undefined) => void;
-  readonly onBuzz: (kind: DictationBuzz) => void;
+  readonly onBuzz: (kind: Buzz) => void;
   readonly onEnd: (outcome: ProductDictationOutcome, transcribeMs?: number) => void;
   readonly onError: (step: DictationStep, cause: unknown) => void;
 }
@@ -212,7 +204,7 @@ export function createDictationSession(seam: DictationSessionSeam): DictationSes
     busy = false;
     capturing = false;
     activeStartedAt = undefined;
-    seam.onBuzz(DICTATION_BUZZ.ERROR);
+    seam.onBuzz(BUZZ.ERROR);
     seam.onNote(said);
     seam.onPhase(DICTATION_SESSION_PHASE.IDLE);
   };
@@ -273,7 +265,7 @@ export function createDictationSession(seam: DictationSessionSeam): DictationSes
       return;
     }
 
-    seam.onBuzz(DICTATION_BUZZ.LIGHT);
+    seam.onBuzz(BUZZ.LIGHT);
     const askedAt = now();
 
     try {
@@ -326,7 +318,7 @@ export function createDictationSession(seam: DictationSessionSeam): DictationSes
         activeStartedAt = undefined;
         seam.onPhase(DICTATION_SESSION_PHASE.IDLE);
 
-        if (sent) seam.onBuzz(DICTATION_BUZZ.SUCCESS);
+        if (sent) seam.onBuzz(BUZZ.SUCCESS);
 
         return;
       }
@@ -335,7 +327,7 @@ export function createDictationSession(seam: DictationSessionSeam): DictationSes
       activeStartedAt = undefined;
       seam.onWords(heard);
       seam.onPhase(DICTATION_SESSION_PHASE.IDLE);
-      seam.onBuzz(DICTATION_BUZZ.SUCCESS);
+      seam.onBuzz(BUZZ.SUCCESS);
     } catch (cause) {
       seam.onError(DICTATION_STEP.TRANSCRIBE, cause);
       fail(seam.notes.failed, mine, PRODUCT_DICTATION_OUTCOME.FAILED, now() - askedAt);
@@ -367,13 +359,13 @@ export function createDictationSession(seam: DictationSessionSeam): DictationSes
         .catch((cause) => seam.onError(DICTATION_STEP.STOP_RECORDING, cause))
         .then(() => (owner === undefined ? undefined : seam.audio.release(owner)))
         .finally(() => {
-          seam.onBuzz(DICTATION_BUZZ.LIGHT);
+          seam.onBuzz(BUZZ.LIGHT);
         });
 
       trackRecorderOp(stopOp);
     } else {
       if (owner !== undefined) void seam.audio.release(owner);
-      seam.onBuzz(DICTATION_BUZZ.LIGHT);
+      seam.onBuzz(BUZZ.LIGHT);
     }
   };
 
@@ -411,7 +403,7 @@ export function createDictationSession(seam: DictationSessionSeam): DictationSes
     const began = now();
     activeStartedAt = began;
     seam.onPhase(DICTATION_SESSION_PHASE.RECORDING);
-    seam.onBuzz(DICTATION_BUZZ.MEDIUM);
+    seam.onBuzz(BUZZ.MEDIUM);
 
     const previousOp = recorderTail;
 

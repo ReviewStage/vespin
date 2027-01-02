@@ -4,22 +4,22 @@ import { PgClient } from "@effect/sql-pg";
 import { runWebMigrations } from "@repo/database/core/migrator";
 import { waitingOutNeonComputeLimit } from "@repo/database/core/neon-compute-limit";
 import {
-  confirmProductionBranch,
+  confirmDeploymentBranch,
   PREVIEW_FORK_ENVIRONMENT,
   scrubForkedPreviewDatabase,
 } from "@repo/database/core/preview-fork-scrub";
-import { Config, Effect } from "effect";
+import { Config, Effect, type Layer } from "effect";
+import type * as SqlClient from "effect/sql/SqlClient";
 
 const migrationConnectionString = Config.Redacted("DATABASE_URL_UNPOOLED");
 
 const PREVIEW_DEPLOYMENT = "preview";
 
-const migrateConfiguredDatabase = Effect.gen(function* () {
-  const url = yield* migrationConnectionString;
-  const client = PgClient.layerFrom(PgClient.makeClient({ url }));
-
+export const migrateDeploymentDatabase = Effect.fn("web/migrateDeploymentDatabase")(function* <
+  E extends Error,
+>(environment: NodeJS.ProcessEnv, client: Layer.Layer<SqlClient.SqlClient, E>) {
   yield* waitingOutNeonComputeLimit(
-    confirmProductionBranch(process.env).pipe(Effect.provide(client)),
+    confirmDeploymentBranch(environment).pipe(Effect.provide(client)),
   );
 
   const applied = yield* waitingOutNeonComputeLimit(
@@ -28,13 +28,19 @@ const migrateConfiguredDatabase = Effect.gen(function* () {
 
   yield* Effect.logInfo(`Applied ${applied.length} migrations`, applied);
 
-  if (process.env[PREVIEW_FORK_ENVIRONMENT.DEPLOYMENT] !== PREVIEW_DEPLOYMENT) return;
+  if (environment[PREVIEW_FORK_ENVIRONMENT.DEPLOYMENT] !== PREVIEW_DEPLOYMENT) return;
 
   const scrubbed = yield* waitingOutNeonComputeLimit(
-    scrubForkedPreviewDatabase(process.env).pipe(Effect.provide(client)),
+    scrubForkedPreviewDatabase(environment).pipe(Effect.provide(client)),
   );
 
   yield* Effect.logInfo("Preview fork scrub", scrubbed);
+});
+
+const migrateConfiguredDatabase = Effect.gen(function* () {
+  const url = yield* migrationConnectionString;
+
+  yield* migrateDeploymentDatabase(process.env, PgClient.layerFrom(PgClient.makeClient({ url })));
 });
 
 const executedPath = process.argv[1];
