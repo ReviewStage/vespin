@@ -140,8 +140,6 @@ const startedWorker = Effect.fnUntraced(function* (options: WorkerHostOptions) {
       ...pushes.listeners,
       requestAppState: host.requestAppState,
       notifyReady: tab.notifyReady,
-      pageTaskList: host.pageTaskList,
-      wantTaskListRows: host.wantTaskListRows,
     };
   };
 

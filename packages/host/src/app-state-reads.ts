@@ -53,7 +53,6 @@ import {
   NO_MESSAGE_SENDS,
   OWN_TRANSCRIPT,
   sharesUsageData,
-  type TaskListPagesHeard,
   withAppStateDelivery,
 } from "./app-state.js";
 import { HELD_STANDING, type HeldStanding, heldRead } from "./held-read.js";
@@ -94,11 +93,7 @@ export interface FollowedAppState {
 
 export interface AppStateBeside {
   readonly heard: (delivery: AppStateDelivery) => void;
-  readonly read: (
-    read: AppStateSnapshot,
-    taskList: TaskListParts,
-    pages: TaskListPagesHeard,
-  ) => void;
+  readonly read: (read: AppStateSnapshot, taskList: TaskListParts) => void;
 }
 
 export function followAppStateOver(
@@ -116,14 +111,12 @@ export function followAppStateOver(
     reading = true;
 
     return bridge.requestAppState().then(
-      ({ taskList, taskListMore, taskListAnswered, ...read }) => {
+      ({ taskList, ...read }) => {
         reading = false;
 
         if (!following) return undefined;
 
-        const pages = { more: taskListMore === true, answered: taskListAnswered ?? 0 };
-
-        if (taskList !== undefined) beside?.read(read, taskList, pages);
+        if (taskList !== undefined) beside?.read(read, taskList);
         held = early.reduce(adoptAppStateDelivery, read);
         early = [];
 
@@ -629,7 +622,7 @@ const NO_AGENT_ITEMS: Readonly<Record<string, readonly InboxItem[]>> = {};
 
 const NO_KEPT_HOLDERS: readonly TaskSummary[] = [];
 
-function taskListPending(listStatus: AppStateSnapshot["tasks"]["listStatus"]): boolean {
+export function taskListPending(listStatus: AppStateSnapshot["tasks"]["listStatus"]): boolean {
   return listStatus === TASKS_READ.IDLE || listStatus === TASKS_READ.READING;
 }
 

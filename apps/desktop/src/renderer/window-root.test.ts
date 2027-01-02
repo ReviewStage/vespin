@@ -50,8 +50,6 @@ test("the app's window counts a boot not ready, then ready, its launch's load, a
     const [line, acts] = args[2] as [MessagePort, MessagePort];
     servePortTable(line, {
       requestAppState: () => state,
-      pageTaskList: () => undefined,
-      wantTaskListRows: () => undefined,
     });
     servePortTable(acts, {
       pushes: async function* () {
