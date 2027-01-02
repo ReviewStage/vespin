@@ -9,6 +9,7 @@ export type ChoiceWriter = (agentId: string, choice: ModelChoice) => Promise<Age
 
 export interface AgentModelControl {
   choice: ModelChoice;
+  activeModel?: string | undefined;
   note: string | undefined;
   choose: (next: ModelChoice) => void;
   runtime?: AgentRuntime | undefined;
@@ -25,7 +26,9 @@ function fresh(agentId: string): Held {
 }
 
 export function useAgentModel(input: {
-  agent: Pick<AgentSummary, "id" | "model" | "effort" | "contextWindow" | "runtime"> | undefined;
+  agent:
+    | Pick<AgentSummary, "id" | "model" | "effort" | "contextWindow" | "runtime" | "modelFallback">
+    | undefined;
   choose: ChoiceWriter;
   switchReach: SwitchReach | undefined;
 }): AgentModelControl | undefined {
@@ -67,6 +70,7 @@ export function useAgentModel(input: {
 
   return {
     choice,
+    activeModel: agent.modelFallback?.activeModel,
     note: held.note,
     choose,
     runtime: agent.runtime,

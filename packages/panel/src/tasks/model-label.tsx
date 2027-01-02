@@ -22,3 +22,7 @@ export function ModelLabel({
     </span>
   );
 }
+
+export function FallbackDot(): React.JSX.Element {
+  return <span className="size-ui-6 flex-none rounded-disc bg-attention" aria-hidden="true" />;
+}

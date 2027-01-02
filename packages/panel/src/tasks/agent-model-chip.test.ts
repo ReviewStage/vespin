@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import { RUNNER_HARNESS } from "@repo/agent-runner/protocol";
-import { AGENT_PAYER, type AgentPayer } from "@repo/features/agent-wire";
+import { AGENT_PAYER, type AgentPayer, type AgentRuntime } from "@repo/features/agent-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { type CatalogModel, MODEL_PROVIDER } from "@repo/features/models-wire";
 import {
@@ -78,7 +78,13 @@ afterEach(() => {
   document.body.replaceChildren();
 });
 
-function openedOn(model: string, payer: AgentPayer, models: readonly CatalogModel[] = []) {
+function openedOn(
+  model: string,
+  payer: AgentPayer,
+  models: readonly CatalogModel[] = [],
+  activeModel?: string,
+  runtime: AgentRuntime = RUNNER_HARNESS.CODEX,
+) {
   const host = document.body.appendChild(document.createElement("div"));
   root = createRoot(host);
   act(() =>
@@ -88,9 +94,10 @@ function openedOn(model: string, payer: AgentPayer, models: readonly CatalogMode
           createElement(AgentModelChip, {
             model: {
               choice: { model, effort: "high" },
+              activeModel,
               note: undefined,
               choose: () => undefined,
-              runtime: RUNNER_HARNESS.CODEX,
+              runtime,
             },
             models,
             modelsFailed: false,
@@ -211,4 +218,99 @@ test("closing the menu returns focus to its chip, and focus leaving for elsewher
   act(() => elsewhere.focus());
   expect(expanded()).toBe("false");
   expect(document.activeElement).toBe(elsewhere);
+});
+
+test.each([
+  { activeModel: undefined, chip: "GPT-6.3 Astra High", noted: false },
+  { activeModel: "openai/gpt-6-luna", chip: "GPT-6 Luna High", noted: true },
+])(
+  "the chip names the model it runs on, and the menu keeps the chosen one checked: $chip",
+  ({ activeModel, chip, noted }) => {
+    const menuNote = "Not in your plan. Running on GPT-6 Luna for now.";
+
+    const hint =
+      "Running on GPT-6 Luna while your plan excludes GPT-6.3 Astra. Switches back automatically.";
+
+    const listed = (id: string, name: string): CatalogModel => ({
+      id,
+      name,
+      provider: MODEL_PROVIDER.OPENAI,
+      featured: true,
+      efforts: ["high"],
+    });
+
+    const menu = openedOn(
+      "openai/gpt-6.3-astra",
+      AGENT_PAYER.CHATGPT_SUBSCRIPTION,
+      [listed("openai/gpt-6.3-astra", "GPT-6.3 Astra"), listed("openai/gpt-6-luna", "GPT-6 Luna")],
+      activeModel,
+    );
+
+    const trigger = document.body.querySelector("button");
+
+    expect(trigger?.getAttribute("aria-label")).toBe(chip);
+    expect(trigger?.textContent).toBe(chip);
+    expect(trigger?.querySelectorAll(".bg-attention")).toHaveLength(noted ? 1 : 0);
+    const checked = document.body.querySelector('[role="option"][aria-current="true"]');
+    expect(checked?.textContent).toBe(`GPT-6.3 Astra${noted ? menuNote : ""}High`);
+
+    const dotted = [...document.body.querySelectorAll('[role="option"]')].filter(
+      (row) => row.querySelector(".bg-attention") !== null,
+    );
+
+    expect(dotted.map((row) => row.textContent)).toEqual(noted ? [checked?.textContent] : []);
+    expect(menu.words).toContain("Your Codex plan (ChatGPT Pro)");
+    expect(menu.words).toContain("73%");
+
+    const described = trigger?.getAttribute("aria-describedby") ?? "";
+    expect(document.getElementById(described)?.textContent).toBe(noted ? hint : undefined);
+  },
+);
+
+test("a fallback chip names no effort until the models are read", () => {
+  openedOn("openai/gpt-6.3-astra", AGENT_PAYER.API_KEY, [], "openai/gpt-6-luna");
+
+  const label = document.body.querySelector("button")?.getAttribute("aria-label");
+
+  expect(label).toMatch(/luna$/iu);
+});
+
+test("a saved model the plan leaves off the list keeps its checked row and note", () => {
+  openedOn(
+    "google/gemini-4-neon",
+    AGENT_PAYER.GEMINI_SUBSCRIPTION,
+    [
+      {
+        id: "google/gemini-4-hydrogen",
+        name: "Gemini 4 Hydrogen",
+        provider: MODEL_PROVIDER.GOOGLE,
+        featured: true,
+        efforts: ["high"],
+      },
+    ],
+    "google/gemini-4-hydrogen",
+    RUNNER_HARNESS.GEMINI,
+  );
+
+  const search = document.body.querySelector("input");
+
+  if (search === null) throw new Error("The menu drew no search field");
+
+  act(() => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(
+      search,
+      "google",
+    );
+    search.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+
+  const rows = [...document.body.querySelectorAll<HTMLElement>('[role="option"]')];
+
+  expect(rows.map((row) => [row.textContent, row.getAttribute("aria-current")])).toEqual([
+    ["Gemini 4 NeonNot in your plan. Running on Gemini 4 Hydrogen for now.High", "true"],
+    ["Gemini 4 Hydrogen", null],
+  ]);
+
+  act(() => rows[0]?.click());
+  expect(document.body.querySelector("button")?.getAttribute("aria-expanded")).toBe("false");
 });
