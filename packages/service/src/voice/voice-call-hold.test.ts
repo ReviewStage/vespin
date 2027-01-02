@@ -6,7 +6,7 @@ import { readAgentQueue } from "@repo/database/models/agent-queue-store";
 import { readAgent } from "@repo/database/models/agent-store";
 import { storeWriter } from "@repo/database/models/writer";
 import { agentTable } from "@repo/database/schemas/agent";
-import { messages } from "@repo/database/schemas/storage";
+import { messages, turns } from "@repo/database/schemas/storage";
 import { hostedUsage } from "@repo/database/schemas/usage";
 import { voiceCallTable } from "@repo/database/schemas/voice-call";
 import { getTestDB, openRunningTurn } from "@repo/database/testing";
@@ -435,7 +435,7 @@ it.layer(SUITE)("a voice call held by one function", (it) => {
       ends: "succeeded without a word",
       status: RUN_STATUS.SUCCEEDED,
       says: false,
-      told: expect.stringContaining("without writing a reply"),
+      told: expect.stringContaining("there is no reply to read out"),
     },
   ])(
     "a request made while the agent works is steered into its turn, and is answered once that turn $ends",
@@ -458,9 +458,8 @@ it.layer(SUITE)("a voice call held by one function", (it) => {
             delegation: { id: "item_mid_work", target: "client", type: "delegation" },
             offset_ms: 1_000,
           });
-          yield* Effect.repeat(Effect.andThen(TestClock.adjust("1 second"), storedOf(callerId)), {
+          yield* Effect.repeat(Effect.andThen(TestClock.adjust("10 millis"), storedOf(callerId)), {
             until: (rows) => JSON.stringify(rows).includes("item_mid_work"),
-            times: 30,
           });
 
           expect(
@@ -514,6 +513,53 @@ it.layer(SUITE)("a voice call held by one function", (it) => {
 
         expect(harness.heard).toHaveLength(1);
       }),
+  );
+
+  it.effect("a turn queued on the call that ends before it is followed is still told", () =>
+    Effect.gen(function* () {
+      const { call, callerId, agentId } = yield* openVoiceCall;
+      const agent = Option.getOrThrow(yield* readAgent(callerId, agentId));
+      const target = { userId: agent.userId, conversationId: agent.conversationId };
+      const turnId = yield* openRunningTurn(target, [{ member: callerId }]);
+      yield* Database.use((db) =>
+        db.update(turns).set({ queuedAt: call.startedAt }).where(eq(turns.id, turnId)),
+      );
+      const writer = yield* storeWriter({ tools: CODER_TOOL_SET });
+      const answer = new AssistantMessageBuilder();
+      answer.stepStart();
+      answer.text("The typed question is answered.");
+      const event = { conversationId: sessionKey(agent.conversationId), turnId };
+      yield* writer.consume(target, {
+        ...event,
+        kind: RUN_EVENT.MESSAGE_COMPLETED,
+        sequence: 1,
+        message: answer.finish(turnId),
+      });
+      yield* writer.consume(target, {
+        ...event,
+        kind: RUN_EVENT.TURN_ENDED,
+        sequence: 2,
+        status: RUN_STATUS.SUCCEEDED,
+        responseIds: [],
+        at: yield* Clock.currentTimeMillis,
+      });
+      const told = yield* Queue.unbounded<{ readonly type: string }>();
+      const session = fakeLiveSession(30, told);
+      const titles = recordingHttpClient(() => jsonResponse({}, HTTP_STATUS.UNAUTHORIZED));
+
+      yield* Effect.gen(function* () {
+        const holding = yield* Effect.forkChild(holdVoiceCall(call, KEY, voiceCallDelegations));
+
+        expect(yield* Queue.take(told)).toEqual({
+          type: "session.commentary.append",
+          delegation_id: null,
+          content: "The typed question is answered.",
+        });
+        yield* session.say(LIVE_SIDEBAND_EVENT.CLOSED, { usage: { seconds: 30 } });
+
+        yield* Fiber.join(holding);
+      }).pipe(Effect.provide(Layer.mergeAll(world(session), titles.layer)));
+    }),
   );
 
   it.effect(

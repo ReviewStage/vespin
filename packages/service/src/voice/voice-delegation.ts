@@ -51,7 +51,7 @@ const UNANSWERED = {
   [AGENT_TURN.STOPPED]:
     "The agent's turn on this request was stopped before it finished, so there is no result. Tell the developer.",
   [AGENT_TURN.EMPTY]:
-    "The agent finished its turn on this request without writing a reply. Tell the developer.",
+    "The agent finished its turn on this request, but there is no reply to read out. Tell the developer.",
 } as const;
 
 export type AgentTurnEvent =

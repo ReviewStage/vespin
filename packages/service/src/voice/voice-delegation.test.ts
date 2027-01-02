@@ -196,7 +196,7 @@ it.effect("what the voice model saw goes labeled with the caller's next words", 
 it.effect.each([
   { kind: AGENT_TURN.FAILED, words: "failed before it finished" },
   { kind: AGENT_TURN.STOPPED, words: "was stopped before it finished" },
-  { kind: AGENT_TURN.EMPTY, words: "without writing a reply" },
+  { kind: AGENT_TURN.EMPTY, words: "there is no reply to read out" },
 ] as const)(
   "a turn that ends $kind is told on its delegation unless a newer one replaced it",
   (turn) =>

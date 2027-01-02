@@ -73,7 +73,6 @@ function replyOf(record: StoredMessageRecord): string {
 interface Followed {
   readonly since: Date;
   readonly open: readonly string[];
-  readonly told: Set<string>;
 }
 
 function turnEnded(status: TurnStatus): boolean {
@@ -81,11 +80,10 @@ function turnEnded(status: TurnStatus): boolean {
 }
 
 const followedFrom = Effect.fnUntraced(function* (target: AgentTarget, since: Date) {
-  const open = yield* openTurnIdsOf(target);
-  const turns = yield* turnsFollowedFrom(target, { since, open });
-  const told = new Set(turns.filter((turn) => turnEnded(turn.status)).map((turn) => turn.id));
+  const turns = yield* turnsFollowedFrom(target, { since, open: yield* openTurnIdsOf(target) });
+  const open = turns.filter((turn) => !turnEnded(turn.status)).map((turn) => turn.id);
 
-  return { since, open, told } satisfies Followed;
+  return { since, open } satisfies Followed;
 });
 
 const turnReply = Effect.fnUntraced(function* (target: AgentTarget, turnId: string) {
@@ -96,7 +94,13 @@ const turnReply = Effect.fnUntraced(function* (target: AgentTarget, turnId: stri
     turnId,
   );
 
-  const [journal] = read.ok ? read.value : [];
+  if (!read.ok) {
+    yield* Effect.logWarning(`a voice call's reply could not be read: ${read.refusal}`);
+
+    return "";
+  }
+
+  const [journal] = read.value;
 
   return journal === undefined ? "" : replyOf(journal);
 });
@@ -129,7 +133,7 @@ const endedTurn = Effect.fnUntraced(function* (
 const followed = Effect.fnUntraced(function* (
   target: AgentTarget,
   callId: string,
-  { since, open, told }: Followed,
+  from: Followed,
   offer: (event: AgentTurnEvent) => Effect.Effect<void>,
 ) {
   const watch = yield* (yield* Sync).watch(
@@ -137,8 +141,10 @@ const followed = Effect.fnUntraced(function* (
     CODER.MESSAGES_POLL,
   );
 
+  const told = new Set<string>();
+
   while (true) {
-    for (const turn of yield* turnsFollowedFrom(target, { since, open })) {
+    for (const turn of yield* turnsFollowedFrom(target, from)) {
       if (!turnEnded(turn.status) || told.has(turn.id)) continue;
       told.add(turn.id);
       const event = yield* endedTurn(target, callId, turn);
