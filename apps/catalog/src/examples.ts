@@ -100,6 +100,7 @@ import { NAV_ITEMS_EXAMPLE } from "./examples/nav-items";
 import { NEW_ABOVE_EXAMPLE } from "./examples/new-above";
 import { NOTE_LINES_EXAMPLE } from "./examples/note-lines";
 import { ONE_LINE_EXAMPLE } from "./examples/one-line";
+import { ORDERED_SECTIONS_EXAMPLE } from "./examples/ordered-sections";
 import { OVER_PANES_EXAMPLE } from "./examples/over-panes";
 import { PAGE_EMBEDS_EXAMPLE } from "./examples/page-embeds";
 import { PAGE_HEADER_EXAMPLE } from "./examples/page-header";
@@ -113,6 +114,7 @@ import { PERMISSION_ROWS_EXAMPLE } from "./examples/permission-rows";
 import { PICK_OUTLINE_EXAMPLE } from "./examples/pick-outline";
 import { PICTURE_SETS_EXAMPLE } from "./examples/picture-sets";
 import { PICTURE_TILES_EXAMPLE } from "./examples/picture-tiles";
+import { POPOVER_CARDS_EXAMPLE } from "./examples/popover-cards";
 import { POPOVER_PANELS_EXAMPLE } from "./examples/popover-panels";
 import { PORT_TABLES_EXAMPLE } from "./examples/port-tables";
 import { PORTAL_FENCE_EXAMPLE } from "./examples/portal-fence";
@@ -296,6 +298,7 @@ export const EXAMPLES: readonly Example[] = [
   NAV_ITEMS_EXAMPLE,
   NOTE_LINES_EXAMPLE,
   ONE_LINE_EXAMPLE,
+  ORDERED_SECTIONS_EXAMPLE,
   OVER_PANES_EXAMPLE,
   PAGERS_EXAMPLE,
   PAGINATION_EXAMPLE,
@@ -308,6 +311,7 @@ export const EXAMPLES: readonly Example[] = [
   PERMISSION_ROWS_EXAMPLE,
   PICTURE_SETS_EXAMPLE,
   PICTURE_TILES_EXAMPLE,
+  POPOVER_CARDS_EXAMPLE,
   POPOVER_PANELS_EXAMPLE,
   PORT_TABLES_EXAMPLE,
   PRESS_SHORTCUTS_EXAMPLE,

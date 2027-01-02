@@ -49,6 +49,8 @@ export const usageListJson = Schema.fromJsonString(
 
 const decodeUsageList = Schema.decodeUnknownOption(usageListJson);
 
+const encodeUsageList = Schema.encodeUnknownOption(usageListJson);
+
 function usageListFrom(stored: UnparsedWireValue): readonly string[] | undefined {
   return Option.getOrUndefined(decodeUsageList(stored));
 }
@@ -133,6 +135,43 @@ export function usageDisplay(
   };
 }
 
+export function usagePinToggled(
+  display: Pick<UsageDisplay, "windows">,
+  stored: StoredUsagePreferences,
+  id: string,
+): string | undefined {
+  const pins =
+    usageListFrom(stored.pinnedUsageWindows) ??
+    display.windows.flatMap((window) => (window.pinned ? [window.id] : []));
+
+  return Option.getOrUndefined(
+    encodeUsageList(pins.includes(id) ? pins.filter((pin) => pin !== id) : [...pins, id]),
+  );
+}
+
+export function usageProviderMoved(
+  display: Pick<UsageDisplay, "providers">,
+  shown: readonly CredentialProvider[],
+  from: number,
+  to: number,
+): string | undefined {
+  const moved = [...shown];
+  const [provider] = moved.splice(from, 1);
+
+  if (provider === undefined || to < 0 || to > moved.length) return undefined;
+  moved.splice(to, 0, provider);
+
+  const places = moved.values();
+
+  return Option.getOrUndefined(
+    encodeUsageList(
+      display.providers.map((each) =>
+        shown.includes(each) ? (places.next().value ?? each) : each,
+      ),
+    ),
+  );
+}
+
 export function meterPercent(usedPercent: number, mode: UsageDisplayMode): number {
   return mode === USAGE_DISPLAY_MODE.REMAINING
     ? Math.max(0, FULL_PERCENT - Math.round(usedPercent))
@@ -140,7 +179,5 @@ export function meterPercent(usedPercent: number, mode: UsageDisplayMode): numbe
 }
 
 export function meterWords(usedPercent: number, mode: UsageDisplayMode): string {
-  const words = percentWords(meterPercent(usedPercent, mode));
-
-  return mode === USAGE_DISPLAY_MODE.REMAINING ? `${words} left` : words;
+  return percentWords(meterPercent(usedPercent, mode));
 }

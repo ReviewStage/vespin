@@ -1,6 +1,7 @@
-import { type PlanUsageRow, percentWords } from "@repo/features/plan-usage-model";
+import type { PlanUsageRow } from "@repo/features/plan-usage-model";
 import { untilText } from "@repo/features/time-format";
 import { TIME_LOOK } from "@repo/features/time-look";
+import { meterPercent, meterWords, type UsageDisplayMode } from "@repo/features/usage-display";
 import { loadingWords } from "@repo/features/words";
 import {
   cn,
@@ -8,11 +9,13 @@ import {
   PROGRESS_TONE,
   PROGRESS_WIDTH,
   Progress,
+  type ProgressWidth,
   Skeleton,
   SkeletonRegion,
   useMinute,
 } from "@repo/ui";
 import { Time } from "./time.js";
+import { useUsageDisplayMode } from "./usage-preferences.js";
 
 export const USAGE_METERS_WIDTH = {
   METER: "meter",
@@ -57,16 +60,36 @@ function Cell({
   );
 }
 
-function columnWords(rows: readonly PlanUsageRow[], now: number) {
+function columnWords(rows: readonly PlanUsageRow[], mode: UsageDisplayMode, now: number) {
   const unique = (words: readonly string[]) => [...new Set(words)];
 
   return {
     labels: unique(rows.map((row) => row.label)),
-    percents: unique(rows.map((row) => percentWords(row.usedPercent))),
+    percents: unique(rows.map((row) => meterWords(row.usedPercent, mode))),
     resets: unique(
       rows.flatMap((row) => (row.resetsAt === undefined ? [] : [untilText(row.resetsAt, now)])),
     ),
   };
+}
+
+function MeterBar({
+  row,
+  mode,
+  width,
+}: {
+  row: PlanUsageRow;
+  mode: UsageDisplayMode;
+  width: ProgressWidth;
+}): React.JSX.Element {
+  return (
+    <Progress
+      value={meterPercent(row.usedPercent, mode)}
+      tone={row.full === true ? PROGRESS_TONE.ATTENTION : PROGRESS_TONE.WORKING}
+      width={width}
+      size={PROGRESS_SIZE.THIN}
+      mark={row.stopAtPercent === undefined ? undefined : meterPercent(row.stopAtPercent, mode)}
+    />
+  );
 }
 
 export function UsageMeters({
@@ -74,38 +97,40 @@ export function UsageMeters({
   heard,
   width = USAGE_METERS_WIDTH.METER,
   alignWith = rows,
+  endOf,
 }: {
   rows: readonly PlanUsageRow[];
   heard?: string | undefined;
   width?: UsageMetersWidth | undefined;
   alignWith?: readonly PlanUsageRow[] | undefined;
+  endOf?: ((at: number) => React.ReactNode) | undefined;
 }): React.JSX.Element {
   const { grid, bar } = WIDTHS[width];
   const now = useMinute();
-  const sizes = columnWords(alignWith, now);
+  const mode = useUsageDisplayMode();
+  const sizes = columnWords(alignWith, mode, now);
 
   return (
     <div className="ui-usage-meters flex flex-col gap-ui-4 text-caption">
-      <div className={cn("grid items-center gap-x-ui-8 gap-y-ui-4", grid)}>
-        {rows.map((row) => (
+      <div
+        className={cn(
+          "grid items-center gap-x-ui-8 gap-y-ui-4",
+          endOf === undefined ? grid : "w-full grid-cols-usage-meters-fill-end",
+        )}
+      >
+        {rows.map((row, at) => (
           <div key={row.label} className="contents" data-window={row.label}>
             <Cell words={row.label} sizes={sizes.labels} className="text-muted-foreground" />
-            <Progress
-              value={row.usedPercent}
-              tone={row.full === true ? PROGRESS_TONE.ATTENTION : PROGRESS_TONE.WORKING}
-              width={bar}
-              size={PROGRESS_SIZE.THIN}
-              mark={row.stopAtPercent}
-            />
+            <MeterBar row={row} mode={mode} width={bar} />
             <Cell
-              words={percentWords(row.usedPercent)}
+              words={meterWords(row.usedPercent, mode)}
               sizes={sizes.percents}
               className="justify-items-end tabular-nums"
             />
             <Cell
               words={row.resetsAt === undefined ? "" : untilText(row.resetsAt, now)}
               sizes={sizes.resets}
-              className="text-muted-foreground"
+              className="text-muted-foreground tabular-nums"
             >
               {row.resetsAt === undefined ? null : (
                 <Time
@@ -117,6 +142,11 @@ export function UsageMeters({
                 />
               )}
             </Cell>
+            {endOf === undefined ? null : (
+              <span className="flex size-control-compact items-center justify-center">
+                {endOf(at)}
+              </span>
+            )}
           </div>
         ))}
       </div>
