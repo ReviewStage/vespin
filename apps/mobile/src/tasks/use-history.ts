@@ -7,7 +7,13 @@ import type { TasksRevisionAnswer } from "@repo/features/tasks-view";
 import { ACT_KIND } from "@repo/host/acts";
 import { selectAccountId } from "@repo/host/app-state-reads";
 import { HELD_STANDING, type HeldRead, heldValue } from "@repo/host/held-read";
-import { taskHistoryQuery, useAppState, useHeld, useHostActs, useLiveRead } from "@repo/host/react";
+import {
+  taskHistoryQuery,
+  useAppState,
+  useHostActs,
+  useRead,
+  useTransportLiveRead,
+} from "@repo/host/react";
 import { useQuery } from "@tanstack/react-query";
 import { useCallback, useLayoutEffect, useRef, useState } from "react";
 
@@ -27,7 +33,7 @@ export interface NewestVersion {
 }
 
 export function useNewestVersion(taskId: string): NewestVersion {
-  const read = useHeld(taskHistoryQuery(taskId, { rests: true }));
+  const read = useRead(taskHistoryQuery(taskId, { rests: true }));
 
   return { seq: heldValue(read)?.revisions[0]?.seq, kept: read.standing === HELD_STANDING.KEPT };
 }
@@ -35,7 +41,7 @@ export function useNewestVersion(taskId: string): NewestVersion {
 export function useTaskHistory(taskId: string): TaskHistory {
   const acts = useHostActs();
   const [older, setOlder] = useState<HistoryRead | undefined>(undefined);
-  const { held: read, retry } = useLiveRead(taskHistoryQuery(taskId));
+  const { held: read, retry } = useTransportLiveRead(taskHistoryQuery(taskId));
 
   const readerId = useAppState(selectAccountId);
 

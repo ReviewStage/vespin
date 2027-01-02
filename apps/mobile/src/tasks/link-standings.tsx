@@ -7,7 +7,7 @@ import {
 import type { Workspace } from "@repo/features/workspace-wire";
 import { selectWorkspaces } from "@repo/host/app-state-reads";
 import { heldValue } from "@repo/host/held-read";
-import { linkStandingQuery, useHeldList } from "@repo/host/react";
+import { linkStandingQuery, useReads } from "@repo/host/react";
 import {
   type ChipMarkOf,
   ChipMarkProvider,
@@ -79,7 +79,7 @@ function useConnectedWorkspaceId(asks: boolean): string | undefined {
 
 export function useAppLinkStandings(pages: readonly string[]): LinkStandingOf {
   const workspaceId = useConnectedWorkspaceId(pages.length > 0);
-  const helds = useHeldList(pages.map((page) => linkStandingQuery(workspaceId, page)));
+  const helds = useReads(pages.map((page) => linkStandingQuery(workspaceId, page)));
 
   return useCallback(
     (page: string) => {

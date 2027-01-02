@@ -28,7 +28,7 @@ import { ACT_KIND } from "@repo/host/acts";
 import type { AppStateSnapshot } from "@repo/host/app-state";
 import { selectAppSettingsView } from "@repo/host/app-state-reads";
 import { heldValue } from "@repo/host/held-read";
-import { transcriptQuery, useHeld } from "@repo/host/react";
+import { transcriptQuery, useRead } from "@repo/host/react";
 import { PLANS_AND_KEYS_TITLE } from "@repo/settings/settings-views";
 import { alertFailure, BUZZ, buzz, CallDock, DockGuestHost, useAnnounced } from "@repo/ui-native";
 import { randomUUID } from "expo-crypto";
@@ -198,7 +198,7 @@ function useStandingFacts(call: VoiceCallState | undefined) {
   const agentId = call?.agentId;
   const agent = useAgentRow(agentId);
 
-  const transcript = useHeld(
+  const transcript = useRead(
     transcriptQuery(agentId === undefined ? undefined : { kind: TRANSCRIPT_KIND.AGENT, agentId }),
   );
 

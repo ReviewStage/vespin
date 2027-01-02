@@ -12,7 +12,7 @@ import { loadingWords } from "@repo/features/words";
 import { CONNECT_AGENT, CONNECT_APP_NAME, connectAgentOf } from "@repo/features/write-via";
 import { ACT_KIND } from "@repo/host/acts";
 import { selectAccount } from "@repo/host/app-state-reads";
-import { mcpClientsQuery, useLiveRead } from "@repo/host/react";
+import { mcpClientsQuery, useTransportLiveRead } from "@repo/host/react";
 import {
   ActionRow,
   CHOICE_MARK,
@@ -100,7 +100,7 @@ function McpPage({ accountId }: { readonly accountId: string }) {
   const { revoked: revokedId } = useLocalSearchParams<{ revoked?: string }>();
   const [revoked, setRevoked] = useState<ReadonlyMap<string, McpClient>>(new Map());
   const [signedOutAt, setSignedOutAt] = useState<number | null | undefined>(undefined);
-  const { held, retry } = useLiveRead(mcpClientsQuery(accountId));
+  const { held, retry } = useTransportLiveRead(mcpClientsQuery(accountId));
   const read = heldSectionRead(held, () => void retry());
 
   const clients = read.data?.clients;

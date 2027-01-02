@@ -27,7 +27,7 @@ import type { Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import { selectAccount } from "@repo/host/app-state-reads";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
-import { memoriesQuery, useLiveRead } from "@repo/host/react";
+import { memoriesQuery, useTransportLiveRead } from "@repo/host/react";
 import {
   type BarMenu,
   BUZZ,
@@ -92,7 +92,7 @@ function MemoryPage({ workspace }: { readonly workspace: Workspace }) {
   const [query, setQuery] = useState("");
   const [kept, setKept] = useState(NOBODY_KEPT);
   const [asked, setAsked] = useState<MemorySummary | undefined>(undefined);
-  const { held, retry } = useLiveRead(memoriesQuery(workspaceId));
+  const { held, retry } = useTransportLiveRead(memoriesQuery(workspaceId));
   const account = useAppState(selectAccount);
   const { members, former } = useHeldMembers(workspaceId);
   const openLink = useOpenLink(workspaceId, LINK_OPENS.OUT_OF_SHEET);

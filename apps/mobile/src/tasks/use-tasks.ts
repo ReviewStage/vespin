@@ -74,7 +74,7 @@ import {
   selectWorkspaces,
 } from "@repo/host/app-state-reads";
 import { HELD_STANDING, taskListStanding, heldValue as valueHeld } from "@repo/host/held-read";
-import { heldTaskQuery, pagesQuery, useHeld, useReadAgain } from "@repo/host/react";
+import { heldTaskQuery, pagesQuery, useRead, useReadAgain } from "@repo/host/react";
 import { WINDOW_READ, windowRows } from "@repo/host/read-window";
 import { newestTaskFirst, TASK_WINDOW } from "@repo/host/task-list-windows";
 import {
@@ -911,7 +911,7 @@ export function useWorkspaceTasksRead(workspaceId: string | undefined): Workspac
 }
 
 function useTaskDocument(taskId: string | undefined) {
-  const document = useHeld(heldTaskQuery(taskId));
+  const document = useRead(heldTaskQuery(taskId));
   const readAgain = useReadAgain();
 
   const documentRetry = useMemo(
@@ -942,7 +942,7 @@ export function useTaskOverview(
   const taskId = listedId ?? idNamed(named);
   const relations = useTaskRelationWrites();
   const { document, documentRetry } = useTaskDocument(taskId);
-  const pages = useHeld(pagesQuery(taskId === undefined ? undefined : { taskId }));
+  const pages = useRead(pagesQuery(taskId === undefined ? undefined : { taskId }));
 
   const heldRow = useTaskRow(listedId);
   const read = valueHeld(document);

@@ -3,7 +3,7 @@ import { readerFirst } from "@repo/features/member-order";
 import type { WorkspaceMember } from "@repo/features/workspace-wire";
 import { selectAccount } from "@repo/host/app-state-reads";
 import { heldValue } from "@repo/host/held-read";
-import { useFollowHold, useHeld, workspaceMembersQuery } from "@repo/host/react";
+import { useFollowHold, useRead, workspaceMembersQuery } from "@repo/host/react";
 
 import { useCallback, useEffect, useMemo } from "react";
 import { useChosenWorkspace } from "./chosen-workspace.js";
@@ -31,7 +31,7 @@ export function useMemberPicturesFollow(): void {
 }
 
 function useMembers(workspaceId: string | undefined) {
-  return heldValue(useHeld(workspaceMembersQuery(workspaceId, { rests: true })))?.members;
+  return heldValue(useRead(workspaceMembersQuery(workspaceId, { rests: true })))?.members;
 }
 
 const NO_MEMBER_INDEX: ReadonlyMap<string, WorkspaceMember> = new Map();
@@ -77,7 +77,7 @@ const NO_MEMBERS: readonly ListedMember[] = [];
 
 export function useListedMembers(workspaceId: string | undefined): readonly ListedMember[] {
   const account = useAppState(selectAccount);
-  const members = heldValue(useHeld(workspaceMembersQuery(workspaceId)))?.members;
+  const members = heldValue(useRead(workspaceMembersQuery(workspaceId)))?.members;
 
   const readerId = account === undefined ? undefined : signedInAccountId(account);
 

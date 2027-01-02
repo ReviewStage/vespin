@@ -1,15 +1,18 @@
-import { ACT_KIND } from "@repo/host/acts";
 import type { AppStateSnapshot } from "@repo/host/app-state";
 import { appStateStore } from "@repo/host/app-state-slices";
+import { inProcessTransport } from "@repo/host/client";
 import type { ActPortClient } from "@repo/host/contract";
-import { HostDataProvider, type HostFollow } from "@repo/host/react";
+import { HostDataProvider, HostReadProvider } from "@repo/host/react";
 import { taskListFollowing } from "@repo/host/task-list-following";
 import { QueryClient } from "@tanstack/react-query";
+import { Effect, Scope } from "effect";
 import { act, createElement } from "react";
 import { create } from "react-test-renderer";
 import { expect, it, vi } from "vitest";
 import { testAppState } from "../testing/host-data.js";
 import { type HeldMembers, useHeldMembers } from "./held-members.js";
+
+type Assembly = Parameters<typeof inProcessTransport>[0]["assembly"];
 
 const WORKSPACE_ID = "workspace-1";
 
@@ -25,19 +28,27 @@ it("follows a workspace's members itself, and tries a failed read again", async 
     appState.write(testAppState({ workspaceMembers }));
 
   lay({});
-  const followed = vi.fn(() => new Promise<never>(() => undefined));
-  const retried = vi.fn(() => Promise.reject(new Error("refused")));
+  const followed = vi.fn(() => Effect.void);
+  const retried = vi.fn(() => Effect.void);
+  const taskList = taskListFollowing().collections;
 
-  const acts: Partial<ActPortClient> = {
-    [ACT_KIND.WORKSPACE_MEMBERS_FOLLOW]: followed,
-    [ACT_KIND.WORKSPACE_MEMBERS_RETRY]: retried,
+  const handlers: Partial<Assembly["acts"]> = {
+    WORKSPACE_MEMBERS_FOLLOW: { hold: followed, retry: retried },
   };
 
-  const follows: HostFollow = (open) => {
-    void open();
-
-    return () => undefined;
-  };
+  const transport = Effect.runSync(
+    inProcessTransport({
+      assembly: {
+        // SAFETY: this reader follows and retries a workspace's members alone.
+        acts: handlers as Assembly["acts"],
+        liveReads: { of: () => undefined },
+        // SAFETY: this reader reads none of the Inbox's rows.
+        inboxRows: {} as Assembly["inboxRows"],
+      },
+      state: { snapshot: appState.now, subscribe: appState.hear, taskList },
+      report: (message) => expect.unreachable(message),
+    }).pipe(Scope.provide(Scope.makeUnsafe())),
+  );
 
   let held: HeldMembers | undefined;
 
@@ -49,15 +60,21 @@ it("follows a workspace's members itself, and tries a failed read again", async 
 
   const props = {
     client: new QueryClient(),
-    // SAFETY: this reader opens and retries a workspace's members alone.
-    acts: acts as ActPortClient,
-    follows,
+    // SAFETY: this reader sends nothing on the port.
+    acts: {} as ActPortClient,
+    follows: () => () => undefined,
     appState,
-    taskList: taskListFollowing().collections,
+    taskList,
   };
 
   const page = await act(async () =>
-    create(createElement(HostDataProvider, props, createElement(Reader))),
+    create(
+      createElement(
+        HostDataProvider,
+        props,
+        createElement(HostReadProvider, { transport }, createElement(Reader)),
+      ),
+    ),
   );
 
   expect(followed.mock.calls).toEqual([[{ workspaceId: WORKSPACE_ID }]]);

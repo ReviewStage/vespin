@@ -49,9 +49,9 @@ export const noFollowOutsideHostReadRule = defineRule({
     },
     messages: {
       newRead:
-        "`{{what}}` reads server data outside a live read's query. Read server data through a live read's query (`useRead` from `@repo/host/react`), over the app-state slice the host fills for the read (`@repo/host`'s `live-collection.ts`); in the iOS app, through `useLiveRead` from `@repo/host/react`. This file holds more than `tools/oxlint/vespin/host-read-baseline.json` allows.",
+        "`{{what}}` reads server data outside a live read's query. Read server data through a live read's query (`useRead` from `@repo/host/react`), over the app-state slice the host fills for the read (`@repo/host`'s `live-collection.ts`). This file holds more than `tools/oxlint/vespin/host-read-baseline.json` allows.",
       newPoll:
-        "`{{what}}` polls a promise, which reads server data outside a live read's query. Read server data through a live read's query (`useRead` from `@repo/host/react`), or in the iOS app `useLiveRead` from `@repo/host/react`, which the host keeps current, rather than asking again on a timer. This file holds more than `tools/oxlint/vespin/host-read-baseline.json` allows.",
+        "`{{what}}` polls a promise, which reads server data outside a live read's query. Read server data through a live read's query (`useRead` from `@repo/host/react`), which the host keeps current, rather than asking again on a timer. This file holds more than `tools/oxlint/vespin/host-read-baseline.json` allows.",
       doorImport:
         "`{{source}}` is the door the live reads' queries hold their reads open by, which no other module imports. Read server data through a live read's query (`useRead` from `@repo/host/react`) instead.",
       staleBaseline: staleBaselineMessage(HOST_READ_BASELINE_FILE),

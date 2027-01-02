@@ -561,28 +561,36 @@ export function toldReads<Slice extends SliceKeyed, Key>(options: {
   readonly empty: LiveReadSlices[Slice];
   readonly path: (key: Key) => HostReadKeyPath<Slice>;
   readonly tell: (slice: LiveReadSlices[Slice]) => void;
-}): ToldReads<Slice, Key> {
-  let told = options.empty;
-  const listeners = pathListeners((path) => readAt(told, path));
+}): Effect.Effect<ToldReads<Slice, Key>> {
+  return Effect.gen(function* () {
+    let told = options.empty;
+    const listeners = pathListeners((path) => readAt(told, path));
 
-  return {
-    tell: (slice) => {
-      told = slice;
-      options.tell(slice);
-      listeners.replaced();
-    },
-    live: (key) => {
-      const path = options.path(key);
+    (yield* LiveReadGathering)(options.slice, {
+      // SAFETY: what a key's path holds is that key's read (`HostReadKeyPath`), whose rows are its slice's.
+      readKey: (path) => readAt(told, path) as AppHostRead<AppHostReads[Slice]> | undefined,
+      subscribeKey: listeners.subscribe,
+    });
 
-      return {
-        slice: options.slice,
-        get read() {
-          return readAt(told, path);
-        },
-        subscribe: (listener) => listeners.subscribe(path, listener),
-      };
-    },
-  };
+    return {
+      tell: (slice) => {
+        told = slice;
+        options.tell(slice);
+        listeners.replaced();
+      },
+      live: (key) => {
+        const path = options.path(key);
+
+        return {
+          slice: options.slice,
+          get read() {
+            return readAt(told, path);
+          },
+          subscribe: (listener) => listeners.subscribe(path, listener),
+        };
+      },
+    };
+  });
 }
 
 const encoder = new TextEncoder();

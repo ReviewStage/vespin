@@ -1,6 +1,6 @@
 import type { FormerMember, WorkspaceMember } from "@repo/features/workspace-wire";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
-import { useLiveRead, workspaceMembersQuery } from "@repo/host/react";
+import { useTransportLiveRead, workspaceMembersQuery } from "@repo/host/react";
 
 import { useMemo } from "react";
 
@@ -12,7 +12,7 @@ export interface HeldMembers {
 }
 
 export function useHeldMembers(workspaceId: string | undefined): HeldMembers {
-  const { held, retry } = useLiveRead(workspaceMembersQuery(workspaceId));
+  const { held, retry } = useTransportLiveRead(workspaceMembersQuery(workspaceId));
 
   return useMemo(() => {
     const people = heldValue(held);

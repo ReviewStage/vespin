@@ -14,7 +14,7 @@ import { ACT_KIND } from "@repo/host/acts";
 import { selectAccountId } from "@repo/host/app-state-reads";
 import type { ActPortClient } from "@repo/host/contract";
 import { heldValue } from "@repo/host/held-read";
-import { sandboxSetupQuery, useHeld } from "@repo/host/react";
+import { sandboxSetupQuery, useRead } from "@repo/host/react";
 import { BUZZ } from "@repo/ui-native";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useFocusEffect } from "expo-router/react-navigation";
@@ -77,7 +77,7 @@ export function useAgentRun(agentId: string | undefined): readonly OfferedRunGro
 
   const heldId = asks ? workspaceId : undefined;
 
-  const setup = heldValue(useHeld(sandboxSetupQuery(heldId)));
+  const setup = heldValue(useRead(sandboxSetupQuery(heldId)));
 
   const own = agent?.repository ?? null;
   const beside = asks && runActionsBeside(setup?.runActions, own);

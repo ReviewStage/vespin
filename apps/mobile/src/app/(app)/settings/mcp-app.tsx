@@ -12,7 +12,7 @@ import { CONNECT_AGENT, connectAgentOf } from "@repo/features/write-via";
 import { ACT_KIND } from "@repo/host/acts";
 import { selectAccount } from "@repo/host/app-state-reads";
 import { heldValue } from "@repo/host/held-read";
-import { mcpClientsQuery, useHeld } from "@repo/host/react";
+import { mcpClientsQuery, useRead } from "@repo/host/react";
 import {
   ActionRow,
   ConfirmAsk,
@@ -66,7 +66,7 @@ function McpAppPage({
   const [asking, setAsking] = useState(false);
   const now = useMinute();
 
-  const clients = heldValue(useHeld(mcpClientsQuery(accountId)))?.clients;
+  const clients = heldValue(useRead(mcpClientsQuery(accountId)))?.clients;
 
   const client =
     clients === undefined

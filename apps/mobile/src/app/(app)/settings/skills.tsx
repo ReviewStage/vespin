@@ -15,8 +15,8 @@ import { selectAccount } from "@repo/host/app-state-reads";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import {
   installedSkillsQuery,
-  useHeld,
-  useLiveRead,
+  useRead,
+  useTransportLiveRead,
   workspaceMembersQuery,
 } from "@repo/host/react";
 import { SETTINGS_SCOPE_HEADING } from "@repo/settings/settings-views";
@@ -66,8 +66,8 @@ function SkillsPage({ workspace }: { readonly workspace: Workspace }) {
   const [asked, setAsked] = useState<InstalledSkillSummary | undefined>(undefined);
   const account = useAppState(selectAccount);
   const readerId = account === undefined ? undefined : signedInAccountId(account);
-  const { held, retry } = useLiveRead(installedSkillsQuery(workspaceId));
-  const members = heldValue(useHeld(workspaceMembersQuery(workspaceId)))?.members;
+  const { held, retry } = useTransportLiveRead(installedSkillsQuery(workspaceId));
+  const members = heldValue(useRead(workspaceMembersQuery(workspaceId)))?.members;
   const skills = heldValue(held);
 
   if (asked !== undefined && skills !== undefined && !skills.some((each) => each.id === asked.id)) {

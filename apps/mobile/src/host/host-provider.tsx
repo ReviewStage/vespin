@@ -3,7 +3,8 @@ import { TASKS_READ } from "@repo/features/tasks-view";
 import type { ActPortClient } from "@repo/host/contract";
 import type { InboxRowsSource } from "@repo/host/inbox-rows";
 import type { KeptNowRead } from "@repo/host/kept-now";
-import { HostDataProvider } from "@repo/host/react";
+import { HostDataProvider, HostReadProvider } from "@repo/host/react";
+import type { HostReadTransport } from "@repo/host/read-transport";
 import { indexWhenSettled, type TaskListCollections } from "@repo/host/task-list-following";
 import { useHeldWhileHidden } from "@repo/ui-native";
 import type { Collection } from "@tanstack/react-db";
@@ -89,6 +90,7 @@ type Standing =
       readonly count: HostCount;
       readonly inboxRows: InboxRowsSource;
       readonly keptNow: KeptNowRead;
+      readonly transport: HostReadTransport;
       readonly begin: () => void;
     }
   | { readonly failed: true };
@@ -322,6 +324,11 @@ export function HostProvider({ children }: { readonly children: ReactNode }) {
           count: host.count,
           inboxRows: host.inboxRows,
           keptNow: host.keptNow,
+          transport: host.readsOver({
+            snapshot: appState.now,
+            subscribe: appState.hear,
+            taskList: following.taskList,
+          }),
           begin: host.begin,
         });
       })
@@ -366,9 +373,13 @@ export function HostProvider({ children }: { readonly children: ReactNode }) {
       useHiddenHold={useHeldWhileHidden}
       onFocusChanged={onAppActiveChanged}
     >
-      <HostCounts.Provider value={standing.count}>
-        <InboxRowsContext.Provider value={standing.inboxRows}>{children}</InboxRowsContext.Provider>
-      </HostCounts.Provider>
+      <HostReadProvider transport={standing.transport}>
+        <HostCounts.Provider value={standing.count}>
+          <InboxRowsContext.Provider value={standing.inboxRows}>
+            {children}
+          </InboxRowsContext.Provider>
+        </HostCounts.Provider>
+      </HostReadProvider>
     </HostDataProvider>
   );
 }

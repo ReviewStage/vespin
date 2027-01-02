@@ -213,7 +213,7 @@ export function composeIntegrations(
       tell: liveTold(kernel.emit, INTEGRATION_FOLLOWS.INTEGRATIONS_TOOLS_FOLLOW),
     });
 
-    const clientsTold = toldReads<typeof LIVE_READ.MCP_CLIENTS, string>({
+    const clientsTold = yield* toldReads<typeof LIVE_READ.MCP_CLIENTS, string>({
       slice: LIVE_READ.MCP_CLIENTS,
       empty: NO_KEYS_HELD,
       path: (userId) => [userId],

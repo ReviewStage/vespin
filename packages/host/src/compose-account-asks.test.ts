@@ -17,6 +17,7 @@ import { SENT_PLACE, type SentRow } from "@repo/wire/sent";
 import { Deferred, Effect, Fiber } from "effect";
 import { afterEach, expect, vi } from "vitest";
 import { WORKSPACE_OWN_MEMORIES } from "./app-state.js";
+import { LiveReadGathering, liveReadHub } from "./live-read-hub.js";
 import { MESSAGE, pooled } from "./messages-pool.js";
 import { AGENT } from "./task-list-collections.js";
 import {
@@ -207,7 +208,12 @@ it.effect(
 
 it.effect("a removal still out in one workspace leaves another workspace's keys as they are", () =>
   Effect.gen(function* () {
-    const { acts, client, providerKeys } = yield* subject();
+    const { hub, gather } = liveReadHub();
+
+    const { acts, client, providerKeys } = yield* subject().pipe(
+      Effect.provideService(LiveReadGathering, gather),
+    );
+
     const removing = yield* Deferred.make<void>();
 
     vi.spyOn(client, "readProviderKeys").mockImplementation(() => Effect.succeed({ keys: [KEPT] }));
@@ -219,12 +225,19 @@ it.effect("a removal still out in one workspace leaves another workspace's keys 
     yield* keysFollowed(acts, "workspace-a");
     yield* keysFollowed(acts, "workspace-b");
 
+    const gathered = hub.of(LIVE_READ.PROVIDER_KEYS);
+    const heard: unknown[] = [];
+    gathered?.subscribeKey(["user-dana", "workspace-a"], () =>
+      heard.push(gathered.readKey(["user-dana", "workspace-a"])),
+    );
+
     const removal = yield* Effect.forkChild(
       acts.PROVIDER_KEYS_REMOVE({ provider: ANTHROPIC, workspaceId: "workspace-a" }),
     );
 
     yield* settled;
     const whileRemoving = providerKeys().at(-1);
+    expect(heard).toEqual([{ rows: { keys: [] } }]);
     yield* Deferred.succeed(removing, undefined);
     yield* Fiber.join(removal);
 

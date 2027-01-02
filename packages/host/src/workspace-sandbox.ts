@@ -147,7 +147,7 @@ export function workspaceSandbox(
           ),
         );
 
-    const setupsTold = toldReads<typeof LIVE_READ.WORKSPACE_SANDBOX_SETUP, string>({
+    const setupsTold = yield* toldReads<typeof LIVE_READ.WORKSPACE_SANDBOX_SETUP, string>({
       slice: LIVE_READ.WORKSPACE_SANDBOX_SETUP,
       empty: NO_KEYS_HELD,
       path: (workspaceId) => [workspaceId],
@@ -172,7 +172,7 @@ export function workspaceSandbox(
       tell: yield* besidePoolByKey(pool, SANDBOX_SETUP_KIND, setupsTold.tell),
     });
 
-    const sizesTold = toldReads<typeof LIVE_READ.WORKSPACE_SANDBOX_SIZE, string>({
+    const sizesTold = yield* toldReads<typeof LIVE_READ.WORKSPACE_SANDBOX_SIZE, string>({
       slice: LIVE_READ.WORKSPACE_SANDBOX_SIZE,
       empty: NO_KEYS_HELD,
       path: (workspaceId) => [workspaceId],

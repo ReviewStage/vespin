@@ -29,7 +29,7 @@ import type { Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import { selectAccount } from "@repo/host/app-state-reads";
 import { HELD_STANDING } from "@repo/host/held-read";
-import { installedSkillsQuery, useLiveRead } from "@repo/host/react";
+import { installedSkillsQuery, useTransportLiveRead } from "@repo/host/react";
 import {
   ActionRow,
   BUZZ,
@@ -112,7 +112,7 @@ function EditSkill({
 }) {
   const acts = useHostActs();
 
-  const { held: skills, retry } = useLiveRead(installedSkillsQuery(workspace.id));
+  const { held: skills, retry } = useTransportLiveRead(installedSkillsQuery(workspace.id));
 
   const summary =
     skills.standing === HELD_STANDING.LIVE

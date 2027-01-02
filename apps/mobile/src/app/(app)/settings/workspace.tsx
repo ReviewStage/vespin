@@ -23,7 +23,7 @@ import {
 import { ACT_KIND } from "@repo/host/acts";
 import { selectAccount } from "@repo/host/app-state-reads";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
-import { useHeld, workspaceInvitationsQuery, workspaceMembersQuery } from "@repo/host/react";
+import { useRead, workspaceInvitationsQuery, workspaceMembersQuery } from "@repo/host/react";
 import {
   ActionRow,
   askForName,
@@ -110,8 +110,8 @@ function WorkspacePage({ workspace }: { readonly workspace: Workspace }) {
   const account = useAppState(selectAccount);
   const photos = useAppState(selectPhotos);
   const readerId = account === undefined ? undefined : signedInAccountId(account);
-  const membersHeld = useHeld(workspaceMembersQuery(workspaceId));
-  const invitationsHeld = useHeld(workspaceInvitationsQuery(manages ? workspaceId : undefined));
+  const membersHeld = useRead(workspaceMembersQuery(workspaceId));
+  const invitationsHeld = useRead(workspaceInvitationsQuery(manages ? workspaceId : undefined));
   const members = heldValue(membersHeld)?.members;
   const invitations = heldValue(invitationsHeld);
   const membersFailed = membersHeld.standing === HELD_STANDING.NEVER_FAILED;

@@ -31,10 +31,10 @@ import {
   reviewOptionsQuery,
   useAppState,
   useFollowHold,
-  useHeld,
   useHostActs,
-  useLiveRead,
+  useRead,
   useReadAgain,
+  useTransportLiveRead,
 } from "@repo/host/react";
 import { BUZZ, type OlderPages } from "@repo/ui-native";
 
@@ -83,9 +83,9 @@ export function usePullRequestParts(
     }, [hold, workspaceId, repository, number, shown]),
   );
 
-  const pullRequest = useHeld(pullRequestQuery(key, { rests: true }));
-  const checks = useHeld(pullRequestChecksQuery(key, { rests: true }));
-  const conversation = useHeld(pullRequestConversationQuery(key, { rests: true }));
+  const pullRequest = useRead(pullRequestQuery(key, { rests: true }));
+  const checks = useRead(pullRequestChecksQuery(key, { rests: true }));
+  const conversation = useRead(pullRequestConversationQuery(key, { rests: true }));
 
   return useMemo(
     () => ({
@@ -112,7 +112,7 @@ export function useReviewOptions(key: PullRequestKey): ReviewOptions {
     ),
   );
 
-  const { held, retry: readAgain } = useLiveRead(reviewOptionsQuery(key, { rests: true }));
+  const { held, retry: readAgain } = useTransportLiveRead(reviewOptionsQuery(key, { rests: true }));
   const read = useMemo(() => heldAnswer(held), [held]);
   const retry = useCallback(() => void readAgain(), [readAgain]);
 

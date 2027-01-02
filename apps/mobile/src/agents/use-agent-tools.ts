@@ -1,6 +1,6 @@
 import { ACT_KIND } from "@repo/host/acts";
 import { heldValue } from "@repo/host/held-read";
-import { agentWorkspaceToolsQuery, useHeld, useHostActs } from "@repo/host/react";
+import { agentWorkspaceToolsQuery, useHostActs, useRead } from "@repo/host/react";
 import { BUZZ } from "@repo/ui-native";
 import type { DefaultMachine } from "@repo/wire/task-followers";
 
@@ -19,7 +19,7 @@ const NO_MACHINES: readonly DefaultMachine[] = [];
 export function useAgentCommandsPlace(agentId: string): AgentCommandsPlace | undefined {
   const acts = useHostActs();
   const write = useWrite();
-  const tools = heldValue(useHeld(agentWorkspaceToolsQuery(agentId === "" ? undefined : agentId)));
+  const tools = heldValue(useRead(agentWorkspaceToolsQuery(agentId === "" ? undefined : agentId)));
   const standing = tools?.runOnMac;
 
   if (standing === undefined) return undefined;
