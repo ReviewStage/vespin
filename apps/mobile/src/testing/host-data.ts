@@ -1,10 +1,11 @@
 import { runModeFor } from "@repo/host";
 import type { AppStateSnapshot } from "@repo/host/app-state";
-import { initialAppState } from "@repo/host/client";
+import { AppStateStore, initialAppState } from "@repo/host/client";
 import type { ActPortClient } from "@repo/host/contract";
 import { HostDataProvider } from "@repo/host/react";
 import { taskListFollowing } from "@repo/host/task-list-following";
 import type { QueryClient } from "@tanstack/react-query";
+import { Context } from "effect";
 import { createElement, type ReactElement } from "react";
 import { appState } from "../host/use-app-state.js";
 
@@ -23,6 +24,12 @@ export function testAppState(moved: Partial<AppStateSnapshot> = {}): AppStateSna
     version: 1,
     ...moved,
   };
+}
+
+export function testAppStateStore(
+  moved: Partial<ConstructorParameters<typeof AppStateStore>[0]> = {},
+): AppStateStore {
+  return new AppStateStore({ ...initialAppState(RUN, false, []), ...moved }, Context.empty());
 }
 
 const HOST = {

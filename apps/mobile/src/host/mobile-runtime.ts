@@ -15,6 +15,7 @@ import {
   noteLaunchPhase,
 } from "../launch-phases.js";
 import { LIVE_STEP, noteLiveStep } from "../live-steps.js";
+import { type AppStateObserved, appStateObserved } from "./app-state-observed.js";
 import {
   composeMobile,
   type MobileHost,
@@ -34,7 +35,8 @@ export type HostFollow = <View>(
   take: (view: View) => void,
 ) => () => void;
 
-export interface StandingMobileHost extends Omit<MobileHost, "begin" | "opened"> {
+export interface StandingMobileHost extends Omit<MobileHost, "begin" | "opened" | "state"> {
+  readonly state: AppStateObserved;
   readonly follow: HostFollow;
   readonly begin: () => void;
   readonly opened: Promise<void>;
@@ -142,7 +144,7 @@ export async function startMobileHost(
     };
 
     return {
-      bridge: host.bridge,
+      state: appStateObserved(host.state, (effect) => runtime.runFork(effect)),
       count: host.count,
       begin: () => {
         runtime.runFork(host.begin);
