@@ -38,10 +38,6 @@ import {
   githubRepositoryFullNameSchema,
 } from "@repo/features/github-repositories-wire";
 import {
-  installedSkillInstallRequestSchema,
-  SKILL_PASTE_KIND,
-} from "@repo/features/installed-skill-route-wire";
-import {
   INSTALLED_SKILL_MAIN_FILE,
   INSTALLED_SKILL_REFUSAL,
   type InstalledSkillRefusal,
@@ -81,12 +77,6 @@ import {
   type TaskTreeAnswer,
 } from "@repo/features/task-wire";
 import {
-  WORKSPACE_ENVIRONMENT_BOUNDS,
-  type WorkspaceEnvironmentAnswer,
-  workspaceVariableNameSchema,
-  workspaceVariablePutRequestSchema,
-} from "@repo/features/workspace-environment-wire";
-import {
   workspaceInvitationCancelSchema,
   workspaceInviteRequestSchema,
 } from "@repo/features/workspace-invitation-wire";
@@ -108,6 +98,13 @@ import {
 } from "@repo/features/workspace-wire";
 import { agentFeedbackRequestSchema } from "@repo/wire/account";
 import { describeWire } from "@repo/wire/effect";
+import { installedSkillInstallRequestSchema, SKILL_PASTE_KIND } from "@repo/wire/installed-skills";
+import {
+  WORKSPACE_ENVIRONMENT_BOUNDS,
+  type WorkspaceEnvironmentAnswer,
+  workspaceVariableNameSchema,
+  workspaceVariablePutRequestSchema,
+} from "@repo/wire/workspace-environment";
 import { workspaceSentryDisconnectRequestSchema } from "@repo/wire/workspace-sentry";
 import { Effect, Option, Predicate, Redacted, Result, Schema } from "effect";
 import { writeOwnPreferences } from "../accounts/account-preferences.js";

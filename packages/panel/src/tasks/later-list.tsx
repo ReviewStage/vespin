@@ -7,7 +7,6 @@ import {
 } from "@repo/features/later-list-words";
 import type { LaterLiveRow } from "@repo/features/later-live";
 import { LATER_FILTER, laterList, laterMessagePlace } from "@repo/features/later-model";
-import { LATER_SUBJECT, type LaterSubjectKind } from "@repo/features/later-wire";
 import type { LinkDestination } from "@repo/features/link-grammar";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import {
@@ -30,6 +29,7 @@ import {
   type ThreadStripTab,
   threadTab,
 } from "@repo/ui/tab-strip-model";
+import { LATER_SUBJECT, type LaterSubjectKind } from "@repo/wire/later";
 import { useCallback, useMemo, useRef, useState } from "react";
 import { useLaterPicker } from "./inbox-remind.js";
 import { type LaterKnownRow, LaterRow, LaterRowSkeleton } from "./later-row.js";

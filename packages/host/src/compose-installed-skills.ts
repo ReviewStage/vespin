@@ -1,10 +1,5 @@
 import type { HostedInstalledSkillClient } from "@repo/features/installed-skill-client";
 import { INSTALLED_SKILLS_READ } from "@repo/features/installed-skill-live";
-import type {
-  InstalledSkillCreateRequest,
-  installedSkillInstallAnswerSchema,
-  installedSkillWrittenAnswerSchema,
-} from "@repo/features/installed-skill-route-wire";
 import {
   INSTALLED_SKILL_CALL_FAILURE,
   type InstalledSkillContentView,
@@ -17,6 +12,11 @@ import {
   skillListFields,
 } from "@repo/features/pending-skills-model";
 import { declaredWrite, type EntityPool, ephemeral, NOT_KEPT } from "@repo/sync";
+import type {
+  InstalledSkillCreateRequest,
+  installedSkillInstallAnswerSchema,
+  installedSkillWrittenAnswerSchema,
+} from "@repo/wire/installed-skills";
 import { Data, Effect, Option, type Scope } from "effect";
 import * as HttpClient from "effect/http/HttpClient";
 import { gateOf } from "./account-gate.js";

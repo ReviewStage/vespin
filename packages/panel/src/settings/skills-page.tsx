@@ -1,4 +1,3 @@
-import type { InstalledSkillSummary } from "@repo/features/installed-skill-route-wire";
 import { INSTALLED_SKILL_CALL_FAILURE } from "@repo/features/installed-skill-view";
 import type { InstalledSkillScope } from "@repo/features/installed-skill-wire";
 import { PENDING_SKILL_LINE } from "@repo/features/pending-skills-model";
@@ -50,6 +49,7 @@ import {
 import { GLYPH } from "@repo/ui/icons";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { ACTION_RESULT_STATUS, type ActionResult } from "@repo/wire";
+import type { InstalledSkillSummary } from "@repo/wire/installed-skills";
 import { useMutation } from "@tanstack/react-query";
 import { useCallback, useState } from "react";
 import { actMutation } from "../act-mutations.js";

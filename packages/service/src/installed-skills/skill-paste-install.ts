@@ -7,15 +7,6 @@ import {
   skillRefusal,
 } from "@repo/features/installed-skill-check";
 import {
-  type InstalledSkillCandidate,
-  type InstalledSkillDraft,
-  type InstalledSkillPreview,
-  SKILL_DRAFT_KIND,
-  SKILL_PASTE_KIND,
-  UNSUPPORTED_DRAFT,
-  UNSUPPORTED_PREVIEW,
-} from "@repo/features/installed-skill-route-wire";
-import {
   INSTALLED_SKILL_MAIN_FILE,
   INSTALLED_SKILL_REFUSAL,
   INSTALLED_SKILL_SOURCE,
@@ -23,6 +14,15 @@ import {
 import { SKILL_FILE_BOUNDS, SKILL_FRONTMATTER, SKILL_NAME_RULE } from "@repo/features/skill-file";
 import { type SkillForm, skillFileOfForm, skillFormOf } from "@repo/features/skill-form";
 import type { SkillPaste, SkillPasteSource } from "@repo/features/skill-paste";
+import {
+  type InstalledSkillCandidate,
+  type InstalledSkillDraft,
+  type InstalledSkillPreview,
+  SKILL_DRAFT_KIND,
+  SKILL_PASTE_KIND,
+  UNSUPPORTED_DRAFT,
+  UNSUPPORTED_PREVIEW,
+} from "@repo/wire/installed-skills";
 import { Effect } from "effect";
 import type * as HttpClient from "effect/http/HttpClient";
 import type { GitHubApp } from "../github/github-app.js";

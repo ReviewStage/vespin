@@ -12,12 +12,12 @@ import {
   removeWorkspaceVariable,
   setWorkspaceVariables,
 } from "@repo/database/models/workspace-environment-store";
+import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
 import type {
   WorkspaceEnvironmentAnswer,
   WorkspaceVariable,
   WorkspaceVariablesSaveRequest,
-} from "@repo/features/workspace-environment-wire";
-import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
+} from "@repo/wire/workspace-environment";
 import { DateTime, Effect, Redacted, Result, type Types } from "effect";
 import { workspaceAs } from "../accounts/workspace-access.js";
 import { type HostedRefusal, hostedStoreOrUnavailable } from "../http/http-effect.js";

@@ -16,7 +16,6 @@ import type {
   MediaRegion,
 } from "@repo/features/description-comment-wire";
 import { INBOX_BOUNDS } from "@repo/features/inbox-wire";
-import { PICTURE_BOUNDS } from "@repo/features/picture-wire";
 import type { RecordingComparisonWire, RecordingMark } from "@repo/features/recording-wire";
 import {
   MAX_MEDIA_FILE_BYTES,
@@ -25,6 +24,7 @@ import {
   type PlayableVideoType,
 } from "@repo/features/video-signature";
 import { AUDIO_TYPE } from "@repo/wire/media";
+import { PICTURE_BOUNDS } from "@repo/wire/task-files";
 import { sql } from "drizzle-orm";
 import {
   type AnyPgColumn,

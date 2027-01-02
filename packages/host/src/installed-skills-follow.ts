@@ -5,10 +5,6 @@ import {
   installedSkillSummaryOf,
 } from "@repo/features/installed-skill-live";
 import {
-  type InstalledSkillSummary,
-  installedSkillSummarySchema,
-} from "@repo/features/installed-skill-route-wire";
-import {
   INSTALLED_SKILL_CALL_FAILURE,
   type InstalledSkillIdParams,
   type InstalledSkillRemovedView,
@@ -33,6 +29,10 @@ import {
   type WriteDeclaration,
   type Written,
 } from "@repo/sync";
+import {
+  type InstalledSkillSummary,
+  installedSkillSummarySchema,
+} from "@repo/wire/installed-skills";
 import { Effect, Schema, type Scope } from "effect";
 import { type AppInstalledSkills, NO_KEYS_HELD } from "./app-state.js";
 import { type HeldKeeping, type HeldKeptStore, keptAsIs } from "./held-kept.js";

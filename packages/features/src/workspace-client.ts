@@ -1,5 +1,12 @@
 import { HTTP_METHOD, type UnparsedWireValue, unparsedWire } from "@repo/wire";
 import {
+  type WorkspaceEnvironmentAnswer,
+  type WorkspaceVariablesSaveRequest,
+  workspaceVariableDeleteRequestSchema,
+  workspaceVariablePutRequestSchema,
+  workspaceVariablesSaveRequestSchema,
+} from "@repo/wire/workspace-environment";
+import {
   type WorkspaceLinear,
   workspaceLinearDisconnectRequestSchema,
   workspaceLinearRequestSchema,
@@ -55,13 +62,6 @@ import {
   WORKSPACE_RENAMES,
   type WorkspaceCallFailure,
 } from "./workspace-call.js";
-import {
-  type WorkspaceEnvironmentAnswer,
-  type WorkspaceVariablesSaveRequest,
-  workspaceVariableDeleteRequestSchema,
-  workspaceVariablePutRequestSchema,
-  workspaceVariablesSaveRequestSchema,
-} from "./workspace-environment-wire.js";
 import {
   type WorkspaceInvitation,
   type WorkspaceInviteBatchAnswer,

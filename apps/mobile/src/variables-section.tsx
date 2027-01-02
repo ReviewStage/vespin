@@ -12,7 +12,6 @@ import {
 import { matchesTokens, searchTokens } from "@repo/features/search-tokens";
 import { agoText } from "@repo/features/time-format";
 import { loadingWords } from "@repo/features/words";
-import type { WorkspaceVariable } from "@repo/features/workspace-environment-wire";
 import type { AppWorkspaceVariable } from "@repo/host/app-state";
 import {
   ActionRow,
@@ -24,6 +23,7 @@ import {
   ReadFailedSection,
   useMinute,
 } from "@repo/ui-native";
+import type { WorkspaceVariable } from "@repo/wire/workspace-environment";
 import { Stack } from "expo-router";
 import { type ReactNode, useState } from "react";
 

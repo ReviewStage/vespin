@@ -10,13 +10,8 @@ import {
   type ManagerChatAttachment,
   managerChatAttachmentSchema,
 } from "@repo/features/manager-chat-live";
-import {
-  SENT_PLACE,
-  type SentFile,
-  type SentPlace,
-  sentFileSchema,
-} from "@repo/features/sent-wire";
 import { MESSAGE_ROLE } from "@repo/wire";
+import { SENT_PLACE, type SentFile, type SentPlace, sentFileSchema } from "@repo/wire/sent";
 import { and, desc, eq, isNull, ne, sql } from "drizzle-orm";
 import { Effect, Order, Schema } from "effect";
 import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";

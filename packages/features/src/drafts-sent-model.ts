@@ -1,3 +1,4 @@
+import { SENT_PLACE, type SentRow } from "@repo/wire/sent";
 import type { AgentSummary } from "./agent-wire.js";
 import { COMPOSER_DRAFT_PLACE, type ComposerDraftPlace } from "./composer-draft-wire.js";
 import { type DraftPicks, draftHoldsPicks } from "./inbox-draft.js";
@@ -10,7 +11,6 @@ import {
 } from "./inbox-wire.js";
 import { agentPlace, inboxItemPlace, type LinkDestination, messagePlace } from "./link-grammar.js";
 import { chatAskMessage } from "./manager-chat-ask.js";
-import { SENT_PLACE, type SentRow } from "./sent-wire.js";
 import { UNSENT_SEND_KIND, type UnsentSend } from "./unsent-sends.js";
 import { countWords, IRREVERSIBLE_WORDS } from "./words.js";
 import { isManager } from "./workspace-managers-model.js";
