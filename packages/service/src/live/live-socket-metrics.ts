@@ -28,6 +28,7 @@ const UPGRADE_REFUSAL: ReadonlyMap<number, string> = new Map([
 export const POLICY_BREACH = {
   INVALID_ASK: "invalid_ask",
   TOO_MANY_ASKS: "too_many_asks",
+  TOO_MANY_WATCHES: "too_many_watches",
 } as const;
 
 export type PolicyBreach = (typeof POLICY_BREACH)[keyof typeof POLICY_BREACH];
