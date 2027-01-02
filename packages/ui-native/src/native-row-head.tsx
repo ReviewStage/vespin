@@ -31,13 +31,15 @@ const styles = StyleSheet.create({
 export function NativeMarkedWords({
   words,
   marks,
+  ink,
 }: {
   readonly words: string;
   readonly marks: readonly MatchRange[];
+  readonly ink?: string | undefined;
 }) {
   return markedParts(words, marks).map(({ text, marked }, at) =>
     marked ? (
-      <NativeText key={at} style={styles.marked}>
+      <NativeText key={at} style={[styles.marked, ink === undefined ? undefined : { color: ink }]}>
         {text}
       </NativeText>
     ) : (

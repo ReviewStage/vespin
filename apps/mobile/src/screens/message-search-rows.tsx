@@ -20,18 +20,19 @@ import {
 import { MESSAGE_SEARCH_SORT, type MessageSearchSort } from "@repo/features/message-search-query";
 import { agentName, providerOf } from "@repo/features/model-label";
 import {
+  FabricListSection,
+  FabricRowForEach,
   type FieldMenu,
   GLYPH,
   type Glyph,
   type ListFilter,
   type ListFilters,
-  ListSection,
   MESSAGE_HIT_LEAD,
   type MessageHitLead,
   MessageHitRow,
   SECTION_LOOK,
 } from "@repo/ui-native";
-import { type ComponentProps, useMemo } from "react";
+import { type ComponentProps, type ReactElement, useMemo } from "react";
 import { useWorkspaceManagers } from "../agents/use-managers.js";
 import { type PictureOf, useHeldMembers } from "../member-pictures.js";
 
@@ -128,9 +129,9 @@ function FoundMessageRow({
   );
 }
 
-type SectionCut = Pick<ComponentProps<typeof ListSection>, "more" | "footer">;
+type SectionCut = Pick<ComponentProps<typeof FabricListSection>, "more" | "footer">;
 
-export function MessageHitSections({
+export function messageHitSection({
   hits,
   total,
   titled,
@@ -146,21 +147,27 @@ export function MessageHitSections({
   readonly cut: SectionCut;
   readonly workspaceName: string | undefined;
   readonly pictureOf: PictureOf;
-}) {
+}): ReactElement | null {
   if (hits.length === 0) return null;
 
   return (
-    <ListSection look={SECTION_LOOK.HOME} title={titled ? title : undefined} count={total} {...cut}>
-      {hits.map((opened) => (
-        <FoundMessageRow
-          key={opened.hit.id}
-          opened={opened}
-          wraps={!titled}
-          workspaceName={workspaceName}
-          pictureOf={pictureOf}
-        />
-      ))}
-    </ListSection>
+    <FabricListSection
+      look={SECTION_LOOK.HOME}
+      title={titled ? title : undefined}
+      count={total}
+      {...cut}
+    >
+      <FabricRowForEach data={hits} keyOf={(opened) => opened.hit.id}>
+        {(opened) => (
+          <FoundMessageRow
+            opened={opened}
+            wraps={!titled}
+            workspaceName={workspaceName}
+            pictureOf={pictureOf}
+          />
+        )}
+      </FabricRowForEach>
+    </FabricListSection>
   );
 }
 

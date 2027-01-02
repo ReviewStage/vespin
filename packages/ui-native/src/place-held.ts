@@ -1,15 +1,13 @@
-const ROWS_STAY_MOUNTED = {
-  maintainVisibleContentPosition: { minIndexForVisible: 0 },
-} as const;
+const PAST_EVERY_CHILD = 1_000_000;
 
 const PLACE_HELD = {
   maintainVisibleContentPosition: { disabled: false },
-  overrideProps: ROWS_STAY_MOUNTED,
+  overrideProps: { maintainVisibleContentPosition: { minIndexForVisible: 0 } },
 } as const;
 
 const PLACE_FREE = {
   maintainVisibleContentPosition: { disabled: true },
-  overrideProps: ROWS_STAY_MOUNTED,
+  overrideProps: { maintainVisibleContentPosition: { minIndexForVisible: PAST_EVERY_CHILD } },
 } as const;
 
 export function feedPlaceHeld(holds: boolean) {
