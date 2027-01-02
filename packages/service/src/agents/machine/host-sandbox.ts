@@ -461,9 +461,9 @@ function hostChannel({ context, keys }: HostSandboxNeeds) {
     <A, E>(effect: Effect.Effect<A, E, DatabaseServices>) =>
       effect.pipe(
         Effect.provideContext(context),
-        Effect.catch(() =>
+        Effect.catch((failure) =>
           Effect.andThen(
-            Effect.logWarning(SAID.STORE),
+            Effect.logWarning(SAID.STORE, failure),
             Effect.fail(unavailable(call, SAID.STORE, true)),
           ),
         ),
