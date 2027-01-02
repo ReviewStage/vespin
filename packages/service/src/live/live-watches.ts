@@ -82,9 +82,15 @@ export const liveWatches = Effect.fnUntraced(function* (
 
     return {
       admitted: (topics) =>
-        Effect.map(Scope.provide(sync.watch(topics, LIVE_POLL_HOLD.LOOK), standing), (stood) => {
-          watch = stood;
-        }),
+        sync.watch(topics, LIVE_POLL_HOLD.LOOK, { awaitListener: false }).pipe(
+          Scope.provide(standing),
+          Effect.tap((stood) =>
+            Effect.sync(() => {
+              watch = stood;
+            }),
+          ),
+          Effect.asVoid,
+        ),
       answered: (status) =>
         Effect.suspend(() => {
           if (slots.get(slot) !== standing) return Effect.void;
