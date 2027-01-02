@@ -6,7 +6,7 @@ import { managesWorkspace } from "@repo/features/workspace-role";
 import type { Workspace, WorkspaceMember } from "@repo/features/workspace-wire";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import { useTransportLiveRead, workspaceMembersQuery } from "@repo/host/react";
-import type { UsageManager } from "@repo/settings/settings-views";
+import { SETTINGS_SCOPE_HEADING, type UsageManager } from "@repo/settings/settings-views";
 import {
   CHIP_WIDTH,
   GAP,
@@ -15,6 +15,7 @@ import {
   POPOVER_WIDTH,
   SETTINGS_ROW_CONTROLS,
   SETTINGS_SKELETON_CONTROL,
+  SettingsGroup,
   SettingsRow,
   type SettingsRowSkeletonLayout,
   SettingsRowsSkeleton,
@@ -35,6 +36,7 @@ import { useManagerChoices } from "../tasks/workspace-managers.js";
 import { IncludeAgentsRow, USAGE_OF } from "./include-agents-row.js";
 import { ReadFailed } from "./marks.js";
 import { Picker, PickerRow } from "./picker-row.js";
+import { PlanLimitsSection } from "./plan-limits-section.js";
 import { SECTION, settingsSectionHead } from "./settings-sections.js";
 import { UsageActivitySection } from "./usage-activity.js";
 import { UsageOverview } from "./usage-overview.js";
@@ -466,5 +468,14 @@ export function useUsagePreload(workspace: Workspace | undefined): (() => void) 
 }
 
 export function UsagePage({ workspace }: { workspace: Workspace }): React.JSX.Element {
-  return <UsageSections key={workspace.id} workspace={workspace} />;
+  return (
+    <>
+      <SettingsGroup title={SETTINGS_SCOPE_HEADING.YOU}>
+        <PlanLimitsSection />
+      </SettingsGroup>
+      <SettingsGroup title={SETTINGS_SCOPE_HEADING.WORKSPACE}>
+        <UsageSections key={workspace.id} workspace={workspace} />
+      </SettingsGroup>
+    </>
+  );
 }

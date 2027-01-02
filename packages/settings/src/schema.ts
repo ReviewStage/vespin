@@ -499,7 +499,7 @@ export const APP_SETTING_SCHEMA = {
     default: USAGE_PREFERENCE_DEFAULT.IN_SIDEBAR,
     page: SETTINGS_PAGE.USAGE,
     order: 10,
-    visible: () => false,
+    visible: accountDrawn,
   }),
   usageDisplayMode: choiceSetting({
     field: "usageDisplayMode",
@@ -511,7 +511,7 @@ export const APP_SETTING_SCHEMA = {
     default: USAGE_PREFERENCE_DEFAULT.DISPLAY_MODE,
     page: SETTINGS_PAGE.USAGE,
     order: 20,
-    visible: () => false,
+    visible: accountDrawn,
   }),
   pinnedUsageWindows: hiddenSetting({
     field: "pinnedUsageWindows",

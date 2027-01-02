@@ -59,6 +59,7 @@ import { useOpenPerson } from "../person-door.js";
 import { signOutSayingFailure } from "../settings/account-section.js";
 import { SidebarTip } from "../tips/sidebar-tip.js";
 import { useReadyToastStanding } from "../update-toast.js";
+import { USAGE_WORDS } from "../usage-plans.js";
 import {
   selectCapability,
   selectFixtureMode,
@@ -68,7 +69,7 @@ import {
 import { ActionMenu, type MenuAction, type MenuEntry } from "./action-menu.js";
 import { OfflineMark } from "./offline-mark.js";
 import { usePlacePreload } from "./place-preload.js";
-import { USAGE_WORDS, UsagePopover } from "./usage-popover.js";
+import { UsagePopover } from "./usage-popover.js";
 import { UsageStrip, useUsageStrip } from "./usage-strip.js";
 
 const ISSUES_URL = "https://github.com/stageinc/vespin/issues";

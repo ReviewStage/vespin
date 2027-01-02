@@ -224,6 +224,7 @@ export function phoneRowOf(page: SettingsView, anchor: string | undefined): Devi
 
 const SECTION_ON_PHONE = {
   [SECTION.MEMBERS]: true,
+  [SECTION.PLAN_LIMITS]: false,
   [SECTION.USAGE_OVERVIEW]: false,
   [SECTION.USAGE_BREAKDOWN]: false,
   [SECTION.USAGE_ACTIVITY]: false,

@@ -35,7 +35,6 @@ import {
   providersWithoutKey,
   planStanding as standing,
   tokenRejectionWords,
-  usageNeverRead,
   workspaceKeyName,
   workspaceKeysCaption,
   workspaceKeysShown,
@@ -48,7 +47,6 @@ import {
   sentBaseUrl,
 } from "@repo/features/gateway-base-url";
 import { MODEL_PROVIDER } from "@repo/features/models-wire";
-import { type PlanUsageRow, planUsageMeters } from "@repo/features/plan-usage-model";
 import {
   apiKeyName,
   CREDENTIAL_SAVE_KIND,
@@ -63,7 +61,6 @@ import {
   type ProviderKeySummary,
   type ProviderKeysAnswer,
   planNamesOf,
-  readsPlanUsage,
   SUBSCRIPTION_LABEL_MAX_CHARS,
   type SubscriptionKeySummary,
   stopsAtUsage,
@@ -151,8 +148,7 @@ import { HarnessMark } from "../harness-mark.js";
 import { renameWrite } from "../rename-write.js";
 import { ResetCreditCard, useResetCreditOffer } from "../reset-credit.js";
 import { useOpenLink } from "../tasks/use-open-link.js";
-import { useWorkingToast } from "../toast.js";
-import { SettingsRowUsage, SettingsRowUsageSkeleton } from "../usage-meters.js";
+import { useFirstUsageRead } from "../usage-plans.js";
 import { useAnnounceShown } from "../use-announce-shown.js";
 import { selectWorkspaces, useAppStateSlice } from "../use-app-state.js";
 import {
@@ -168,7 +164,6 @@ import { KeysWorkspaceProvider, useKeysWorkspace } from "./keys-workspace.js";
 import { ReadFailed } from "./marks.js";
 import { useStopAt } from "./plan-stop-at.js";
 import { SECTION, settingsSectionHead } from "./settings-sections.js";
-import { usageRefreshAnswered, usageRefreshFailed } from "./usage-refresh-outcome.js";
 
 type SettingsProvider = CredentialProvider;
 
@@ -999,12 +994,10 @@ function PlanRow({
   onClose,
   renames,
   onUnconfirmed,
-  alignWith,
 }: {
   provider: PlanProvider;
   plan: AppSending<SubscriptionKeySummary>;
   name: string;
-  alignWith: readonly PlanUsageRow[];
   open: typeof STEPS.REPLACE | undefined;
   onOpen: (steps: typeof STEPS.REPLACE) => void;
   onAddKey: () => void;
@@ -1017,44 +1010,15 @@ function PlanRow({
   const removal = usePlanRemoval(provider, plan, onUnconfirmed);
   const door = useRef<HTMLButtonElement | null>(null);
   const stop = useStopAt(plan);
-  const now = Date.now();
   const reconnecting = open === STEPS.REPLACE && !standing(plan);
-  const words = planLineWords(provider, stop.shown, now);
-  const usage = standing(plan) ? planUsageMeters(stop.shown, now) : undefined;
+  const words = planLineWords(provider, stop.shown, Date.now());
   const offer = useResetCreditOffer(acts.chatGpt ? plan : undefined);
   const rename = useInlineRename(plan.id, renames);
   const openLink = useOpenLink();
-  const refresh = useMutation(actMutation(ACT_KIND.PROVIDER_KEYS_REFRESH_USAGE));
-  const workspaceId = useKeysWorkspace();
-  const working = useWorkingToast();
-
-  const refreshUsage = () => {
-    const settle = working(WORDS.REFRESHING_USAGE);
-
-    void refresh.mutateAsync({ subscriptionId: plan.id, workspaceId }).then(
-      (answer) => settle(usageRefreshAnswered(answer, plan)),
-      (cause: unknown) => settle(usageRefreshFailed(cause)),
-    );
-  };
-
-  const readsUsage = readsPlanUsage(plan.kind);
   const takesStopAt = stopsAtUsage(plan.kind);
-  const usageUnread = readsUsage && usageNeverRead(plan);
-  const readsFirstUsage = usageUnread && plan.sending !== true;
-
-  const usagePending =
-    usageUnread && (plan.sending === true || refresh.isIdle || refresh.isPending);
-
-  const { mutate: readUsage } = refresh;
-
-  useEffect(() => {
-    if (readsFirstUsage) readUsage({ subscriptionId: plan.id, workspaceId });
-  }, [readsFirstUsage, readUsage, plan.id, plan.addedAt, workspaceId]);
+  useFirstUsageRead(plan, useKeysWorkspace());
 
   const own: MenuEntry[] = [
-    ...(readsUsage
-      ? [{ label: WORDS.REFRESH_USAGE, disabled: refresh.isPending, onSelect: refreshUsage }]
-      : []),
     ...(acts.renamed ? [{ label: WORDS.RENAME, onSelect: () => renameIn(rename, onClose) }] : []),
     ...(takesStopAt ? [stop.entry] : []),
     ...(acts.replace === undefined
@@ -1085,11 +1049,6 @@ function PlanRow({
           reconnecting ? undefined : (
             <>
               {words === undefined ? null : <State ok={standing(plan)}>{words}</State>}
-              {usage !== undefined ? (
-                <SettingsRowUsage rows={usage.rows} heard={usage.updated} alignWith={alignWith} />
-              ) : usagePending ? (
-                <SettingsRowUsageSkeleton alignWith={alignWith} />
-              ) : null}
               {offer === undefined ? null : (
                 <SettingsRowAction>
                   <Tooltip label={offer.words} card={<ResetCreditCard plan={plan} />}>
@@ -1494,13 +1453,13 @@ function HarnessCredentials({
   open,
   onOpen,
   onClose,
-  aligned,
+  gutter,
   copying,
   folds,
 }: {
   provider: SettingsProvider;
   answer: AppProviderKeyList;
-  aligned: PageAlignment;
+  gutter: boolean;
   copying: CopyConnections;
   folds: boolean;
   open: HarnessSteps | undefined;
@@ -1616,7 +1575,7 @@ function HarnessCredentials({
           : undefined)}
         controls={SETTINGS_ROW_CONTROLS.BESIDE}
         reach={folded ? SETTINGS_ROW_REACH.MENU : SETTINGS_ROW_REACH.NONE}
-        headsGutter={folds || aligned.gutter}
+        headsGutter={folds || gutter}
         below={
           replacing !== undefined
             ? () =>
@@ -1736,7 +1695,7 @@ function HarnessCredentials({
         <SettingsOrderedRows
           label={harness.name}
           onPointerDown={drag}
-          gutter={aligned.gutter}
+          gutter={gutter}
           rows={order.ordered.map((credential) => {
             const rowOpen =
               open !== undefined &&
@@ -1771,7 +1730,6 @@ function HarnessCredentials({
                     onClose={onClose}
                     renames={renames}
                     onUnconfirmed={setUnconfirmed}
-                    alignWith={aligned.meters}
                   />
                 ),
             };
@@ -1826,22 +1784,10 @@ function useCredentials({
   };
 }
 
-interface PageAlignment {
-  readonly gutter: boolean;
-  readonly meters: readonly PlanUsageRow[];
-}
-
-function pageAlignment(
-  answer: ProviderKeysAnswer,
-  harnesses: readonly SettingsProvider[],
-  now: number,
-): PageAlignment {
-  return {
-    gutter: harnesses.some(
-      (provider) => plansOf(answer, provider).length + keysOf(answer, provider).length > 1,
-    ),
-    meters: (answer.subscriptions ?? []).flatMap((plan) => planUsageMeters(plan, now)?.rows ?? []),
-  };
+function ordersCredentials(answer: ProviderKeysAnswer): boolean {
+  return HARNESSES_DRAWN.some(
+    (provider) => plansOf(answer, provider).length + keysOf(answer, provider).length > 1,
+  );
 }
 
 function CredentialLists({
@@ -1893,7 +1839,7 @@ function CredentialLists({
     );
   }
 
-  const aligned = pageAlignment(answer, HARNESSES_DRAWN, Date.now());
+  const gutter = ordersCredentials(answer);
 
   return (
     <KeysWorkspaceProvider value={workspaceId}>
@@ -1907,7 +1853,7 @@ function CredentialLists({
               open={open?.provider === provider ? open : undefined}
               onOpen={(steps) => setOpen({ ...steps, provider })}
               onClose={() => setOpen(undefined)}
-              aligned={aligned}
+              gutter={gutter}
               copying={copying}
               folds={folds}
             />
