@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import { RUNNER_HARNESS } from "@repo/agent-runner/protocol";
-import { AGENT_PAYER, type AgentPayer } from "@repo/features/agent-wire";
+import { AGENT_PAYER, type AgentPayer, type AgentRuntime } from "@repo/features/agent-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { type CatalogModel, MODEL_PROVIDER } from "@repo/features/models-wire";
 import {
@@ -83,6 +83,7 @@ function openedOn(
   payer: AgentPayer,
   models: readonly CatalogModel[] = [],
   activeModel?: string,
+  runtime: AgentRuntime = RUNNER_HARNESS.CODEX,
 ) {
   const host = document.body.appendChild(document.createElement("div"));
   root = createRoot(host);
@@ -96,7 +97,7 @@ function openedOn(
               activeModel,
               note: undefined,
               choose: () => undefined,
-              runtime: RUNNER_HARNESS.CODEX,
+              runtime,
             },
             models,
             modelsFailed: false,
@@ -272,4 +273,32 @@ test("a fallback chip names no effort until the models are read", () => {
   const label = document.body.querySelector("button")?.getAttribute("aria-label");
 
   expect(label).toMatch(/luna$/iu);
+});
+
+test("a saved model the plan leaves off the list keeps its checked row and note", () => {
+  openedOn(
+    "google/gemini-4-neon",
+    AGENT_PAYER.GEMINI_SUBSCRIPTION,
+    [
+      {
+        id: "google/gemini-4-hydrogen",
+        name: "Gemini 4 Hydrogen",
+        provider: MODEL_PROVIDER.GOOGLE,
+        featured: true,
+        efforts: ["high"],
+      },
+    ],
+    "google/gemini-4-hydrogen",
+    RUNNER_HARNESS.GEMINI,
+  );
+
+  const rows = [...document.body.querySelectorAll<HTMLElement>('[role="option"]')];
+
+  expect(rows.map((row) => [row.textContent, row.getAttribute("aria-current")])).toEqual([
+    ["Gemini 4 NeonNot in your plan. Running on Gemini 4 Hydrogen for now.High", "true"],
+    ["Gemini 4 Hydrogen", null],
+  ]);
+
+  act(() => rows[0]?.click());
+  expect(document.body.querySelector("button")?.getAttribute("aria-expanded")).toBe("false");
 });

@@ -79,7 +79,10 @@ export function AgentModelChip({
             models ?? [],
             owner === undefined,
           ),
-          menuNote: planFallbackMenuNote(activeModel, models ?? [], owner === undefined),
+          menu: {
+            saved: model.choice,
+            note: planFallbackMenuNote(activeModel, models ?? [], owner === undefined),
+          },
         };
 
   const modelWords = choiceLabel(running, models ?? []).trim();
@@ -152,7 +155,7 @@ export function AgentModelChip({
           grouped={reach !== undefined}
           onChoose={model.choose}
           lastLine={payerLastLine(paying.payer, provider, owner, plan)}
-          fallbackNote={fallback?.menuNote}
+          fallback={fallback?.menu}
         />
       )}
     </div>

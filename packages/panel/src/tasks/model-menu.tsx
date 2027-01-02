@@ -27,6 +27,7 @@ import {
   offeredModels,
   readModelChoice,
   speedsOf,
+  unlistedModel,
 } from "@repo/features/model-search";
 import {
   type CatalogModel,
@@ -102,11 +103,39 @@ function FallbackNote({ words }: { words: string }): React.JSX.Element {
   );
 }
 
+export interface ModelMenuFallback {
+  readonly saved: ModelChoice;
+  readonly note: string;
+}
+
+function unlistedRow(
+  models: readonly CatalogModel[],
+  grouped: boolean,
+  { saved, note }: ModelMenuFallback,
+): readonly MenuRow[] {
+  const unlisted = unlistedModel(models, saved.model);
+
+  if (unlisted === undefined) return [];
+  const { id, label, provider } = unlisted;
+
+  return [
+    {
+      id,
+      label,
+      icon: provider === undefined ? undefined : <HarnessMark provider={provider} />,
+      section: grouped && provider !== undefined ? harnessNameOf(provider) : undefined,
+      detail: <FallbackNote words={note} />,
+      detailUnder: true,
+      end: choiceWords(saved, models).detail || undefined,
+    },
+  ];
+}
+
 export function modelRows(
   models: readonly CatalogModel[],
   chosen: ModelChoice | undefined,
   grouped: boolean,
-  fallbackNote?: string | undefined,
+  fallback?: ModelMenuFallback | undefined,
 ): MenuRow[] {
   const read = chosen === undefined ? undefined : readModelChoice(models, chosen.model);
 
@@ -117,7 +146,7 @@ export function modelRows(
         : undefined;
 
     const connect = modelConnectWords(model);
-    const noted = fallbackNote !== undefined && model.id === read?.base;
+    const noted = fallback !== undefined && model.id === read?.base;
 
     return {
       id: model.id,
@@ -129,7 +158,7 @@ export function modelRows(
       searchOnly,
       ...(noted
         ? {
-            detail: <FallbackNote words={fallbackNote} />,
+            detail: <FallbackNote words={fallback.note} />,
             detailUnder: true,
             end: connect ?? detail,
           }
@@ -137,7 +166,11 @@ export function modelRows(
     };
   });
 
-  return [...rows, ...moreModelsRow(rows)];
+  return [
+    ...(fallback === undefined ? [] : unlistedRow(models, grouped, fallback)),
+    ...rows,
+    ...moreModelsRow(rows),
+  ];
 }
 
 function moreModelsRow(
@@ -268,7 +301,7 @@ export function ModelMenu(props: {
   grouped?: boolean | undefined;
   offersFast?: boolean | undefined;
   lastLine?: MenuLastLine | undefined;
-  fallbackNote?: string | undefined;
+  fallback?: ModelMenuFallback | undefined;
   startsNew?: boolean | undefined;
   permissions?: AgentModeControl | undefined;
   leaving?: boolean | undefined;
@@ -486,15 +519,16 @@ export function ModelMenu(props: {
       rows={
         models === undefined
           ? []
-          : modelRows(models, chosen, props.grouped === true, props.fallbackNote)
+          : modelRows(models, chosen, props.grouped === true, props.fallback)
       }
-      value={read?.base}
+      value={read?.base ?? props.fallback?.saved.model}
       note={modelsNote(models, props.failed === true, props.onRetry)}
       noMatch={MODELS_NO_MATCH}
       onPick={(base) => {
         const picked = offeredModels(models ?? []).find((each) => each.model.id === base);
 
-        if (picked === undefined) return;
+        if (picked === undefined)
+          return base === props.fallback?.saved.model ? onClose() : undefined;
         const missing = modelConnectFailure(picked.model);
 
         if (missing !== undefined) return connect(missing);
