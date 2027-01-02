@@ -7,14 +7,15 @@ import {
   SETTINGS_ROWS_LOOK,
   SettingsRow,
   SettingsRowsLookProvider,
+  Switch,
 } from "@repo/ui";
-import { act, createElement as h } from "react";
+import { act, Fragment, createElement as h } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, onTestFinished, test } from "vitest";
 
 Object.assign(document.documentElement.dataset, { uiProfile: "web", uiDensity: "compact" });
 
-test("a phone row its menu covers leaves its checkbox and its name their own taps", () => {
+test("a phone row its menu covers leaves its checkbox, its name and its switch their own taps", () => {
   const card = document.body.appendChild(document.createElement("div"));
   card.style.width = "340px";
   const root = createRoot(card);
@@ -39,7 +40,13 @@ test("a phone row its menu covers leaves its checkbox and its name their own tap
             onBegin: () => undefined,
             onEnd: () => undefined,
           }),
-          end: () => h(MoreButton, { thing: "Work" }),
+          end: () =>
+            h(
+              Fragment,
+              null,
+              h(Switch, { label: "Use Work", checked: true, onChange: () => undefined }),
+              h(MoreButton, { thing: "Work" }),
+            ),
         }),
       ),
     ),
@@ -56,8 +63,9 @@ test("a phone row its menu covers leaves its checkbox and its name their own tap
 
   expect(part('[role="checkbox"]').contains(tapped('[role="checkbox"]'))).toBe(true);
   expect(part(".ui-renamable-name").contains(tapped(".ui-renamable-name"))).toBe(true);
+  expect(part('[role="switch"]').contains(tapped('[role="switch"]'))).toBe(true);
 
   const row = part(".ui-settings-row").getBoundingClientRect();
   const bare = document.elementFromPoint(row.x + row.width / 2, row.y + row.height / 2);
-  expect(part(".ui-settings-row-end").contains(bare)).toBe(true);
+  expect(part(".ui-settings-row-end > .ui-button").contains(bare)).toBe(true);
 });
