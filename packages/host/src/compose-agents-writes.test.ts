@@ -279,7 +279,7 @@ it.effect("a manager's photo is sent apart from its other changes and draws once
     const background = {
       kind: MANAGER_BACKGROUND_KIND.PHOTO,
       dark: "0197f3a0-0000-7000-8000-00000000000d",
-      light: "0197f3a0-0000-7000-8000-00000000000e",
+      light: "0197f3a0-0000-7000-8000-00000000000d",
     };
 
     const kept = vi.spyOn(client, "managerPhoto").mockReturnValue(Effect.succeed(REFUSED));
