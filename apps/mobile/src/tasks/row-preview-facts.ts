@@ -98,7 +98,13 @@ export function managerRowPreview(
     startedBy:
       by === undefined || (you && !facts.shared)
         ? undefined
-        : { name: by.name, picture: facts.pictureOf(by.userId), you, at: agent.createdAt },
+        : {
+            id: by.userId,
+            name: by.name,
+            picture: facts.pictureOf(by.userId),
+            you,
+            at: agent.createdAt,
+          },
     counts: facts.counts,
   });
 }

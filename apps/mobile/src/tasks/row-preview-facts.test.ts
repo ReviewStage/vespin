@@ -59,7 +59,7 @@ describe("managerRowPreview", () => {
   it("names and pictures who started it only where others share the workspace", () => {
     expect(managerRowPreview(MANAGER, FACE, MANAGER_FACTS)).toMatchObject({ startedBy: undefined });
     expect(managerRowPreview(MANAGER, FACE, { ...MANAGER_FACTS, shared: true })).toMatchObject({
-      startedBy: { name: "Ada", picture: PICTURE, you: true, at: 1 },
+      startedBy: { id: "ada", name: "Ada", picture: PICTURE, you: true, at: 1 },
     });
   });
 });

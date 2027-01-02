@@ -37,6 +37,7 @@ import {
 import { BRAND_COLOR } from "./tokens/brand-colors.js";
 import { RADIUS } from "./tokens/space.js";
 import { STATUS_TONE, type StatusTone } from "./tokens/status-tone.js";
+import { tileHue } from "./workspace-tile-model.js";
 
 const PAGE = "https://github.com/ada/relay/pull/131";
 
@@ -420,7 +421,7 @@ describe("card faces", () => {
             status: AGENT_STATUS.COMPLETED,
             archived: false,
             movedAt: 1,
-            startedBy: { name: "Ada", picture, you: true, at: 1 },
+            startedBy: { id: "user-ada", name: "Ada", picture, you: true, at: 1 },
             counts: [],
           }),
           PREVIEW_LOOK,
@@ -430,7 +431,11 @@ describe("card faces", () => {
     expect(starter(avatar)?.picture).toMatch(
       /^https:\/\/avatars\.githubusercontent\.com\/u\/583231/u,
     );
-    expect(starter(undefined)).toMatchObject({ letter: "A", picture: undefined });
+    expect(starter(undefined)).toMatchObject({
+      letter: "A",
+      hue: tileHue("user-ada", false),
+      picture: undefined,
+    });
   });
 
   it("draws a manager's own face on task and thread cards, and a Slack writer's picture", () => {

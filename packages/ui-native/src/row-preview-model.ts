@@ -92,6 +92,12 @@ const PREVIEW_MESSAGES = 3;
 
 const STAMP_PART = " · ";
 
+interface PersonMark {
+  readonly id?: string | undefined;
+  readonly name: string;
+  readonly picture?: string | undefined;
+}
+
 interface AgentMark {
   readonly harness?: ModelProvider | undefined;
   readonly face?: ManagerFace | undefined;
@@ -99,9 +105,8 @@ interface AgentMark {
 
 export interface PreviewMessage {
   readonly id: string;
-  readonly writer: string;
+  readonly writer: PersonMark;
   readonly agent?: AgentMark | undefined;
-  readonly picture?: string | undefined;
   readonly at: number;
   readonly words: string;
 }
@@ -124,10 +129,12 @@ export function previewMessages(
       return [
         {
           id: message.id,
-          writer: writer.name,
-          ...(writer.agent
-            ? { agent }
-            : { picture: writer.slackPicture ?? pictureOf(writer.userId) }),
+          writer: {
+            id: writer.userId,
+            name: writer.name,
+            picture: writer.slackPicture ?? pictureOf(writer.userId),
+          },
+          agent: writer.agent ? agent : undefined,
           at: message.at,
           words,
         },
@@ -275,14 +282,7 @@ type ManagerPreviewFacts = {
   readonly runStartedAt?: number | undefined;
   readonly movedAt: number;
   readonly model?: string | undefined;
-  readonly startedBy?:
-    | {
-        readonly name: string;
-        readonly picture: string | undefined;
-        readonly you: boolean;
-        readonly at: number;
-      }
-    | undefined;
+  readonly startedBy?: (PersonMark & { readonly you: boolean; readonly at: number }) | undefined;
   readonly counts: readonly ManagerCardCount[];
 };
 
@@ -863,8 +863,7 @@ function agentTile({ harness, face }: AgentMark, size: number, look: PreviewLook
 }
 
 function face(
-  name: string,
-  picture: string | undefined,
+  { name, id = name, picture }: PersonMark,
   size: number,
   look: PreviewLook,
   corner: number = size / 2,
@@ -875,7 +874,7 @@ function face(
     kind: PREVIEW_NODE.FACE,
     size,
     corner,
-    hue: tileHue(name, look.dark),
+    hue: tileHue(id, look.dark),
     letter: identityLetter(name),
     letterSize: size * LETTER_SCALE,
     letterInk: ON_IDENTITY,
@@ -887,7 +886,7 @@ function openerFace(opener: GitHubPerson, look: PreviewLook): PreviewNode {
   const size = MARK_SIZE.INLINE_GLYPH * look.scale;
   const corner = opener.bot ? size * TILE_ROUNDING : size / 2;
 
-  return face(githubLoginName(opener), opener.avatarUrl, size, look, corner);
+  return face({ name: githubLoginName(opener), picture: opener.avatarUrl }, size, look, corner);
 }
 
 function provenanceRow(
@@ -973,11 +972,11 @@ function messageNode(message: PreviewMessage, look: PreviewLook): PreviewNode {
   return column(SPACE.S1, [
     row(GLYPH_GAP.REGULAR, [
       message.agent === undefined
-        ? face(message.writer, message.picture, MARK_SIZE.WRITER, look)
+        ? face(message.writer, MARK_SIZE.WRITER, look)
         : agentTile(message.agent, MARK_SIZE.WRITER, look),
       {
         kind: PREVIEW_NODE.TEXT,
-        words: message.writer,
+        words: message.writer.name,
         style: TYPE_ROLE.TIME,
         weight: "semibold",
         ink: look.colors.TEXT,
@@ -1155,7 +1154,7 @@ function managerNodes(
     startedBy === undefined
       ? undefined
       : provenanceRow(
-          face(startedBy.name, startedBy.picture, MARK_SIZE.INLINE_GLYPH * look.scale, look),
+          face(startedBy, MARK_SIZE.INLINE_GLYPH * look.scale, look),
           MANAGER_WORDS.STARTED_BY(startedBy.you ? MANAGER_WORDS.YOU : startedBy.name),
           startedBy.at,
           look,
@@ -1454,7 +1453,7 @@ export function suggestionMark(
 
   switch (mark?.kind) {
     case CHIP_MARK.FACE:
-      return face(mark.name, mark.picture, size, look);
+      return face(mark, size, look);
     case CHIP_MARK.HARNESS:
     case CHIP_MARK.MANAGER:
       return agentTile(mark, size, look);
