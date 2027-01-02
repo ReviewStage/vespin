@@ -40,7 +40,6 @@ interface ShownPayer {
   readonly payer: (PayerParts & { readonly whose: string }) | undefined;
   readonly provider: ModelProvider | undefined;
   readonly plan: SubscriptionKeySummary | undefined;
-  readonly managesUsage: boolean;
 }
 
 export interface ModelPaying extends ShownPayer {
@@ -74,7 +73,6 @@ function nextShown(
         : { ...parts, whose: next?.workspace === true ? WORKSPACE_KEY : payerWords(parts) },
     provider,
     plan,
-    managesUsage: next?.payer === AGENT_PAYER.CHATGPT_SUBSCRIPTION,
   };
 }
 
@@ -165,7 +163,6 @@ export function useAgentPaying(agentId: string, agent: ListedAgent | undefined):
           },
     provider,
     plan: workspaceKey ? undefined : plan,
-    managesUsage: own && !workspaceKey && paying.payer === AGENT_PAYER.CHATGPT_SUBSCRIPTION,
   };
 }
 
