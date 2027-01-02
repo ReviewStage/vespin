@@ -2,12 +2,7 @@ import { expect, it } from "@effect/vitest";
 import { fixedBearer, HOSTED_SERVICE_PATH } from "@repo/features";
 import type { RecordProductEvent } from "@repo/features/analytics";
 import { CLIENT_PLATFORM, HOSTED_API_VERSION } from "@repo/features/client-identity";
-import {
-  LIVE_READ_HOLD,
-  type LiveSocketAsk,
-  type LiveSocketClientFrame,
-  liveSocketClientFrameSchema,
-} from "@repo/features/live-wire";
+import { LIVE_READ_HOLD, type LiveSocketAsk, liveSocketAskSchema } from "@repo/features/live-wire";
 import type {
   OpenTerminalSocket,
   TerminalSocketArrival,
@@ -33,37 +28,13 @@ import { liveSocketClient } from "./live-socket.js";
 import { recordingTelemetry } from "./testing/recording-telemetry.js";
 
 const SERVICE = "https://app.test";
-const TASKS_PATH = "/api/live/tasks?userId=user-1&poll=true&after=d1";
-const TASKS_POLL = `${SERVICE}${TASKS_PATH}`;
-const TASKS_ASKED = `${TASKS_PATH}&hold=false`;
+const TASKS_POLL = `${SERVICE}/api/live/tasks?userId=user-1&poll=true&after=d1`;
 const HTTP_BODY = JSON.stringify({ over: "http" });
 const INBOX_READ = `${SERVICE}${HOSTED_SERVICE_PATH.INBOX_READ}`;
-
-function queryBody(part: {
-  readonly rows?: readonly unknown[];
-  readonly cursor?: { readonly past: string; readonly next: string };
-}) {
-  const { rows, cursor } = part;
-
-  return JSON.stringify({
-    url: "vespin-poll:",
-    queries: {
-      tasks: {
-        capability: "",
-        queryFingerprint: "",
-        expiresAt: 0,
-        digest: rows === undefined ? "d1" : "d2",
-        rows: rows === undefined ? undefined : JSON.stringify(rows),
-        cursor,
-      },
-    },
-  });
-}
 
 const scriptedSocket = Effect.gen(function* () {
   const arrivals = yield* Queue.unbounded<TerminalSocketArrival, Cause.Done>();
   const asked = yield* Queue.unbounded<LiveSocketAsk>();
-  const unwatched: number[] = [];
   const read = yield* Deferred.make<void>();
   const closed = yield* Deferred.make<void>();
   const state = { closed: false };
@@ -79,17 +50,12 @@ const scriptedSocket = Effect.gen(function* () {
           ? Effect.suspend(() => {
               frames.push(frame.text);
 
-              const sent: LiveSocketClientFrame = Schema.decodeUnknownSync(
-                liveSocketClientFrameSchema,
-              )(JSON.parse(frame.text));
-
-              if ("unwatch" in sent) {
-                unwatched.push(sent.unwatch);
-
-                return Effect.void;
-              }
-
-              return Effect.asVoid(Queue.offer(asked, sent));
+              return Effect.asVoid(
+                Queue.offer(
+                  asked,
+                  Schema.decodeUnknownSync(liveSocketAskSchema)(JSON.parse(frame.text)),
+                ),
+              );
             })
           : Effect.void,
     },
@@ -99,15 +65,11 @@ const scriptedSocket = Effect.gen(function* () {
     opening,
     state,
     frames,
-    unwatched,
-    pending: Queue.size(asked),
     reading: Deferred.await(read),
     closed: Deferred.await(closed),
     asked: Queue.take(asked),
     answer: (id: number, status: number, body: string) =>
       Queue.offer(arrivals, { text: JSON.stringify({ id, status, body }) }),
-    wake: (...slots: number[]) =>
-      Queue.offer(arrivals, { text: JSON.stringify({ wake: slots, x: "9" }) }),
     cut: Effect.andThen(Queue.offer(arrivals, { close: 1006 }), Queue.end(arrivals)),
     closing: Effect.andThen(
       Effect.andThen(
@@ -180,25 +142,13 @@ const subject = Effect.gen(function* () {
     recordProductEvent,
   }).pipe(Effect.provideService(SyncTelemetry, telemetry.sink));
 
-  const get = (url: string) =>
-    Effect.forkChild(
-      Effect.flatMap(client.execute(HttpClientRequest.get(url)), (response) =>
-        Effect.map(response.text, (text) => ({ status: response.status, text })),
-      ),
-    );
+  const poll = Effect.forkChild(
+    Effect.flatMap(client.execute(HttpClientRequest.get(TASKS_POLL)), (response) =>
+      Effect.map(response.text, (text) => ({ status: response.status, text })),
+    ),
+  );
 
-  const poll = get(TASKS_POLL);
-
-  return {
-    relay,
-    http,
-    client,
-    get,
-    poll,
-    telemetry,
-    counted,
-    stale: PubSub.publish(stale, undefined),
-  };
+  return { relay, http, client, poll, telemetry, counted, stale: PubSub.publish(stale, undefined) };
 });
 
 it.effect(
@@ -217,7 +167,7 @@ it.effect(
 
         const polled = yield* poll;
         const ask = yield* socket.asked;
-        expect(ask.path).toBe(TASKS_ASKED);
+        expect(ask.path).toBe("/api/live/tasks?userId=user-1&poll=true&after=d1");
         yield* socket.answer(ask.id, 200, JSON.stringify({ rows: [] }));
         expect(yield* Fiber.join(polled)).toStrictEqual({
           status: 200,
@@ -361,7 +311,6 @@ it.effect(
 
         const held = yield* poll;
         const ask = yield* socket.asked;
-        yield* socket.answer(ask.id, 200, queryBody({}));
         const slow = yield* open;
         yield* socket.asked;
         yield* TestClock.adjust("8 seconds");
@@ -369,9 +318,7 @@ it.effect(
         expect(http.asked).toStrictEqual([`GET ${TASKS_POLL}`, `GET ${unheld}`]);
         expect(socket.state.closed, "a slow read is no dead socket").toBe(false);
         expect(held.pollUnsafe(), "a held read still waits").toBeUndefined();
-        yield* socket.wake(0);
-        const again = yield* socket.asked;
-        yield* socket.answer(again.id, 200, "{}");
+        yield* socket.answer(ask.id, 200, "{}");
         expect(yield* Fiber.join(held)).toStrictEqual({ status: 200, text: "{}" });
         expect(counted).toEqual([]);
 
@@ -420,12 +367,11 @@ it.effect(
         expect(telemetry.of("sync.socket.http_fallbacks")).toEqual([{ value: 1 }]);
         expect(telemetry.of("sync.socket.http_fallback_duration")).toEqual([{ value: 72_000 }]);
 
-        yield* TestClock.adjust(LIVE_READ_HOLD);
         const stalled = yield* poll;
         yield* first.asked;
-        yield* TestClock.adjust("8 seconds");
+        yield* TestClock.adjust(Duration.sum(LIVE_READ_HOLD, Duration.seconds(5)));
         expect(yield* Fiber.join(stalled)).toStrictEqual({ status: 200, text: HTTP_BODY });
-        expect(telemetry.of("sync.socket.stalls")).toEqual([{ value: 1, held: false }]);
+        expect(telemetry.of("sync.socket.stalls")).toEqual([{ value: 1, held: true }]);
 
         yield* Fiber.join(yield* poll);
         const second = yield* relay.opened;
@@ -473,9 +419,8 @@ it.effect(
         yield* Fiber.join(pressed);
         expect(JSON.parse(socket.frames[0] ?? "")).toStrictEqual({
           id: ask.id,
-          path: TASKS_ASKED,
+          path: "/api/live/tasks?userId=user-1&poll=true&after=d1",
           trace: sent,
-          watch: 0,
         });
 
         const reading = yield* Effect.forkChild(
@@ -562,10 +507,9 @@ it.effect("a stalled socket is an outage, and one closed here to rotate or reope
       yield* settled;
       expect(counted).toEqual([]);
 
-      yield* TestClock.adjust(LIVE_READ_HOLD);
       const stalled = yield* poll;
       yield* third.asked;
-      yield* TestClock.adjust("8 seconds");
+      yield* TestClock.adjust(Duration.sum(LIVE_READ_HOLD, Duration.seconds(5)));
       yield* Fiber.await(stalled);
       yield* Fiber.join(yield* poll);
       const fourth = yield* relay.opened;
@@ -602,243 +546,4 @@ it.effect.each([
       expect(counted).toEqual(expected);
     }),
   ),
-);
-
-const DELTA_PATH = "/api/live/messages?userId=user-1&poll=true&sync=5";
-const DELTA_POLL = `${SERVICE}${DELTA_PATH}`;
-const DELTA_ASKED = `${DELTA_PATH}&hold=false`;
-
-function deltaBody(part: {
-  readonly rows?: readonly unknown[];
-  readonly gone?: readonly string[];
-  readonly past?: string | undefined;
-  readonly next?: string;
-  readonly heldBack?: true;
-}) {
-  const { rows = [], gone, next = "5", heldBack } = part;
-  const past = "past" in part ? part.past : "5";
-
-  return JSON.stringify({
-    url: "vespin-poll:",
-    queries: {
-      messages: {
-        capability: "",
-        queryFingerprint: "",
-        expiresAt: 0,
-        rows: JSON.stringify(rows),
-        sync: { past, next, heldBack },
-        gone,
-      },
-    },
-  });
-}
-
-const UNMOVED = deltaBody({});
-const MOVED = deltaBody({ rows: [{ id: "message-1" }], next: "9" });
-
-const openSubject = Effect.gen(function* () {
-  const on = yield* subject;
-  yield* Fiber.join(yield* on.poll);
-  const socket = yield* on.relay.opened;
-  yield* socket.reading;
-
-  return { ...on, socket };
-});
-
-it.effect(
-  "an unmoved delta read waits for its slot's wake, and is asked again until it moves",
-  () =>
-    Effect.scoped(
-      Effect.gen(function* () {
-        const { http, get, socket } = yield* openSubject;
-        const held = yield* get(DELTA_POLL);
-        const first = yield* socket.asked;
-        expect(first).toMatchObject({ path: DELTA_ASKED, watch: 0 });
-        yield* socket.answer(first.id, 200, UNMOVED);
-        yield* socket.wake(7);
-        yield* settled;
-        expect(yield* socket.pending, "another slot's wake asks nothing").toBe(0);
-        expect(held.pollUnsafe()).toBeUndefined();
-
-        yield* TestClock.adjust("20 seconds");
-        yield* socket.wake(3, 0);
-        const second = yield* socket.asked;
-        expect(second).toMatchObject({ path: DELTA_ASKED, watch: 0 });
-        yield* socket.answer(second.id, 200, deltaBody({ next: "8" }));
-        yield* settled;
-        expect(held.pollUnsafe(), "a later sync with no rows is no change").toBeUndefined();
-
-        yield* socket.wake(0);
-        const third = yield* socket.asked;
-        yield* socket.answer(third.id, 200, MOVED);
-        expect(yield* Fiber.join(held)).toStrictEqual({ status: 200, text: MOVED });
-        expect(socket.unwatched).toEqual([0]);
-
-        yield* socket.wake(0);
-        yield* settled;
-        expect(yield* socket.pending, "a wake for a freed slot asks nothing").toBe(0);
-        expect(http.asked).toHaveLength(1);
-      }),
-    ),
-);
-
-it.effect.each([
-  ["query", TASKS_PATH, queryBody({}), queryBody({ rows: [{ id: "task-1" }] })],
-  ["query emptied of its rows", TASKS_PATH, queryBody({}), queryBody({ rows: [] })],
-  [
-    "cursor",
-    "/api/live/agent-transcript?id=agent-1&after=d1&cursor=c1",
-    queryBody({ cursor: { past: "c1", next: "c1" } }),
-    queryBody({ rows: [{ id: "message-1" }], cursor: { past: "c1", next: "c2" } }),
-  ],
-] as const)(
-  "an unmoved %s read past a digest waits for its slot's wake, and is asked again until it carries rows",
-  ([, path, unmoved, moved]) =>
-    Effect.scoped(
-      Effect.gen(function* () {
-        const { http, get, socket } = yield* openSubject;
-        const asked = { path: `${path}&hold=false`, watch: 0 };
-        const held = yield* get(`${SERVICE}${path}`);
-        const first = yield* socket.asked;
-        expect(first).toMatchObject(asked);
-        yield* socket.answer(first.id, 200, unmoved);
-        yield* settled;
-        expect(held.pollUnsafe()).toBeUndefined();
-        expect(socket.unwatched).toEqual([]);
-
-        yield* socket.wake(0);
-        const second = yield* socket.asked;
-        expect(second).toMatchObject(asked);
-        yield* socket.answer(second.id, 200, moved);
-        expect(yield* Fiber.join(held)).toStrictEqual({ status: 200, text: moved });
-        expect(socket.unwatched).toEqual([0]);
-        expect(http.asked).toHaveLength(1);
-      }),
-    ),
-);
-
-it.effect("a wake that lands before its answer is not lost", () =>
-  Effect.scoped(
-    Effect.gen(function* () {
-      const { get, socket } = yield* openSubject;
-      const held = yield* get(DELTA_POLL);
-      const first = yield* socket.asked;
-      yield* socket.wake(0);
-      yield* socket.answer(first.id, 200, UNMOVED);
-      const second = yield* socket.asked;
-      yield* socket.answer(second.id, 200, MOVED);
-      expect(yield* Fiber.join(held)).toStrictEqual({ status: 200, text: MOVED });
-    }),
-  ),
-);
-
-it.effect.each([
-  ["rows", 200, MOVED],
-  ["gone rows", 200, deltaBody({ gone: ["message-1"] })],
-  ["a held back sync", 200, deltaBody({ heldBack: true })],
-  ["a whole answer", 200, deltaBody({ past: undefined })],
-  ["a refusal", 503, JSON.stringify({ error: "unavailable" })],
-] as const)(
-  "a delta read answered with %s returns at once and frees its slot",
-  ([, status, body]) =>
-    Effect.scoped(
-      Effect.gen(function* () {
-        const { get, socket } = yield* openSubject;
-        const held = yield* get(DELTA_POLL);
-        const ask = yield* socket.asked;
-        yield* socket.answer(ask.id, status, body);
-        expect(yield* Fiber.join(held)).toStrictEqual({ status, text: body });
-        expect(socket.unwatched).toEqual([0]);
-        const next = yield* get(DELTA_POLL);
-        expect((yield* socket.asked).watch, "the slot is free again").toBe(0);
-        yield* Fiber.interrupt(next);
-      }),
-    ),
-);
-
-it.effect("a delta read no wake reaches answers unmoved once its hold is over", () =>
-  Effect.scoped(
-    Effect.gen(function* () {
-      const { http, get, socket, telemetry } = yield* openSubject;
-      const held = yield* get(DELTA_POLL);
-      const ask = yield* socket.asked;
-      yield* socket.answer(ask.id, 200, UNMOVED);
-      yield* settled;
-      yield* TestClock.adjust(Duration.subtract(LIVE_READ_HOLD, Duration.seconds(1)));
-      expect(held.pollUnsafe()).toBeUndefined();
-      yield* TestClock.adjust("1 second");
-      expect(yield* Fiber.join(held)).toStrictEqual({ status: 200, text: UNMOVED });
-      expect(socket.unwatched).toEqual([0]);
-      expect(socket.state.closed, "a quiet wait is no dead socket").toBe(false);
-      expect(telemetry.of("sync.socket.stalls")).toEqual([]);
-      expect(http.asked).toHaveLength(1);
-    }),
-  ),
-);
-
-it.effect("a delta read interrupted as it waits frees its slot", () =>
-  Effect.scoped(
-    Effect.gen(function* () {
-      const { get, socket } = yield* openSubject;
-      const held = yield* get(DELTA_POLL);
-      const ask = yield* socket.asked;
-      yield* socket.answer(ask.id, 200, UNMOVED);
-      yield* settled;
-      expect(socket.unwatched).toEqual([]);
-      yield* Fiber.interrupt(held);
-      expect(socket.unwatched).toEqual([0]);
-    }),
-  ),
-);
-
-it.effect("a delta read whose socket closes as it waits answers as it last stood", () =>
-  Effect.scoped(
-    Effect.gen(function* () {
-      const { http, get, socket } = yield* openSubject;
-      const held = yield* get(DELTA_POLL);
-      const ask = yield* socket.asked;
-      yield* socket.answer(ask.id, 200, UNMOVED);
-      yield* settled;
-      yield* socket.cut;
-      expect(yield* Fiber.join(held)).toStrictEqual({ status: 200, text: UNMOVED });
-      expect(http.asked).toHaveLength(1);
-    }),
-  ),
-);
-
-it.effect(
-  "a delta read past the socket's 64 slots, a later page, and a cursor read past no digest are asked without a watch",
-  () =>
-    Effect.scoped(
-      Effect.gen(function* () {
-        const { get, socket } = yield* openSubject;
-        const slots: (number | undefined)[] = [];
-
-        for (let each = 0; each < 64; each++) {
-          yield* get(DELTA_POLL);
-          slots.push((yield* socket.asked).watch);
-        }
-
-        expect(new Set(slots)).toEqual(new Set(Array.from({ length: 64 }, (_, slot) => slot)));
-
-        yield* get(DELTA_POLL);
-        const over = yield* socket.asked;
-        expect(over.path).toBe(DELTA_PATH);
-        expect(over.watch).toBeUndefined();
-
-        yield* socket.answer(over.id - 1, 200, MOVED);
-        yield* settled;
-        expect(socket.unwatched).toEqual([63]);
-
-        for (const path of [
-          `${DELTA_PATH}&page=token`,
-          "/api/live/agent-transcript?id=agent-1&cursor=c1",
-        ]) {
-          yield* get(`${SERVICE}${path}`);
-          const ask = yield* socket.asked;
-          expect(ask.path).toBe(path);
-          expect(ask.watch).toBeUndefined();
-        }
-      }),
-    ),
 );
